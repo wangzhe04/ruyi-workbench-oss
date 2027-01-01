@@ -9600,6 +9600,7 @@
   "threadMemory.showFew": "Show fewer",
   "stewardShell.acts.memoryField.give": "Give it",
   "stewardShell.acts.memoryField.take": "Take back",
+  "stewardShell.acts.memoryField.leftOut": "Not included",
   "stewardShell.acts.memoryField.outside": "Note",
   "stewardShell.acts.memoryOutside": "The steward had read something from outside before it suggested this. Check that it is what you want",
   "stewardShell.chat.errMemoryChanged": "This conversation or one of the memories has changed since the button was made, so nothing was done. Ask the steward again if you still want it.",

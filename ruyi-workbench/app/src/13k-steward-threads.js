@@ -963,6 +963,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (!brief || !String(brief.userText || '').trim()) {
     return stewardFail('invalid_request', 'brief.userText is required and must contain the user\'s own words verbatim');
   }
+  const stale = await ThreadMemoryHooks.pressedStale?.('steward_thread_new', args, ctx, config); if (stale) return stale;   // 13k1: a button does what it showed, or nothing
   // 116-3 P0-2:收件箱触发的「自己新开线程」要用户先在自理清单里留着这一项(§11.1 第 6 项)。
   const delegation = stewardDelegationSteps(args.steps, args, config);
   if (delegation.error) return stewardFail('invalid_request', delegation.error, { reason: 'delegation_unavailable' });
@@ -1389,7 +1390,8 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 递话【前】的 turnSeq:检查点以它为锚。但 rewindSession 的主键【不是】它 —— 它按「要删的那一回合的
   // 第一条用户消息」定位,即 plannedTurnSeq = 递话前 turnSeq + 1(与 09-workflow 同口径)。117d 第 0 步
   // 补出显式字段 rewindTargetTurnSeq;turnSeq 语义保持「递话前」不变(既有消费者逐字节不受影响)。
-  const beforeTurnSeq = Math.max(0, Number(head.turnSeq) || 0);
+  const beforeTurnSeq = Math.max(0, Number(head.turnSeq) || 0), stale = await ThreadMemoryHooks.pressedStale?.('steward_thread_continue', args, ctx, config);
+  if (stale) return stale;   // 13k1: a button does what it showed, or nothing
   let undoRef = { kind: 'none', sessionId };
   const basis = stewardBasisOf(args);
   // 129g:代答闸的回调。只在通道真的落到 'answer' 时被 13q 叫到;gate.used 是【核实过】的依据,

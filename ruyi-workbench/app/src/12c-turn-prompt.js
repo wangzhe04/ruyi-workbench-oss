@@ -192,7 +192,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
   // May the thread have them as it is now? Whatever it was given by: on purpose, as a core memory, or found by the words. What was taken back goes out of the
   // request, and out of the older messages that quoted it.
-  const memoryLibrary = memoryPreflight.library || memoryLibraryFor([], workingDir), memoryGate = () => threadMemoryGate(applyThreadMemory(session), memoryLibrary);
+  let memoryLibrary = memoryPreflight.library || memoryLibraryFor([], workingDir);
+  const memoryGate = () => threadMemoryGate(applyThreadMemory(session), memoryLibrary);
   const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir))) && entries.every(memoryGate());
   const memorySourcesCurrent = async ({ entries, relations }) => {
     if (!memoryValid(entries)) return false;
@@ -207,7 +208,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   };
   const refreshMemoryPromptScope = async () => {
     if (stewardVolatile) return;
-    applyThreadMemory(session);
+    memoryLibrary = await ThreadMemoryHooks.libraryNow(memoryLibrary, workingDir, session.providerHistory); applyThreadMemory(session);
     if (keepsNotes) { await dropStaleTurnNotes(session.id, memorySourcesCurrent); countKeptNotes(); }
     let changed = memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
     if (!changed && !memorySnapshotInvalid && enabledMemoryEntries.length) {

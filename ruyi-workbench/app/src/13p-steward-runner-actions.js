@@ -169,8 +169,8 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 // 所以拿按钮那一路的 ctx 先问一遍(probe:只判不做)。修前用户被请去按一个 executed:false 的按钮,任务一直停着(2026-12-22 走查)。
 // 权限请求要「可放行、而且原文列得全」才留着;已经没了、查不到、问的时候出错的也一样换掉。
 // 递一句话给只能在卡片上答的题(Kimi Code 的计划、选择、表单)也是死按钮:按下去只会回「它收不到」。
-// now: the steward's thread with the number of this very turn (13q actionSession), for what he has read in it.
-async function stewardReplaceDeadDecideActs(acts, session, config, now = session) {
+// now: the steward's thread with the number of this very turn (13q actionSession), for what he has read in it; turnTrigger: what began the turn.
+async function stewardReplaceDeadDecideActs(acts, session, config, now = session, turnTrigger = '') {
   const openInstead = (i, act, sid) => {
     if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
     acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, named: true, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
@@ -184,7 +184,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config, now = session
     }
     // 4.0: a button that gives a thread something to remember, or takes it back. What it is stands in the panel, word for word, and that is what is done (13k1).
     if (act && act.kind === 'tool' && ['steward_thread_memory_set', 'steward_thread_continue', 'steward_thread_new'].includes(act.tool)) {
-      const bound = await ThreadMemoryHooks.bindAct?.(acts[i], { session: now, config }).catch(() => null);
+      const bound = await ThreadMemoryHooks.bindAct?.(acts[i], { session: now, config, trigger: turnTrigger }).catch(() => null);
       if (bound) acts[i] = act.tool === 'steward_thread_memory_set' ? { ...bound, label: stewardActLabel(act.tool, act.args), named: true } : bound; else acts.splice(i--, 1);   // nothing would change, or it does not say what: no button
       continue;
     }

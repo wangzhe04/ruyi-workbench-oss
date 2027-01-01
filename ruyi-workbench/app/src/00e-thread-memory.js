@@ -8,6 +8,7 @@
 //   · a pinned memory goes along with every turn, before those that are found by the words of the message; it does not take their place.
 //   · what the person took away is never given, whoever pinned it. Only the person takes it back, one by one: that something is missing in a list says nothing.
 //     It goes out of a list chosen by hand as well: version 3.5 knows only that list.
+//   · a row means one note and no other: one that was written later under the same id gets nothing of what was meant for the former, and is kept away like it.
 //   · the steward pins and unpins his own. He does not unpin what the person pinned, and pins nothing where the person has switched memory off for the
 //     thread or has chosen by hand what it gets.
 //   · scope 'steward': one entry of what the steward knows about the person (13j). The thread gets the text, never the store.
@@ -24,6 +25,8 @@ function threadMemoryScope(raw) {
   return raw && !raw.projectKey && /^smem_[0-9a-f]{16}$/.test(String(raw.id || '')) ? 'steward' : 'project';
 }
 const threadMemoryRowKey = row => threadMemoryScope(row) + ':' + String((row && row.id) || '').trim();
+// Two notes can have one id, in two projects or one after the other: a thread may have a row for each of them.
+const threadMemoryOwnKey = row => [threadMemoryRowKey(row), (row && row.projectKey) || '', (row && row.born) || ''].join('|');
 const threadMemoryWhy = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '');
 // 'off': the person has switched memory off for this thread. 'fixed': the person has chosen the list by hand. 'auto': looked up for each message.
 function threadMemoryMode(session) {
@@ -34,11 +37,12 @@ function threadMemoryMode(session) {
 function cleanThreadMemoryRows(list, max, scopeOf, more = () => ({})) {
   const rows = [], seen = new Set();
   for (const raw of (Array.isArray(list) ? list : [])) {
-    const id = String((raw && typeof raw === 'object' && raw.id) || '').trim(), scope = scopeOf(raw), key = scope + ':' + id;
-    if (!THREAD_MEMORY_ID.test(id) || seen.has(key)) continue;
-    seen.add(key);
+    const id = String((raw && typeof raw === 'object' && raw.id) || '').trim(), scope = scopeOf(raw);
+    if (!THREAD_MEMORY_ID.test(id)) continue;
     const projectKey = String(raw.projectKey || '').trim(), born = String(raw.born || '');
-    rows.push({ id, scope, ...(scope === 'project' && /^[a-f0-9]{16}$/.test(projectKey) ? { projectKey } : {}), ...(scope !== 'steward' && /^[0-9T:.Z+-]{10,40}$/.test(born) ? { born } : {}), ...more(raw) });
+    const row = { id, scope, ...(scope === 'project' && /^[a-f0-9]{16}$/.test(projectKey) ? { projectKey } : {}), ...(scope !== 'steward' && /^[0-9T:.Z+-]{10,40}$/.test(born) ? { born } : {}), ...more(raw) }, key = threadMemoryOwnKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key); rows.push(row);
     if (rows.length >= max) break;
   }
   return rows;
@@ -60,17 +64,19 @@ function putThreadMemory(session, fields) {
 
 // ── Which note a row means ──
 // A note keeps the time it was written first (createdAt) through everything: an edit, another id after two folders were joined, the move between its project and
-// "all projects". A row keeps that as `born`, and with it the note is known wherever it is now. Rows from before 4.0 have none, for them the place has to do.
-//   3  the same note    2  the one that stands at that place now, though it is another one: written again under the same id, or imported anew
+// "all projects". A row keeps that as `born`, and with it the note is known wherever it is now. Rows from before 4.0 have none, for them the place has to do:
+// where it stands, or where it stood before it was moved (movedFrom, 06d).
+//   3  the same note    2  the one that stands at that place now, though it is another one, written later under the same id
 //   1  one of that id at another place, and when it was written is not known: perhaps it was moved there    0  another note
-// note: { id, scope, projectKey?, born? }, or an entry of the library. folderKey: the folder of the thread.
+// To give takes 3, to keep away 1. note: { id, scope, projectKey?, born? }, or an entry of the library. folderKey: the folder of the thread.
 function threadMemoryLevel(row, note, folderKey) {
   const scope = threadMemoryScope(row), at = threadMemoryScope(note), id = String(row.id || ''), home = note.projectKey || folderKey, noteBorn = note.born || note.createdAt;
   if (scope === 'steward' || at === 'steward') return scope === at && id === note.id ? 3 : 0;
   const both = Boolean(row.born && noteBorn), same = both && row.born === noteBorn;
   const ids = scope === 'project' || same ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id];
-  if (!ids.includes(note.id)) return 0;
-  if (same) return 3;
+  // An older answer can still have the id that it had before two folders were joined.
+  if (!ids.includes(note.id)) return same && ThreadMemoryHooks.idsSince(note.id, home).includes(id) ? 3 : 0;
+  if (same || !both && (note.movedFrom || []).some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, from.projectKey)))) return 3;
   // By the place it is the note of the newest id, never another one that has the old id.
   const here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   if (here && note.id === ids.at(-1)) return both ? 2 : 3;
@@ -82,7 +88,7 @@ function threadMemoryLibrary(registry, folderKey) {
   for (const entry of list) { const row = byId.get(entry.id); if (row) row.push(entry); else byId.set(entry.id, [entry]); }
   return { folderKey, byId, byKey, sealed: new Set((registry && registry.sealed) || []) };
 }
-// The notes a row means, the surest ones only. least: 1 to keep a note away, rather one too many; 2 to give one, never a note from another place.
+// The notes a row means, the surest ones only. least: 1 to keep a note away, rather one too many; 3 to give one.
 function threadMemoryFind(row, lib, least = 1) {
   if (threadMemoryScope(row) === 'steward') return [];
   let best = lib.sealed.has(threadMemoryRowKey(row)) ? 3 : least, found = [];   // it stands there and cannot be read now: so none at another place is meant
@@ -92,7 +98,7 @@ function threadMemoryFind(row, lib, least = 1) {
   }
   return found;
 }
-const threadMemoryOne = (row, lib) => { const found = threadMemoryFind(row, lib, 2); return found.find(note => note.scope === row.scope) || found[0] || null; };
+const threadMemoryOne = (row, lib) => { const found = threadMemoryFind(row, lib, 3); return found.find(note => note.scope === row.scope) || found[0] || null; };
 // What the person took away: the keys of these notes as they are in the library now.
 function threadMemoryAway(session, lib) {
   const away = new Set();
@@ -116,19 +122,24 @@ function threadMemoryGiven(session, lib, away = threadMemoryAway(session, lib)) 
 // Gives a function: entry - a row of a prompt (06d), or what a memory tool gave back (13k1) - to true or false.
 function threadMemoryGate(session, lib) {
   const mode = threadMemoryMode(session); if (mode === 'off') return () => false;
-  const away = threadMemoryAway(session, lib), given = threadMemoryGiven(session, lib, away), pinned = new Set(given.map(({ pin }) => threadMemoryRowKey(pin)));
+  const away = threadMemoryAway(session, lib), given = threadMemoryGiven(session, lib, away), pinned = new Set(given.map(({ pin }) => threadMemoryOwnKey(pin)));
   const off = (session.memoryExclusions || []).filter(row => row && row.id).map(row => ({ row, least: threadMemoryFind(row, lib).reduce((high, note) => Math.max(high, threadMemoryLevel(row, note, lib.folderKey)), 1) }));
   const listed = mode === 'fixed' ? session.memories || [] : null;
   return entry => {
     if (!entry || !entry.id) return false;
     if (entry.pinned) return pinned.has(entry.pinned.of);
-    if (threadMemoryScope(entry) === 'steward') return pinned.has(threadMemoryRowKey(entry));
+    if (threadMemoryScope(entry) === 'steward') return given.some(({ pin }) => threadMemoryRowKey(pin) === threadMemoryRowKey(entry));
     if (off.some(({ row, least }) => threadMemoryLevel(row, entry, lib.folderKey) >= least)) return false;
-    return !listed || listed.some(row => threadMemoryLevel(row, entry, lib.folderKey) >= 2) || given.some(({ note }) => note && note.scope === entry.scope && note.id === entry.id);
+    return !listed || [...listed, ...given.map(({ pin }) => pin)].some(row => threadMemoryLevel(row, entry, lib.folderKey) >= 3);
   };
 }
+// Has something been taken from the thread between these two states of it? More of it is no matter: what was sent before is still right then.
+function threadMemoryLess(then, now) {
+  const was = threadMemoryMode(then), is = threadMemoryMode(now), keys = rows => new Set((rows || []).map(row => threadMemoryRowKey(row) + '|' + (row.projectKey || ''))), fewer = (a, b) => [...keys(a)].some(key => !keys(b).has(key));
+  return is === 'off' && was !== 'off' || is === 'fixed' && (was !== 'fixed' || fewer(then.memories, now.memories)) || fewer(then.memoryPins, now.memoryPins) || fewer(now.memoryExclusions, then.memoryExclusions);
+}
 // What a prompt keeps about a pinned one: who gave it and why, and which pin it was.
-const threadMemoryPinned = pin => ({ by: pin.by, why: pin.why, of: threadMemoryRowKey(pin) });
+const threadMemoryPinned = pin => ({ by: pin.by, why: pin.why, of: threadMemoryOwnKey(pin) });
 
 // ── What Claude Code is told ──
 // It keeps its conversation itself, so a sentence it was given still stands further up there. The next turns say that it does not count any more. By id: the
@@ -153,7 +164,7 @@ function threadMemoryWithdrawn(session, checked, pack) {
 // since: of the steward's pins only one that was made then (13k1 undo).
 function changeThreadMemory(session, change, lib) {
   const outcome = oneThreadMemoryChange(session, change, lib);
-  return outcome.fields ? { fields: settleThreadMemory({ ...session, ...outcome.fields }, lib) } : outcome;
+  return outcome.fields ? { fields: settleThreadMemory({ ...session, ...outcome.fields }, lib, outcome.fields.gone) } : outcome;
 }
 function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', why = '', at = '', since = '', max = THREAD_MEMORY_LIST_MAX }, lib) {
   const pins = Array.isArray(session.memoryPins) ? session.memoryPins : [], off = Array.isArray(session.memoryExclusions) ? session.memoryExclusions : [], list = Array.isArray(session.memories) ? session.memories : [];
@@ -166,7 +177,7 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
     const named = rows.map(meant);
     return { fields: { memories: rows, memoriesExplicit: true, memoryExclusions: off.filter(row => !named.some(same => same(row, 1))) } };
   }
-  const same = meant(entry), pinned = pins.find(row => same(row, 2)), rest = pins.filter(row => !same(row, 2)), left = off.filter(row => !same(row, 1)), others = list.filter(row => !same(row, 2));
+  const same = meant(entry), pinned = pins.find(row => same(row, 3)), rest = pins.filter(row => !same(row, 3)), left = off.filter(row => !same(row, 1)), others = list.filter(row => !same(row, 3));
   const own = { id: entry.id, scope: threadMemoryScope(entry), ...(entry.scope === 'project' && entry.projectKey ? { projectKey: entry.projectKey } : {}), ...(entry.born && entry.scope !== 'steward' ? { born: entry.born } : {}) };
   const pin = { ...own, by: person ? 'person' : 'steward', why: person ? '' : threadMemoryWhy(why), at: String(at || '') };
   if (act === 'allow') {
@@ -181,7 +192,7 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
     if (person) {
       if (pinned?.by === 'person' && left.length === off.length) return { unchanged: true };
       if (!pinned && rest.length >= THREAD_MEMORY_PINS_MAX) return { refused: 'too_many' };
-      return { fields: { memoryPins: pinned ? pins.map(row => (row === pinned ? pin : row)).filter(row => row === pin || !same(row, 2)) : [...pins, pin], memoryExclusions: left } };
+      return { fields: { memoryPins: pinned ? pins.map(row => (row === pinned ? pin : row)).filter(row => row === pin || !same(row, 3)) : [...pins, pin], memoryExclusions: left } };
     }
     if (left.length < off.length) return { refused: 'excluded_by_person' };
     if (mode === 'fixed') return { refused: 'fixed_by_person' };
@@ -193,7 +204,8 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
   if (person) {
     if (!pinned && others.length === list.length && left.length < off.length) return { unchanged: true };
     if (left.length >= THREAD_MEMORY_OFF_MAX) return { refused: 'too_many_off' };
-    return { fields: { ...(Array.isArray(session.memoryPins) ? { memoryPins: rest } : {}), memoryExclusions: [...left, { ...own, ...threadMemoryMark(session) }] } };   // out of the list: settleThreadMemory
+    // Out of the list as well, also a row whose note is not to be found here at the moment (another project): version 3.5 knows only the list.
+    return { fields: { ...(Array.isArray(session.memoryPins) ? { memoryPins: rest } : {}), memoryExclusions: [...left, { ...own, ...threadMemoryMark(session) }], gone: list.filter(row => same(row, 3)) } };
   }
   if (!pinned) return { refused: 'not_pinned' };
   if (pinned.by === 'person') return { refused: 'pinned_by_person' };
@@ -201,10 +213,10 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
   return { fields: { memoryPins: rest } };
 }
 // Along with each change: what was taken away goes out of the list chosen by hand, and rows that did not know it yet learn when their note was written first.
-function settleThreadMemory(session, lib) {
+function settleThreadMemory(session, lib, gone = []) {
   const learn = row => { const found = row.born || row.scope === 'steward' ? [] : threadMemoryFind(row, lib, 3); return found.length === 1 && found[0].createdAt ? { ...row, born: found[0].createdAt } : row; };
-  const away = threadMemoryAway(session, lib), fields = cleanThreadMemory(session);
-  let list = fields.memories.filter(row => { const note = threadMemoryOne(row, lib); return !away.has(note ? note.scope + ':' + note.id : threadMemoryRowKey(row)); });
+  const away = threadMemoryAway(session, lib), fields = cleanThreadMemory(session), out = new Set(gone.map(threadMemoryOwnKey));
+  let list = fields.memories.filter(row => { const note = threadMemoryOne(row, lib); return !out.has(threadMemoryOwnKey(row)) && !away.has(note ? note.scope + ':' + note.id : threadMemoryRowKey(row)); });
   // An empty list means "off". With the last one gone, the notes that the person gave besides the list are the list; if there is none, memory is off.
   if (fields.memories.length && !list.length) list = threadMemoryGiven(session, lib, away).filter(row => row.note).map(row => row.pin);
   return cleanThreadMemory({ ...fields, memories: list.map(learn), memoryExclusions: fields.memoryExclusions.map(learn), ...(fields.memoryPins ? { memoryPins: fields.memoryPins.map(learn) } : {}) });

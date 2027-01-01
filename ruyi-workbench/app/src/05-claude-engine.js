@@ -656,7 +656,7 @@ async function runClaudeTurn({
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
   // Asked before the program starts: from then on until the message is written nothing may wait, or a word that the person puts in overtakes the message.
   let tells = !slashCommand && (interactive || adapter.promptViaStdin), groupView = tells ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = tells ? await ThreadWorkspace.hear(session, workingDir) : null;
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await memory.refresh(); await tellWords(session, heard);
   let spawnFence = null, child; try {
   spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
   assertSessionExecutionOwner(session.id, executionOwner); if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);

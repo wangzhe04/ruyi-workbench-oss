@@ -484,9 +484,9 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
     // 按下不等于放行:按下的那枚按钮得带着当时写出来的那份清单,清单对不上就一条都不改(stewardPressedPlan)。没按的,一律先问 stewardMemoryNeedsPerson。
     const src = read('13k1-thread-memory.js'), judge = functionBlock(src, 'stewardMemoryNeedsPerson');
     const held = name => { const body = functionBlock(src, name); return /const bound = pressed \? await stewardPressedPlan\(/.test(body) && /if \(pressed && !bound\)/.test(body) && /not = (?:pressed \?|!pressed &&)/.test(body) && body.includes('await stewardMemoryNeedsPerson('); };
-    ok(['stewardImplThreadMemorySet', 'stewardMemoriesForNewThread', 'stewardMemoriesWithMessage'].every(held) && judged(src).split('userPressed === true').length === 4 && !/userPressed:|userPressed = /.test(src)
+    ok(['stewardImplThreadMemorySet', 'stewardMemoriesForNewThread', 'stewardMemoriesWithMessage'].every(held) && judged(src).split('userPressed === true').length === 5 && /stewardPressedPlan\([^\n]*\? null : stewardFail\('memory_changed'/.test(functionBlock(src, 'stewardPressedStale')) && !/userPressed:|userPressed = /.test(src)
       && !judge.includes('userPressed') && judge.indexOf('stewardCarryTaint(ctx)') < judge.indexOf("level === 'free'"),
-      '⑦ 13k1 三处读它,每处都只认按钮上绑着的那份清单,对不上就不改;没按的都过同一道判断,读过外部内容排在放手之前;自己从不置');
+      '⑦ 13k1 三处照按下的做,都只认按钮上绑着的那份清单,对不上就不改(第四处只会拒绝,在开线程、递话之前);没按的都过同一道判断,读过外部内容排在放手之前;自己从不置');
   }
   ok(judged(read('13o1-steward-agreements.js')).split('userPressed').length === 3 && functionBlock(read('13o1-steward-agreements.js'), 'stewardHoldStops').includes("ctx?.userPressed === true) return null;")
     && functionBlock(read('13o1-steward-agreements.js'), 'stewardAgreementEnd').includes('if (!pressed && (!heard || entry.saidAt !== about.saidAt)) return no(stewardAgreementStays(entry, ctx, until));'),

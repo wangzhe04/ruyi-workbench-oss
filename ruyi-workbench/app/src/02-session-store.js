@@ -5018,13 +5018,15 @@ async function saveSession(session, opts) {
     if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
     // What the thread is given to remember has one writer (opts.threadMemory: 13k1 storeThreadMemories, and who opens the thread). Every other save - a turn, a
     // compaction, a rewind - holds a copy from before and keeps what stands on the disk now.
-    const memory = ownMemory || await threadMemoryOnDisk(id);
+    // memoryFrom: what the thread had when it was opened. The pages know it since then; if the person has changed it already, that counts.
+    const stored = ownMemory && opts.memoryFrom === undefined ? null : await threadMemoryOnDisk(id);
+    const memory = ownMemory && (!stored || JSON.stringify(stored) === opts.memoryFrom) ? ownMemory : stored;
     if (memory) {
       if (JSON.stringify(THREAD_MEMORY_FIELDS.map(key => memory[key])) !== headMemory) { const head = JSON.parse(payload); putThreadMemory(head, memory); payload = JSON.stringify(head, null, 2); }
       putThreadMemory(session, memory);
     }
     await writeSessionHead(id, payload);
-    if (ownMemory) threadMemoryStored.set(id, ownMemory);
+    if (memory && memory === ownMemory) threadMemoryStored.set(id, ownMemory);
     if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
     if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
@@ -5404,8 +5406,9 @@ async function openThread({ by, title, cwd, messages, engineRoute, threadEffort,
   const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
   const session = await createSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
   if (shape) {
+    const first = JSON.stringify(cleanThreadMemory(session));
     await shape(session);
-    await saveSession(session, { threadMemory: true });   // what it is given to remember from the start (13k1) is set there, too
+    await saveSession(session, { threadMemory: true, memoryFrom: first });   // what it is given to remember from the start (13k1) is set there, too
   }
   MemorySemanticHooks.opened?.(session);
   return session;

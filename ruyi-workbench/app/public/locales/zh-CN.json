@@ -9600,6 +9600,7 @@
   "threadMemory.showFew": "收起",
   "stewardShell.acts.memoryField.give": "给它记住",
   "stewardShell.acts.memoryField.take": "不再给它",
+  "stewardShell.acts.memoryField.leftOut": "不在内",
   "stewardShell.acts.memoryField.outside": "提醒",
   "stewardShell.acts.memoryOutside": "管家提这件事之前读过外部内容，看清楚是不是你要的",
   "stewardShell.chat.errMemoryChanged": "按钮摆出来以后，这条线程或其中一条记忆又改过，所以什么都没做。要的话让管家重新提一次。",

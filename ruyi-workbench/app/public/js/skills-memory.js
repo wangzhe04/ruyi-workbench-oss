@@ -711,10 +711,11 @@ let memoryToolboxFilter = 'all';
 const memoryToggles = createToggleQueue(renderMemoryViews, () => memoryCurrentProjectKey);
 // What this thread may have, as the server answered last (13k1 threadMemoryAnswer): with the library, with each change, and when somebody else changed it. Which
 // note a thread means is worked out there, also after it was moved or its folders were joined; here it is only shown. Everything is on where nobody has chosen.
-let memoryThread = null;
+// memoryThreadTaken counts the answers: one that was asked for before the last one came in can be older than it, and is not taken.
+let memoryThread = null, memoryThreadTaken = 0;
 function takeThreadMemory(answer, sessionId = answer?.sessionId) {
   const fields = answer?.fields || answer, session = state.currentSession; if (!fields?.memorySwitches || session?.id !== sessionId) return;
-  memoryThread = { id: sessionId, switches: fields.memorySwitches };
+  memoryThreadTaken++; memoryThread = { id: sessionId, switches: fields.memorySwitches };
   for (const key of ['memories', 'memoriesExplicit', 'memoryExclusions', 'memoryRevision']) session[key] = fields[key];
 }
 const memorySwitches = () => (memoryThread && memoryThread.id === state.currentSession?.id ? memoryThread.switches : { all: true, except: [] });
@@ -722,21 +723,28 @@ function enabledMemoryKeySet() {
   const { all, except } = memorySwitches(), named = new Set(except);
   return new Set((memoryRegistry || []).filter(e => e && e.id).map(e => e.scope + ':' + e.id).filter(key => named.has(key) !== all));
 }
+async function askThreadMemory(id) {
+  for (;;) {
+    const taken = memoryThreadTaken, now = state.currentSession?.id === id ? await api('/api/session/memory-view?sessionId=' + encodeURIComponent(id)).catch(() => null) : null;
+    if (!now || taken === memoryThreadTaken) return takeThreadMemory(now);
+  }
+}
 // One change of this thread by the person, and nothing else of it: what somebody changes at the same moment in another window, or the steward, stays (00e).
 async function changeThreadMemory(session, action, m = null) {
-  const r = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: session.id, action, ...(m ? { id: m.id, scope: m.scope, ...(m.projectKey ? { projectKey: m.projectKey } : {}), ...(m.born || m.createdAt ? { born: m.born || m.createdAt } : {}) } : {}) }) });
-  takeThreadMemory(r, session.id);
+  const taken = memoryThreadTaken, r = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: session.id, action, ...(m ? { id: m.id, scope: m.scope, ...(m.projectKey ? { projectKey: m.projectKey } : {}), ...(m.born || m.createdAt ? { born: m.born || m.createdAt } : {}) } : {}) }) });
+  if (taken === memoryThreadTaken) takeThreadMemory(r, session.id);
+  else await askThreadMemory(session.id);   // something else came in meanwhile: which of the two is the newer one, the server knows
   return r;
 }
 // From the list of this thread (thread-memory.js): its own changes, those of the steward and of another window. The switches are drawn anew, the library stays.
 function threadMemoryChanged(answer) { const was = JSON.stringify(memorySwitches()); takeThreadMemory(answer); if (JSON.stringify(memorySwitches()) !== was && $('memoryList')?.children.length) renderMemoryList(); }
 async function loadMemoryData(seq) {
-  const asked = memoryListUrl(currentWorkspace());
+  const asked = memoryListUrl(currentWorkspace()), taken = memoryThreadTaken;
   try {
     const r = await api(asked);
     if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
     memoryRegistry = (r && r.memories) || [];
-    memoryCurrentProjectKey = (r && r.projectKey) || ''; takeThreadMemory(r?.thread);
+    memoryCurrentProjectKey = (r && r.projectKey) || ''; if (taken === memoryThreadTaken || memoryThread?.id !== r?.thread?.sessionId) takeThreadMemory(r?.thread);
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null; memoryListAsked = asked;
     return r;

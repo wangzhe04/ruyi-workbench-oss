@@ -157,7 +157,8 @@ test('the snapshots of a compacted history are found by meaning, and a list that
     const prefix = await product.writeHistorySnapshot(session.id, turn, session.providerHistory, true);
     await product.rememberObservationSnapshot(session, session.providerHistory, prefix);
   };
-  session.providerHistory = [{ role: 'user', content: 'question' }, { role: 'tool', tool_call_id: 'call_1', content: text }];
+  session.providerHistory = [{ role: 'user', content: 'question' }, { role: 'tool', tool_call_id: 'call_1', content: text },   // what a memory tool gave back is not searched: the thread may have lost that memory since
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call_m', type: 'function', function: { name: 'workbench_memory_read', arguments: '{"id":"m"}' } }] }, { role: 'tool', tool_call_id: 'call_m', content: '{"ok":true,"memory":{"id":"m","body":"prior note of the blue stamp"}}' }];
   await remember(1); const search = () => product.searchObservationSnapshots(session, 'find prior note', ctx, 3000);
   const found = await search();
   assert.equal(found.semantic.status, 'ready'); assert.deepEqual(documents, [text]);

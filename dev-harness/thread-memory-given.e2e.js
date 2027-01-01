@@ -51,7 +51,7 @@ const give = (wb, sessionId, action, more = {}) => wb.api('POST', '/api/session/
     const there = idOf(await P.say('a thread over there', OTHER));   // notes are kept for a folder in which a thread works
     ok((await P.api('POST', '/api/memory', { memory: NOTE, cwd: WORK })).ok && (await P.api('POST', '/api/memory', { memory: { ...NOTE, id: 'elsewhere', description: 'of-another-project' }, cwd: OTHER, sessionId: there })).ok, 'P0 two notes in two projects');
     const asked = words => fake.requests.filter(body => body && Array.isArray(body.messages)).find(body => { const last = body.messages.filter(message => message.role === 'user').at(-1); return last && textOf(last).includes(words); });
-    const all = body => (body ? body.messages.map(textOf).join('\n') : 'no request'), last = body => (body ? textOf(body.messages.filter(message => message.role === 'user').at(-1)) : 'no request');
+    const sent = body => { if (!body) throw new Error('the thread has sent no such request'); return body.messages; }, all = body => sent(body).map(textOf).join('\n'), last = body => textOf(sent(body).filter(message => message.role === 'user').at(-1));
     const sid = idOf(await P.say('first zebra', WORK)); ok(!!sid && !all(asked('first zebra')).includes(MARK), 'P1 no word of the message points to the note: it is not sent');
     const given = await give(P, sid, 'give'); ok(given.ok && given.count === 1 && given.rows[0].by === 'person' && given.rows[0].state === 'given' && given.rows[0].text === MARK, 'P2 given to the thread: ' + JSON.stringify(given).slice(0, 300));
     await P.say('second zebra', WORK, sid); const second = last(asked('second zebra'));

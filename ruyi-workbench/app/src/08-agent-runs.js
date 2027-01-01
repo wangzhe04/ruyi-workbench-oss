@@ -1254,14 +1254,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     }
     return call;
   };
-  const sendToModel = () => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, assertRequest) =>
+  const sendToModel = () => memory.refresh(subHistory).then(() => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, mayGo) => memory.send(mayGo, assertRequest =>
     openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, readNews),
       recordings: preparedToolMedia.recordings,
       ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
       markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
-      allowCompatibilityRetry: !mediaGuard, assertRequest })),
+      allowCompatibilityRetry: !mediaGuard, assertRequest }))),
   () => hasPendingInbox?.() === true || workspaceFiles?.pending() === true,
-  async () => { await receiveWorkspaceChanges(); drainInbox(); });
+  async () => { await receiveWorkspaceChanges(); drainInbox(); }));
   try {
     let iter = 0;
     for (; iter < iterations.limit; iter++) {
