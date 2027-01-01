@@ -679,4 +679,7 @@ test('the second of two requests of a thread is pressed in the report: that one 
   beside(); assert.equal(there(), 'second');
   page.lens('classic'); seats.paint(items); assert.equal(there(), 'second', 'the same one in the workbench');
   state.currentSession = { id: 'a' }; seats.paint(items); state.currentSession = { id: 'b' }; seats.paint(items); assert.equal(there(), 'first', 'opened anew it begins with the first');
+  // Pressed, and another thread before it has come: that wish is over.
+  page.lens('steward'); state.currentSession = { id: 'a' }; seats.paint(items); report.presentReturn(row, { pending: items.map(pending) }, () => {}, true); row.querySelector('[data-id="second"] .look-return-name').click();
+  const say = id => doc.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id } })); say('b'); say('c'); state.currentSession = { id: 'c' }; seats.paint(items); beside(); assert.equal(there(), 'first');
 });

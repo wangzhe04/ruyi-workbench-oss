@@ -202,7 +202,7 @@ export function createComposerDrafts({
 } = {}) {
   let drafts = {};
   const flight = createWordsInFlight({ storage, tabStorage });
-  let flownAt = 0, left = '', had = false;   // had: a thread has stood here. Before that what is in the box is the draft of last time, and it goes along with whichever is opened
+  let flownAt = 0, left = '';
   const watchers = new Set();
   try { drafts = readDrafts(storage?.getItem(KEY)); } catch { /* 本机存储不可用：只在这一页里记着 */ }
   let saveOpening = openingDraft(tabStorage, drafts);
@@ -256,7 +256,7 @@ export function createComposerDrafts({
 
   // 还没写到盘上的：哪几条线程，框里的字（wcw.draft）算不算。
   const unsaved = new Set();
-  let boxUnsaved = false, saving = null, since = 0, held = boxHeld;
+  let boxUnsaved = false, aheadUnsaved = false, saving = null, since = 0, held = boxHeld;   // aheadUnsaved：手上没有线程时，替刚点的那条记着的字
   let mirror, draftRoot;
   async function restore(api) {
     const copy = await pullDraftCopy(api, { storage, tabStorage, drafts, boot, pendingNew, readDrafts, openingDraft, prefix });
@@ -276,9 +276,10 @@ export function createComposerDrafts({
     const all = ahead ? { ...drafts, [creating.to]: record(joinTo(creating.to, ahead, creating.shared), drafts[creating.to]?.work) } : drafts;
     const boxChanged = boxUnsaved && !held;
     const mine = ownerText(ahead), box = left && mine === left ? '' : mine;
-    if (mirror && (boxChanged || unsaved.size)) {
+    const writes = unsaved.size || aheadUnsaved; aheadUnsaved = false;
+    if (mirror && (boxChanged || writes)) {
       const words = Object.fromEntries([...unsaved].map(id => [id, all[id] || record()]));
-      if (unsaved.size && (ahead || creating?.savedAhead)) words[creating.to] = all[creating.to] || record();
+      if (writes && (ahead || creating?.savedAhead)) words[creating.to] = all[creating.to] || record();
       if (boxChanged) words['@box'] = record(box);
       void mirror(words);
     }
@@ -288,7 +289,7 @@ export function createComposerDrafts({
       try { if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); }
       catch { if (box.length > MAX_CHARS) try { storage?.setItem('wcw.draft', onDiskDraft(owner, box, long, tooLong)); } catch { /* 同下 */ } }
     }
-    if (!unsaved.size) return;
+    if (!writes) return;
     unsaved.clear();
     try {
       saveDrafts(storage, all, (id, text) => onDiskDraft(id, text, long, tooLong));
@@ -328,7 +329,7 @@ export function createComposerDrafts({
     input.value = text;
     if (creating) Object.assign(creating, { text, first: text, typed: false, replaced: false, begun: undefined });
     placing = true;
-    try { input.dispatchEvent(new Event('input', { bubbles: true })); } finally { placing = false; }
+    try { input.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { placed: true })); } finally { placing = false; }   // placed：不是人在写（thread-beside.js）
     if (!typing) save();
   }
   // 新线程没有建成，或者人先去了别处：框里的字归旧线程。这期间旧线程自己的话变过（没递出去的回来了、右栏里接着写了），排在它前面。
@@ -366,7 +367,6 @@ export function createComposerDrafts({
   function show(event) {
     const id = String(currentId() || '');
     if (id === owner) return;
-    had ||= Boolean(id);
     // 手上没有线程时，开线程之前写的也跟着进来（下面那条路），只有给已删那条的（left）不跟。
     const ahead = creating?.to === id && (creating.owner || left && creating.text === left) ? wordsAhead(creating, input) : '';
     if (ahead) { const was = creating; creating = null; left = ''; keep(owner, was.text); owner = id; put(takeAhead(was, ahead)); return; }
@@ -404,7 +404,7 @@ export function createComposerDrafts({
     if (input.selectionStart === 0 && input.selectionEnd === input.value.length) creating.replaced = true;
   });
   input.addEventListener('input', event => {
-    boxUnsaved = true;
+    boxUnsaved = true; if (creating?.to && !owner) aheadUnsaved = true;
     if (!placing && creating?.first && !input.value) creating.replaced = true;
     if (creating?.replaced && event.inputType === 'historyUndo' && (input.value === creating.beforeReplace || input.value.startsWith(creating.first))) creating.replaced = false;
     if (!echo) {
@@ -429,20 +429,20 @@ export function createComposerDrafts({
   documentRef.addEventListener('ruyi:thread-opening', event => {
     leaveAhead();
     const to = String(event.detail?.id || '');
-    if ((owner || had) && to && to !== owner && !creating) { mark(); creating.to = to; }   // 正在新建的，仍照「新建」的规矩。手上没有线程（刚删了一条）也一样：刚点的是哪条，接着打的就是给哪条的
+    if (to && to !== owner && !creating) { mark(); creating.to = to; }   // 正在新建的，仍照「新建」的规矩。手上没有线程（刚开页、刚删了一条）也一样：刚点的是哪条，接着打的就是给哪条的；框里原来的字归第一条打开的
     save();
   });
   documentRef.addEventListener('ruyi:thread-creating', () => { leaveAhead(); if (!forNew(owner)) mark(); save(); });   // 没等建好又按了一次：框里仍是写给新线程的字
   // 手上的话正在交给旧线程（插话在飞、随「盯着」交给管家）：它不是写给新线程的，从此刻重新算起。
   documentRef.addEventListener('ruyi:composer-taken', () => {
-    if (creating) { if (!creating.to) saveNew(''); mark(); keep(owner, input.value); }
+    if (creating) { const { to } = creating; if (!to) saveNew(''); mark(); if (to) creating.to = to; keep(owner, input.value); }   // 点了另一条、还没打开：接着打的仍是给它的
     save();
   });
   // 刚打开的线程先换上它的草稿，再把没到的那几句放到前面：反过来，开机恢复的字会把它们盖掉。
   let afterShow = [];
   documentRef.addEventListener('ruyi:thread-shown', event => { show(event); const work = afterShow; afterShow = []; for (const run of work) run(); });
   const settled = createSettled(documentRef, later);
-  documentRef.addEventListener('ruyi:thread-not-created', settled(() => { if (!creating) return; boxUnsaved = true; const text = rejoin(); if (text === input.value) keep(owner, text); else put(text); }));
+  documentRef.addEventListener('ruyi:thread-not-created', settled(() => { if (!creating) return; boxUnsaved = true; if (creating.savedAhead && !owner) aheadUnsaved = true; const text = rejoin(); if (text === input.value) keep(owner, text); else put(text); }));
 
   // 此刻正摆在这个输入框里的那条，以框里的字为准：模板、引用直接写进框里，没有 input 事件。
   const draftOf = id => String((id && forNew(id) ? creating.text : id && id === owner ? input.value : drafts[String(id || '')]?.text) || '');

@@ -459,6 +459,39 @@ test('changed one\'s mind while a thread opens: words and files stay with the th
   } finally { page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
 });
 
+test('a page that has just been opened: what is written and pasted while the first thread is on its way goes to the one that was clicked, also through a reload', async () => {
+  const { createAttachmentTray } = await page.load('attachment-tray.js'), { state } = await page.load('state.js'), wasApi = page.api, wasReader = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } };
+  page.api = async (url, options) => ({ ok: true, file: { id: JSON.parse(options.body).name, name: JSON.parse(options.body).name, size: 3 } });
+  const storage = memory(), heard = document.listeners; storage.map.set('wcw.draft', 'of last time');
+  document.listeners = {};   // the trays of the tests before would take the files, too
+  try {
+    page.fromIndex(); const f = await reload({ storage }), tray = createAttachmentTray(), files = () => state.attachments.map(file => file.name);
+    Object.assign(state, { config: {}, sessions: [], attachments: [], uploading: 0, openingThread: null, currentSession: null });
+    const say = (name, detail = {}) => { document.dispatchEvent(Object.assign(new Event(name), { detail })); f.say(name, detail); };
+    const add = name => tray.uploadFiles([{ name, size: 3 }]), show = id => { state.currentSession = { id }; document.dispatchEvent(Object.assign(new Event('ruyi:thread-shown'), { detail: {} })); f.go(id); };
+    assert.equal(f.input.value, 'of last time'); await add('before.pdf');
+    say('ruyi:thread-opening', { id: 'B' }); type(f.input, 'of last time and for B'); await add('b.pdf');
+    f.window('pagehide'); assert.deepEqual([f.boot(), f.disk().B], ['of last time', 'and for B'], 'a reload here loses nothing and gives it to B');
+    say('ruyi:thread-opening', { id: 'C' }); show('C'); assert.deepEqual([f.input.value, files()], ['of last time', ['before.pdf']]);
+    show('B'); assert.deepEqual([f.input.value, files()], ['and for B', ['b.pdf']]);
+    // The thread in front was deleted; the page is closed before the next one has come.
+    state.currentSession = null; say('ruyi:thread-gone', { id: 'B' }); say('ruyi:thread-opening', { id: 'D' }); type(f.input, f.input.value + ' for D'); f.window('pagehide');
+    assert.equal(f.disk().D, 'for D'); type(f.input, 'and for B'); f.window('pagehide'); assert.equal(f.disk().D, undefined, 'taken back');
+    // One that cannot be read: the words stay in the box, and only there.
+    type(f.input, 'and for B once more'); f.window('pagehide'); assert.equal(f.disk().D, 'once more'); say('ruyi:thread-not-created'); f.window('pagehide'); assert.deepEqual([f.input.value, f.disk().D], ['and for B once more', undefined]);
+  } finally { document.listeners = heard; page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
+});
+
+test('a thread is pressed on the page of a new task: what stands beside the box chooses nothing until it is there', async () => {
+  const { createThreadOpening } = await page.load('thread-opening.js'); page.fromIndex();
+  const state = { sessions: [], currentSession: null, newTask: true, openingThread: null }, say = []; const head = document.querySelector('.composer-actions');
+  const opening = createThreadOpening({ state, repaint: () => {}, documentRef: { dispatchEvent: event => say.push([event.type, event.detail?.id]), querySelector: which => document.querySelector(which) }, patience: 30 });
+  opening.begin('B', 1); assert.equal(head.inert, true); await tick(60);
+  assert.deepEqual([head.inert, state.openingThread, say.at(-1)[0]], [false, null, 'ruyi:thread-not-created'], 'it takes long: the new task can be used again');
+  Object.assign(state, { newTask: false }); opening.begin('B', 2); assert.equal(head.inert, false, 'nothing at all is open: nothing to press wrongly'); opening.drop();
+});
+
 test('the first New thread of a page, and one that is given up for another thread: files and words go to the thread that was clicked', async () => {
   const { createAttachmentTray } = await page.load('attachment-tray.js'), { createSessionExperienceDomain } = await page.load('session-experience.js'), { state } = await page.load('state.js');
   const { functionBlock } = require('../lib/source-slice'), { PUBLIC } = require('../lib/page-dom');

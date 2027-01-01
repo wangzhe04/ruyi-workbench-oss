@@ -258,6 +258,8 @@ export function createAskSeats(own) {
     if (event.key !== 'ArrowUp' || event.target?.id !== 'promptInput' || event.target.value || event.isComposing || !talk?.isConnected) return;
     const answer = talk.querySelector('.look-choice:not(:disabled), .look-pair button:not(:disabled)'); if (answer) { event.preventDefault(); answer.focus(); }
   });
+  // Another thread was pressed before the one of the request had come: the next time it is opened it begins as always. Back to the open one after a long wait is no other thread, it may still come.
+  doc.addEventListener('ruyi:thread-opening', ({ detail }) => { const id = String(detail?.id || ''); if (opening && id && id !== byId(opening)?.sessionId && id !== String(own.state.currentSession?.id || '')) opening = ''; });
   narrow?.addEventListener('change', () => repaint()); doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
   doc.addEventListener('keydown', event => {
     if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key?.toLowerCase() !== 'j' || event.isComposing || event.defaultPrevented) return;

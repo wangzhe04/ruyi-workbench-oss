@@ -320,6 +320,10 @@ test('what the steward brings beside him carries the number of the choice it lef
   const now = chosenSoFar(); await say('start something'); personChose();
   page.streams.at(-1).reply({ actions: [{ tool: 'steward_thread_new', result: { ok: true, sessionId: 'sess_N' } }] }); await tick();
   assert.deepEqual(heard.slice(2).map(({ sessionId, auto, since }) => [sessionId, auto, since]), [['sess_N', true, now]]);
+  // A round that nobody here has asked for: chosen before it began is no newer choice, chosen while it ran is one.
+  const round = (ago, id) => { const time = ms => new Date(Date.now() - ms).toISOString(); page.history = [{ role: 'user', content: 'report', createdAt: time(ago) }, stored(time(0), { actions: [{ tool: 'steward_thread_new', result: { ok: true, sessionId: id } }] })]; };
+  await tick(30); round(20, 'sess_O'); await page.conversation.appendSince(VISIT); round(60000, 'sess_P'); await page.conversation.appendSince(VISIT);
+  const [fresh, late] = heard.slice(3); assert.deepEqual([fresh.sessionId, fresh.since, late.sessionId, late.since < chosenSoFar()], ['sess_O', chosenSoFar(), 'sess_P', true]);
 });
 
 test('a look at the workbench keeps the draft whole: words, thread and files, also a file on its way', async () => {
@@ -2137,6 +2141,14 @@ test('whole names: the row says name and folder in full, and the receiver keeps 
   const chip = document.getElementById('stewardTarget');
   assert.equal(page.target(), t('stewardShell.compose.targetThread', { title: names[0] })); assert.equal(chip.title, names[0] + ' · Plans');
   assert.equal(page.composer.routeState().picked.title, 'Weekly', 'his name is still the name');
+});
+
+test('two folders of one name are told apart, as in the list on the left; in the look of today the first eight come as they were sent', async () => {
+  const session = (id, title, cwd, state = '') => ({ id, title, cwd, updatedAt: '2026-12-2' + id.length + 'T00:00:00Z', state });
+  page.sessions = { ok: true, sessions: [session('a', 'One', 'D:\\客户甲\\报价'), session('bb', 'Two', 'D:\\客户乙\\报价'), ...Array.from({ length: 8 }, (_, i) => session('c' + 'c'.repeat(i % 3) + i, 'T' + i, 'D:\\x'))] };
+  page.input.focus(); type('@'); await tick(); assert.equal(options().length, 9); assert.deepEqual(options().slice(1, 4).map(row => row.textContent.slice(0, 2)), ['On', 'Tw', 'T0']);
+  press('Escape'); type(''); nextLook(); type('@'); await tick(); assert.equal(options().length, 11);
+  assert.deepEqual(['One', 'Two'].map(name => options().find(row => row.textContent.startsWith(name)).querySelector('.steward-target-folder').textContent), ['客户甲\\报价', '客户乙\\报价']);
 });
 
 test('three thousand threads: a hundred rows are drawn, the rest when somebody scrolls or goes there, and a move touches two rows', async () => {

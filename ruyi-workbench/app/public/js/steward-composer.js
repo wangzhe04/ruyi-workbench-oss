@@ -9,7 +9,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
 import { stewardShortTitle } from './util.js';
-import { fmtTime, fileBasename } from './util.js';
+import { fmtTime } from './util.js'; import { folderName } from './folder-names.js';
 import { threadShownTitle } from './thread-facts.js';
 import { stewardThreadStateOf } from './steward-drawer.js'; import { isNextLook } from './look.js';
 import { autoGrow, fmtBytes, growTyped } from './util.js';   // 133e：输入框随内容长高（与工作台 #promptInput 同一个 autoGrow）；附件 pill 的体积
@@ -38,19 +38,22 @@ export function stewardTargetKey(kind) {
 const pickerRank = state => (state === 'needs_you' ? 0 : state === 'running' || state === 'dispatching' ? 1 : 2);
 const usedAt = row => Date.parse(row.updatedAt) || 0;
 
-// threads: { sessionId, title, displayTitle?, updatedAt, cwd?, state? }。没名字的线程叫 untitled（与左栏同一句）。全部线程都在，不设上限。
-export function stewardCandidateRows(threads, { untitled = '' } = {}) {
+export const STEWARD_PICKER_TODAY = 8;             // 今天的界面：只给前八条，按送来的次序
+// threads: { sessionId, title, displayTitle?, updatedAt, cwd?, state? }。没名字的线程叫 untitled（与左栏同一句）。全部线程都在，不设上限（most）。
+export function stewardCandidateRows(threads, { untitled = '', most = Infinity } = {}) {
   const rows = [];
   const seen = new Set();
   const take = row => {
     const sessionId = String((row && row.sessionId) || '');
-    if (!sessionId || seen.has(sessionId)) return;
+    if (!sessionId || seen.has(sessionId) || rows.length >= most) return;
     seen.add(sessionId);
-    const cwd = String(row.cwd || '');
-    rows.push({ sessionId, title: threadShownTitle(row, untitled || sessionId), updatedAt: String(row.updatedAt || ''), folder: cwd ? fileBasename(cwd) : '', rank: pickerRank(row.state) });
+    rows.push({ sessionId, title: threadShownTitle(row, untitled || sessionId), updatedAt: String(row.updatedAt || ''), folder: String(row.cwd || ''), rank: pickerRank(row.state) });
   };
   for (const row of (Array.isArray(threads) ? threads : [])) take(row);
-  rows.sort((a, b) => a.rank - b.rank || usedAt(b) - usedAt(a));
+  if (most === Infinity) rows.sort((a, b) => a.rank - b.rank || usedAt(b) - usedAt(a));
+  // 两个文件夹同一个名字时，连上一级一起说（folder-names.js，与左栏、设置同一个叫法）。
+  const folders = [...new Set(rows.map(row => row.folder).filter(Boolean))], called = new Map(folders.map(path => [path, folderName(path, folders)]));
+  for (const row of rows) row.folder = called.get(row.folder) || '';
   const counts = new Map();
   for (const row of rows) counts.set(row.title, (counts.get(row.title) || 0) + 1);
   const labelled = rows.map(row => {
@@ -334,7 +337,7 @@ export function createStewardComposer({
   // 重名的行追加一个区分后缀（本地化时间；缺时间用 sessionId 尾段）—— 后缀只进列表显示，
   // picked 里存的仍是原话标题，chip 与 handOff 的既有口径不变。
   function candidates() {
-    return stewardCandidateRows(refreshedThreads || conversation?.pickerThreads?.(), { untitled: t('session.untitled') });
+    return stewardCandidateRows(refreshedThreads || conversation?.pickerThreads?.(), { untitled: t('session.untitled'), ...(isNextLook() ? {} : { most: STEWARD_PICKER_TODAY }) });
   }
 
   const targetList = createTargetList({ byId, t, rows: candidates, picked: () => picked, select: target => selectTarget(target) });

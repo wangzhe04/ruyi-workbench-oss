@@ -51,13 +51,15 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   const field = node => /^(INPUT|TEXTAREA)$/.test(node?.tagName || '') && !/^(file|checkbox|radio|range|button)$/.test(node.type);
   const writes = () => { const at = doc.activeElement, id = current(); if (!box()?.value) typed = '';
     return Boolean(id && (picking === id || typed === id) || state.uploading || shell?.contains(at) && field(at) && (at.value || Date.now() - pressed < 60000)); };
-  for (const name of ['input', 'pointerdown', 'keyup', 'click', 'change', 'cancel']) shell?.addEventListener(name, ({ target }) => {
+  for (const name of ['input', 'pointerdown', 'keyup', 'click', 'change', 'cancel']) shell?.addEventListener(name, ({ target, placed }) => {
+    if (placed) return;   // composer-drafts.js has put a draft back: nobody is writing
     if (target?.type === 'file') picking = name === 'click' ? current() : '';
     else if (field(target) && !['click', 'change'].includes(name)) { pressed = Date.now(); if (name === 'input' && target === box() && threadBeside()) typed = current(); }
   }, true);
   const { staysPut, yields: busy } = stayRule(threadBeside, () => (ask() ? 'question' : ''), writes);
-  // since: the number that what comes now left with. The person has chosen another thread in the meantime: that one stays, also when nobody writes in it.
-  const yields = detail => busy(detail) || Boolean(detail?.auto && threadBeside() && detail.since !== undefined && detail.since !== chosenSoFar());
+  // since: the number that what comes now left with. The person has chosen another thread in the meantime: that one stays, also when nobody writes in it, when a page of his stands in its
+  // place for a while, and when the person has gone over to the workbench with it.
+  const yields = detail => busy(detail) || Boolean(detail?.auto && (under || doc.documentElement.hasAttribute(BESIDE_MARK)) && detail.since !== undefined && detail.since !== chosenSoFar());
 
   // The keyboard goes to the name of the thread when it has nowhere to be: the button that opened it is gone, or lies under the thread. In the list it stays on its line, and whoever has
   // gone on to another place or writes somewhere meanwhile stays there. from: where it was when the thread was asked for.

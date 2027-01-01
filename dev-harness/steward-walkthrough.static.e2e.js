@@ -74,7 +74,7 @@ const ok = (condition, label) => {
     ok(finishReplyRule.length > 0
       && /const opened = executedThreadSessionId\(reply\.actions\);/.test(finishReplyRule)
       && /focusThread\(opened, true, false, chosenThen\);/.test(finishReplyRule)
-      && /if \(opened\) focusThread\(opened, true, false, chosenThen\);/.test(conversation) && /focusThread\(sid, isNextLook\(\), false, since\);/.test(conversation),
+      && /if \(opened\) focusThread\(opened, true, false, chosenUntil\(begun\)\);/.test(conversation) && /focusThread\(sid, isNextLook\(\), false, since\);/.test(conversation),
       'A8 回合结束、且这一回合真开出了线程就派 steward:focus-thread，标明是管家自己换的（3.2：人正写着字就不换；人点的不带这个标）（宽屏切「现在这一件」，窄屏开抽屉，两者接同一个事件）');
   }
 

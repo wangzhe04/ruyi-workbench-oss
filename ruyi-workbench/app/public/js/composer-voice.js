@@ -636,11 +636,14 @@ export function createComposerVoice({
     const blocked = privacyVoiceFailure(state?.config, state?.status);
     if (blocked) { fail(blocked.key); input()?.focus(); return; }
     const mine = ++attempt;
+    // 说给谁在按下这一刻就定了。等预热、等麦克风、等会话的时候，输入框可能被盖住，也可能换了线程：那就不录了。
+    const at = draftsOf(input()), aim = () => (at ? at.speaksFor() || at.coming?.() || '' : ''), meant = aim();
+    const astray = () => { if (inSight() && (!meant || aim() === meant)) return false; cancel(); return true; };
     errorKey = '';
     phase = 'starting';
     bindEscape(true);
     paint();
-    if (composerVoiceNeedsWarmup(state && state.config) && !(await warmUp(mine))) return;
+    if (composerVoiceNeedsWarmup(state && state.config) && (!(await warmUp(mine)) || astray())) return;
     const afterWarmup = privacyVoiceFailure(state?.config, state?.status);
     if (afterWarmup) { fail(afterWarmup.key); input()?.focus(); return; }
     let media = null;
@@ -653,7 +656,7 @@ export function createComposerVoice({
       if (privacy) input()?.focus();
       return;
     }
-    if (mine !== attempt || phase !== 'starting') { releaseTracks(media); return; }
+    if (mine !== attempt || phase !== 'starting' || astray()) { releaseTracks(media); return; }
     const afterMic = privacyVoiceFailure(state?.config, state?.status);
     if (afterMic) { releaseTracks(media); fail(afterMic.key); input()?.focus(); return; }
     // 一次录音 = 一个 session：各段按先后排队转写（queue 是一条 Promise 链，保证字按说的顺序落进输入框）。
@@ -664,7 +667,7 @@ export function createComposerVoice({
     if (composerVoiceStreamConfigured(state && state.config) && streamCapable()) {
       try { await startStreaming(media, session); }
       catch (error) { const privacy = privacyVoiceFailure(state?.config, state?.status) || privacyFailure(error); if (privacy) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(voiceErrorKey(privacy.code)); input()?.focus(); return; } sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); } catch { /* 无托盘宿主 */ } }
-      if (mine !== attempt || phase !== 'starting') { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); return; }
+      if (mine !== attempt || phase !== 'starting' || astray()) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); return; }
       const afterStream = privacyVoiceFailure(state?.config, state?.status);
       if (afterStream) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(afterStream.key); input()?.focus(); return; }
     }

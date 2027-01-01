@@ -19,7 +19,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, feedPlace, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { isNextLook, LOOK_EVENT } from './look.js';
-import { chosenSoFar } from './beside.js';
+import { chosenSoFar, chosenUntil } from './beside.js';
 import { presentReturn, refreshReturn, returnInUse } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
@@ -3206,12 +3206,13 @@ export function createStewardConversation({
     place.came(since);
     // W2-1 同款：这一轮里管家自己开／续的线程，追加完就直接展示（收件箱回合尤其需要 ——
     // 用户根本没在跟管家说话，屏幕上得自己把结果摆出来）。
-    let lastStamp = null;
+    let lastStamp = null, begun = 0, asked = 0;   // begun：这一轮从什么时候起。不是这一页问的，没有「交出去时」可记
     for (const message of messages) {
-      if (message && message.role === 'assistant' && message.steward && typeof message.steward === 'object') lastStamp = message.steward;
+      if (message?.role === 'user') asked = Date.parse(message.createdAt);
+      if (message && message.role === 'assistant' && message.steward && typeof message.steward === 'object') { lastStamp = message.steward; begun = asked; }
     }
     const opened = lastStamp ? executedThreadSessionId(lastStamp.actions) : '';
-    if (opened) focusThread(opened, true, false, chosenThen);
+    if (opened) focusThread(opened, true, false, chosenUntil(begun));
     return rendered;
   }
 

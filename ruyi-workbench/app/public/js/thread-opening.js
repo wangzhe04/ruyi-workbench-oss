@@ -25,10 +25,11 @@ export function createThreadOpening({ state, repaint, documentRef = globalThis.d
     opening.done = new Promise(resolve => { opening.settle = resolve; });
     state.openingThread = coming = opening;
     clearTimeout(before?.limit); before?.settle(false);
-    hold(Boolean(state.currentSession));   // 手上还没有线程：没有会点错的
+    const stands = Boolean(state.currentSession || state.newTask);   // 新任务那一页也算：在那里选模型、权限会给它建一条，人点的却是另一条
+    hold(stands);   // 什么都没有：没有会点错的
     say('ruyi:thread-opening', { id });
     const late = () => { if (say('ruyi:thread-slow', { id }) !== false) back(); else opening.limit = setTimeout(late, patience); };   // js/thread-beside.js：管家旁边原来没有线程，就没有可还的那一条
-    if (state.currentSession) opening.limit = setTimeout(late, patience);
+    if (stands) opening.limit = setTimeout(late, patience);
     repaint();
   }
   // 不等了，回到手上这条：刚才接着打的字、贴的文件仍是给点过的那条的，和又去点了第三条时一样。

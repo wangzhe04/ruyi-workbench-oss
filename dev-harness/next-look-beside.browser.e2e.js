@@ -66,7 +66,7 @@ const { ok } = t;
     ok(await fx.waitForEval(`[...document.querySelectorAll('#messages .message.user')].at(-1)?.innerText.includes('给首页的话') || null`, 100) && !(await on(`return $('stewardFeed').innerText.includes('给首页的话')`)) && (await on(`return $('stewardComposerInput').value`)) === '给管家的话', 'B5 sent there it goes to the thread, not to him');
     const stored = async id => (await fx.request('GET', '/api/sessions/' + id)).json.session, reached = async id => ((await stored(id))?.messages || []).filter(m => m.role === 'user').map(m => [String(m.content).includes('给首页的话'), (m.attachments || []).map(file => file.name).join()].join());
     for (let i = 0; i < 100 && (await stored(ids['首页'])).turnSeq <= mine; i++) await sleep(100);
-    const sent = [(await stored(ids['首页'])).turnSeq > mine, (await reached(ids['首页'])).at(-1), ...(await Promise.all([reached(ids['翻译']), reached(ids['检查']), reached('steward')])).map(all => all.some(row => row.startsWith('true')))].join();
+    const sent = [(await stored(ids['首页'])).turnSeq > mine, (await reached(ids['首页'])).at(-1), ...(await Promise.all([reached(ids['翻译']), reached(ids['检查']), reached('steward')])).map(all => all.some(row => row.startsWith('true') || row.includes('草图')))].join();
     ok(sent === 'true,true,草图.txt,false,false,false' && !(await on(`return $('attachmentTray').textContent.includes('草图')`)), `B5b the thread has it, words and file, and nobody else has (${sent})`);
 
     /* ═════ C Escape ═════ */

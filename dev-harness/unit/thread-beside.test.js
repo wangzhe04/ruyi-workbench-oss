@@ -63,6 +63,14 @@ test('the person has chosen another thread since: what was done before does not 
   steward = false; html().setAttribute('data-shell-mode', 'classic'); state.openingThread = { id: 'd' }; page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'd' } })); assert.ok(at() > now, 'chosen in the workbench counts as well');
 });
 
+test('chosen since, and then a page of his or the workbench stands in front of it: what was done before does not change it either', async () => {
+  const at = beside.chosenSoFar, then = at(); const first = one.openThread('b'); await settle(); opening.get('b').done(); await first;
+  const late = { auto: true, since: then }; assert.equal(one.yields(late), true);
+  one.away(); assert.deepEqual([one.isOpen(), one.yields(late)], [false, true], 'under a page of his'); await one.openThread('b', { focus: false }); assert.equal(one.isOpen(), true);
+  html().setAttribute('data-shell-mode', 'classic'); assert.equal(one.yields(late), true, 'in the workbench'); html().setAttribute('data-shell-mode', 'steward');
+  one.closeDrawer(); assert.equal(one.yields(late), false, 'nothing stands there');
+});
+
 test('a thread that cannot be read: nothing stands there, or the one of before', async () => {
   const failed = one.openThread('b'); await settle(); opening.get('b').fail(new Error('no')); assert.equal(await failed, false);
   assert.deepEqual(moved, [''], 'none was there: the board lets go of it');
@@ -86,7 +94,7 @@ test('whoever is at the thread is not put before another one', async () => {
   box.value = ''; assert.equal(gives(), false, 'sent');
   box.focus(); page.document.activeElement = box; state.uploading = 1; box.blur(); assert.equal(gives(), true, 'a file is on its way'); state.uploading = 0;
   at($('fileInput'), 'click'); assert.equal(gives(), true, 'a file is being chosen'); at($('fileInput'), 'cancel'); assert.equal(gives(), false);
-  box.value = 'an old draft'; assert.equal(gives(), false, 'an old draft does not hold the place');
+  box.value = 'an old draft'; box.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { placed: true })); assert.equal(gives(), false, 'an old draft that is put back does not hold the place');
 });
 
 test('the keyboard: it goes to the thread only when it has nowhere to be', async () => {

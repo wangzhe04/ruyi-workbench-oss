@@ -1234,7 +1234,7 @@ function threadGone(id) {
   if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }
   document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));
 }
-const goneElsewhere = createGoneElsewhere({ here: () => String(state.currentSession?.id || ''), leaving: id => sessionRemoval().pending.has(id) || sessionRemoval().done.has(id),
+const goneElsewhere = createGoneElsewhere({ here: () => String(state.currentSession?.id || ''), files: () => state.attachments.length + state.uploading > 0, leaving: id => sessionRemoval().pending.has(id) || sessionRemoval().done.has(id),
   name: id => sessionHeadTitle(state.displayTitles, state.currentSession || { id }, t('session.untitled')), close: id => { sessionRemoval().done.add(id); threadGone(id); void afterRemoval().catch(() => {}); } });
 
 async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了

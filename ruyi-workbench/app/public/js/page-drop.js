@@ -56,8 +56,8 @@ export function createPageDrop({ api, state, apiErrText, buildModal, setWorkspac
     const matches = Array.isArray(found?.matches) ? found.matches : [];
     if (!matches.length) {
       toast(t('toast.dragPathLost', { p1: name }), 'err');
-      // A folder deep down cannot be found by its names: the list where its path can be pasted comes to hand. It is the list of the open thread.
-      if (!who.steward && !state.openingThread && who.thread === inSight()) { flash(); pickWorkspace(); }
+      // A folder deep down cannot be found by its names: the list where its path can be pasted comes to hand. It is the list of the thread that the workbench has open.
+      if (!who.steward && !state.openingThread && who.thread === String(state.currentSession?.id || '') && who.thread === inSight()) { flash(); pickWorkspace(); }
       return;
     }
     if (matches.length > 1 && !(matches[0].score >= 0.95 && matches[1].score < 0.95)) { choose(name, matches, who); return; }
@@ -102,8 +102,9 @@ export function createPageDrop({ api, state, apiErrText, buildModal, setWorkspac
     // 先同步取 File，让托盘在用户下一次按发送前标记上传中；老宿主保留条目回退。
     if (files.length) {
       const now = files.map(({ item }) => item.getAsFile?.());
-      if (now.every(Boolean)) void who.attach(now);
-      else void Promise.all(files.map(({ entry }, i) => now[i] || new Promise(done => entry.file(done, () => done(null))))).then(all => who.attach(all.filter(Boolean)));
+      const late = files.map(({ entry }, i) => now[i] || Object.assign(new Promise(done => entry.file(done, () => done(null))), { name: entry.name }));
+      if (!who.steward || now.every(Boolean)) void who.attach(late);   // the tray of a thread keeps a place for each at once
+      else void Promise.all(late).then(all => who.attach(all.filter(Boolean)));
     }
     if (folders.length > 1 && !who.steward) return secondFolder.add(true, who.thread);
     for (const folder of folders) await resolveFolder(folder.name, await readDirEntryChildren(folder), who);

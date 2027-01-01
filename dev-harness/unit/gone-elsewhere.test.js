@@ -33,6 +33,13 @@ test('words stand in its box, or the cursor is in it: everything stays where it 
   page.document.hasFocus = () => false; removed('A'); await wait(); assert.equal(state.currentSession, null, 'the person is in the other window');
 });
 
+test('words or files are taken along, and the person goes on elsewhere: then it makes room', async () => {
+  box().value = 'half a sentence'; removed('A'); await wait(); box().focus(); box().value = ''; box().dispatchEvent(new Event('input', { bubbles: true })); await wait(); assert.equal(state.currentSession.id, 'A', 'the cursor is still in it');
+  box().blur(); box().dispatchEvent(new Event('focusout', { bubbles: true })); await wait(); assert.deepEqual([state.currentSession, gone], [null, ['A']]);
+  Object.assign(state, { currentSession: { id: 'B', title: '乙' }, attachments: [{ id: 'f' }] }); page.document.hasFocus = () => false; removed('B'); await wait(); assert.equal(state.currentSession.id, 'B', 'a file that is not sent stands there');
+  state.attachments = []; page.document.body.dispatchEvent(new Event('click', { bubbles: true })); await wait(); assert.equal(state.currentSession, null);
+});
+
 test('deleted from this page, or in the look of today: as before', async () => {
   state.sessionRemoval = { pending: new Set(['A']), done: new Set() }; removed('A'); await wait(); assert.deepEqual([state.currentSession.id, gone], ['A', []], 'the one who deletes it looks after it');
   state.sessionRemoval = null; html().removeAttribute('data-look'); removed('A'); await wait(); assert.deepEqual([state.currentSession.id, gone, said()], ['A', [], '']);

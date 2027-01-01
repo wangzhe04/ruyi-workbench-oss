@@ -14,18 +14,19 @@ const letGo = (target, ...names) => drop({ target, dataTransfer: { items: names.
 const wait = () => new Promise(done => setTimeout(done, 10));
 const question = () => page.document.querySelector('.ws-confirm-q')?.textContent, press = async () => { page.document.querySelector('.ws-confirm').closest('.modal').querySelector('.primary').click(); await wait(); };
 let state, drop, t, seen;
+const given = [];
 
 beforeEach(async () => {
   page.document.body.replaceChildren(); page.fromIndex(); page.add('div', 'toastTray');
   html().removeAttribute('data-look'); html().setAttribute('data-shell-mode', 'classic');
-  for (const list of [patched, adds, said]) list.length = 0;
+  for (const list of [patched, adds, said, given]) list.length = 0;
   found = null; matches = [{ path: 'D:\\work\\report', score: 1 }];
   const { createPageDrop } = await page.load('page-drop.js'), { createWorkspacePreferencesDomain } = await page.load('workspace-preferences.js'), { buildModal } = await page.load('modal.js');
   ({ state } = await page.load('state.js')); ({ t } = await page.load('i18n.js')); await (await page.load('i18n.js')).setLocale('zh-CN'); html().setAttribute('data-look', 'next');
   Object.assign(state, { config: { defaultWorkspace: 'C:\\usual', workspaces: [{ path: 'C:\\usual' }] }, newTask: false, openingThread: null, sessions: [{ id: 'A', title: '甲' }, { id: 'B', title: '乙' }], currentSession: { id: 'A', title: '甲' } });
   const { setWorkspace } = createWorkspacePreferencesDomain({ saveConfigPartial: async () => true, patchSession: async (id, patch) => { patched.push([id, patch.cwd]); return {}; } });
   seen = () => state.currentSession?.id || '';
-  drop = createPageDrop({ api: (await page.load('net.js')).api, state, apiErrText: String, setWorkspace, pickWorkspace: () => said.push('pick'), uploadFiles: () => {}, openThread: () => seen(),
+  drop = createPageDrop({ api: (await page.load('net.js')).api, state, apiErrText: String, setWorkspace, pickWorkspace: () => said.push('pick'), uploadFiles: (...what) => given.push(what), openThread: () => seen(),
     buildModal: (title, body, foot) => buildModal({ title, body, foot }),
     secondFolder: { add: (dropped, thread) => { adds.push(thread); } }, shell: () => ({ composer: { addFiles() {} }, drawer: { addFiles() {}, currentSessionId: () => 'D' } }) });
 });
@@ -64,11 +65,24 @@ test('on the talk of the steward it is named in his box, and no thread changes i
 
 test('beside him it goes to the thread, in the drawer of today to the thread of the drawer', async () => {
   html().setAttribute('data-shell-mode', 'steward'); await letGo($('messages'), 'report'); await press(); assert.deepEqual(patched, [['A', 'D:\\work\\report']]);
-  await letGo($('stewardDrawer'), 'report'); await press(); assert.deepEqual(patched.at(-1), ['D', 'D:\\work\\report']);
+  html().removeAttribute('data-look'); seen = () => 'D'; await letGo($('stewardDrawer'), 'report'); await press(); assert.deepEqual(patched.at(-1), ['D', 'D:\\work\\report']);
 });
 
 test('dropped on the page of a new task, and a thread is open by then: it does not get the folder', async () => {
   Object.assign(state, { currentSession: null, newTask: true }); found = gate(); const done = letGo($('messages'), 'report'); await wait();
   Object.assign(state, { currentSession: { id: 'B' }, newTask: false }); found.open(); await done;
   assert.equal(question(), undefined); assert.deepEqual(patched, []);
+});
+
+test('a folder that cannot be found: the list for its path comes only where it is the list of that thread', async () => {
+  matches = []; await letGo($('messages'), 'deep'); assert.deepEqual(said, ['pick']);
+  html().removeAttribute('data-look'); html().setAttribute('data-shell-mode', 'steward'); seen = () => 'D';
+  await letGo($('stewardDrawer'), 'deep'); assert.deepEqual(said, ['pick'], 'the drawer shows D, the list would change A');
+});
+
+test('files the browser does not give at once: their place is taken when they are let go, not when they come', async () => {
+  let come; const late = { isFile: true, isDirectory: false, name: 'late.txt', file: done => { come = done; } }, now = { name: 'now.txt', size: 1 };
+  void drop({ target: $('messages'), dataTransfer: { items: [{ webkitGetAsEntry: () => ({ isFile: true, name: 'now.txt' }), getAsFile: () => now }, { webkitGetAsEntry: () => late, getAsFile: () => null }], files: [] } });
+  assert.equal(given.length, 1); const [files] = given[0]; assert.deepEqual(files.map(file => file.name), ['now.txt', 'late.txt']);
+  come({ name: 'late.txt', size: 2 }); assert.equal((await files[1]).size, 2);
 });
