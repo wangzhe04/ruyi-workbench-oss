@@ -46,9 +46,9 @@ export function createTalkAbove({ times, config, t, face, later, drop, errText, 
 
   // It was for nobody, or nobody knows: the words stay for some seconds, and one press says that it was for Ruyi. When the line is taken, it is asked afterwards.
   function perhaps(one, words, why, more = []) {
-    if (shown) { shown.next = () => perhaps(one, words, why, more); return; }
+    if (shown) { if (shown.after) face.keep(shown.after); shown.after = words; shown.next = () => perhaps(one, words, why, more); return; }      // one can wait; another before it stands in the box
     face.words(words, { pale: true }); drop(paling); paling = later(clearWords, times.pale);
-    note({ text: t(why === 'protected' ? 'talk.protected' : why === 'no_model' ? 'talk.noModel' : 'talk.notMine', { name: config().liveTalkName }), ms: times.pale,
+    note({ text: t(why === 'protected' ? 'talk.protected' : why === 'no_model' ? 'talk.noModel' : why === 'away' ? 'talk.stepsBack' : 'talk.notMine', { name: config().liveTalkName }), ms: times.pale,
       acts: [{ label: t('talk.itWas'), run: () => { mine(); send(one, words, { sure: true, held: false }).catch(problem => comesBack(words, problem)); } }, ...more] });
   }
 

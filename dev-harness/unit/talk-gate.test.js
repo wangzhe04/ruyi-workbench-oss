@@ -86,10 +86,34 @@ test('keys that go on behind a sentence do not prolong it', () => {
   const gate = createTalkGate(), seen = play(gate, quiet(1000), spoken(0.06, 6), keys(4000, 0.08)); assert.equal(kinds(seen), 'start pause end'); assert.ok(seen[2].ms < 3200, `${seen[2].ms}`);
 });
 
+test('a word in the first moment of the first reading, with headphones on, is not its own voice: it comes late, but it comes, and the next one at once', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true; const seen = play(gate, quiet(100), spoken(0.08, 2), quiet(3000)); assert.equal(kinds(seen), 'start pause end'); assert.ok(seen[0].ms < 1500); assert.ok(seen[2].audio.length / 16 > 1300, 'the word is in it');
+  assert.equal(kinds(play(gate, spoken(0.08, 2), quiet(1300))), 'start pause end');
+  const cut = createTalkGate(); play(cut, quiet(500)); cut.guard = true; play(cut, quiet(100), sound(200, 0.08)); cut.guard = false; play(cut, quiet(1000)); cut.guard = true; play(cut, quiet(5000)); assert.equal(kinds(play(cut, spoken(0.08, 2), quiet(1300))), 'start pause end', 'half learned is not learned');
+});
+
+test('a sentence that begins together with the reading is whole, with headphones and without: how loud the person is was known before', () => {
+  for (const back of [0, 0.01]) for (const times of [1, 3]) for (const at of [40, 300, 600]) {
+    const gate = createTalkGate(), own = back ? spoken(back, 60) : quiet(6000), over = (one, from) => { const all = Float32Array.from(own); one.forEach((v, i) => { all[from * 16 + i] += v; }); return all; }; play(gate, quiet(500), spoken(0.06, 6), quiet(1300));
+    for (let i = 1; i < times; i += 1) { gate.guard = true; assert.equal(kinds(play(gate, own)), '', 'its own voice is nobody'); gate.guard = false; play(gate, quiet(1500)); }
+    gate.guard = true; const seen = play(gate, over(spoken(0.06, 10), at)), end = seen.find(event => event.type === 'end'); assert.ok(seen[0]?.type === 'start' && seen[0].ms < at + 500, `back ${back}, reading ${times}, ${at} ms: ${kinds(seen)}`); assert.ok(end && end.audio.length / 16 > 1700);
+  }
+});
+
+test('the microphone taken into the hand right behind a reading: the bar of its own voice does not count', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true; play(gate, quiet(200), spoken(0.06, 40)); gate.guard = false; gate.hold(); const seen = play(gate, quiet(60), sound(160, 0.06), quiet(200)); assert.deepEqual([...seen, ...gate.release()].map(event => event.type), ['start', 'end']);
+});
+
+test('a word that begins in the last moment still belongs to the sentence', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); const seen = play(gate, spoken(0.08, 3), quiet(880), sound(160, 0.08), quiet(1300)); assert.equal(kinds(seen), 'start pause back pause end');
+});
+
 test('a piece says how loud it was against its own voice; with headphones on nothing comes back, so it is somebody', () => {
   const above = (before, said) => { const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true; play(gate, ...before); return play(gate, said, quiet(1300)).find(event => event.type === 'end').above; };
   assert.ok(above([quiet(200), spoken(0.02, 30)], spoken(0.1)) >= 4); assert.ok(above([quiet(200), spoken(0.02, 30)], spoken(0.05)) < 4);
-  assert.ok(above([quiet(4000)], spoken(0.03)) >= 4); assert.equal(above([quiet(1500)], spoken(0.03)), 0, 'not known yet');
+assert.equal(above([quiet(1500)], spoken(0.03)), 0, 'not known yet');
+  const alone = (first, later, known = [quiet(4000)]) => { const gate = createTalkGate(); play(gate, quiet(500), spoken(first, 4), quiet(1300)); gate.guard = true; play(gate, ...known); return play(gate, spoken(later), quiet(1300)).find(event => event.type === 'end').alone; };
+  assert.equal(alone(0.05, 0.05), true); assert.equal(alone(0.05, 0.015), false, 'much softer than the person: that is its own voice, the headphones lie on the table'); assert.equal(alone(0.05, 0.3, [quiet(200), spoken(0.02, 30)]), false);
 });
 
 test('the first syllable does not lift the bar for the second', () => {

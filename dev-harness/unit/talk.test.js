@@ -134,9 +134,46 @@ test('the recognizer is gone in the middle of a sentence: what had been heard of
   const q = page(); await q.it.listen(); const two = { id: 1, at: 1 }; q.events().start(two); q.events().words(two, '再把页码补上', { settled: false }); q.events().lost(Object.assign(new Error('x'), { status: 502 })); assert.equal(q.kept, '再把页码补上'); assert.equal(q.line.text, 'talk.lost'); assert.equal(q.it.on, false);
 });
 
+test('after a stop nothing begins to read again by itself, whatever the last hearing of it was', async () => {
+  for (const [last, error] of [['', null], ['The.', null], ['', new Error('gone')]]) { const p = page({ reads: '标题已经改短了。' }); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); on.words(one, '等一下', { settled: true }); on.end(one, last, error); await p.settle(); assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual(p.did('resume'), [], String(error || last)); }
+  const late = page(); await late.it.listen(); const one = { id: 1, at: 1 }, on = late.events(); on.start(one); on.words(one, '等一下', { settled: true }); on.words(one, '等一下，把标题改短', { settled: false }); on.end(one, '', new Error('gone')); await late.settle(); assert.equal(late.kept, '把标题改短', 'what was said behind it is not gone');
+});
+
+test('a stop is not behind the sentence before it: it counts when its words are there', async () => {
+  let go; const p = page({ aimed: () => new Promise(done => { go = done; }) }); await p.it.listen(); await p.say('把标题改短'); await p.say('停'); assert.deepEqual(p.did('quiet'), [[]]); go({ to: 'here' }); await p.settle(); assert.deepEqual(p.did('here'), []); assert.equal(p.kept, '把标题改短');
+  const named = page({ config: { liveTalkName: '停' } }); await named.it.listen(); await named.say('停。'); assert.deepEqual(named.did('quiet'), [[]], 'whatever its name is');
+  const maybe = page({ reads: '合计是十二万元。' }); await maybe.it.listen(); await maybe.say('两瓶'); assert.deepEqual(maybe.did('quiet'), [[]]); assert.equal(maybe.words, '两瓶'); assert.deepEqual(maybe.line.acts.map(act => act.label), ['talk.itWas', 'talk.readOn']);
+});
+
+test('what begins to be read while somebody speaks is known, and an answer to a question is not thrown away as an echo', async () => {
+  const p = page(); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); p.reading = '第三季度的合计是一百二十万元'; p.it.voice(true); on.end(one, '第三季度的合计是120万元'); await p.settle(); assert.deepEqual([...p.did('aim'), ...p.did('here')], []);
+  const q = page({ reads: '你要第一个还是第三个？' }); await q.it.listen(); await q.say('第三个'); assert.equal(q.words, '第三个'); assert.ok(q.line.acts.some(act => act.label === 'talk.itWas')); assert.deepEqual(q.did('resume'), [[]], 'and it reads on');
+});
+
+test('the microphone is gone: no sentence twice, none without a trace, and the line to the service is shut', async () => {
+  let go; const p = page({ aimed: () => new Promise(done => { go = done; }) }); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); on.words(one, '把标题', { settled: false }); on.end(one, '把标题改短'); await p.settle(); on.lost(new Error('x')); go({ to: 'here' }); await p.settle(); assert.equal(p.did('here').length, 1); assert.equal(p.kept, '');
+  const q = page(); await q.it.listen(); const two = { id: 2, at: 1 }; q.events().start(two); q.events().words(two, '把标题', { settled: false }); q.events().lost(new Error('x')); q.events().late(two, '把标题改短'); assert.equal(q.kept, '把标题改短');
+  const s = page({ service: true }); await s.it.listen(); const three = { id: 3, at: 1 }; s.events().start(three); s.events().sound(three, new Float32Array(50)); s.events().words(three, '做一张图', { settled: true }); s.events().pause(three); s.events().lost(new Error('x')); await s.settle(); assert.ok(s.did('line shut').length > 0); assert.equal(s.kept, '做一张图');
+});
+
+test('the third sentence that was for nobody stays on the page, too, and of two that wait for the line none is lost', async () => {
+  const p = page({ aimed: { to: 'nobody' } }); await p.it.listen(); for (const text of ['晚上吃什么', '把窗户关一下', '明天几点开会']) await p.say(text); assert.equal(p.line.text, 'talk.stepsBack:如意'); assert.equal(p.words, '明天几点开会'); assert.deepEqual(p.line.acts.map(act => act.label), ['talk.itWas']);
+  const q = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await q.it.listen(); await q.say('产品页翻译，短一点'); q.aimed = { to: 'nobody' }; await q.say('今天真热'); await q.say('明天下雨'); assert.ok(q.did('box').some(row => row[0] === '今天真热')); await q.pass(3100); assert.equal(q.words, '明天下雨');
+});
+
+test('a name inside another word is looked at, and the whole sentence goes', async () => {
+  const p = page({ config: { liveTalkUnnamed: 'skip' } }); await p.it.listen(); await p.say('如意叔叔到了'); assert.deepEqual(p.did('aim').at(-1).slice(0, 1), ['如意叔叔到了']); assert.equal(p.did('aim').at(-1)[2], false, 'not surely for it');
+});
+
 test('much louder than its own voice is here: the same words are those of a person', async () => {
   const p = page({ reads: '标题已经改短了，都在第二页。' }); await p.it.listen(); await p.say('第二页', { above: 5, silent: true }); assert.equal(p.did('here').length, 1);
   await p.say('标题已经改短了', { above: 1.5 }); const q = page({ reads: '标题已经改短了，都在第二页。' }); await q.it.listen(); await q.say('第二页', { above: 1.5 }); assert.deepEqual(q.did('here'), []); assert.deepEqual(q.did('resume'), [[]]);
+});
+
+test('nothing of its own voice comes back (headphones): a short answer is an answer, and words that it just read stay on the page', async () => {
+  const p = page({ reads: '三张表合好了，一共一百二十行。' }); await p.it.listen(); await p.say('两个', { alone: true }); assert.deepEqual(p.did('here'), [['两个']]);
+  const back = page({ reads: '三张表合好了，一共一百二十行。' }); await back.it.listen(); await back.say('一百二十行', { alone: true }); assert.deepEqual(back.did('here'), [], 'perhaps the headphones were put down'); assert.equal(back.words, '一百二十行'); assert.ok(back.line.acts.some(act => act.label === 'talk.itWas')); assert.deepEqual(back.did('resume'), [[]]);
+  const q = page({ reads: '三张表合好了，一共一百二十行。' }); await q.it.listen(); await q.say('两个'); assert.deepEqual(q.did('here'), []);
 });
 
 test('its own voice does not stop it for long, and after two times not at all', async () => {

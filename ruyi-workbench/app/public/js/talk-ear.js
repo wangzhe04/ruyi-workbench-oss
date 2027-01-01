@@ -14,6 +14,7 @@
 //   on.lost(error)                      the microphone or the recognizer is gone
 // one: { id, at } and whatever the listener writes on it in on.start. goesOn: the one before, when this is the rest of a sentence that was too long for one piece.
 // echoed(one): that was the voice of Ruyi. mute(): the microphone is closed, the sentences that have ended still get their words. shut(): all of it is over.
+import { written } from './talk-words.js';
 import { resampleTo16k, wavBlobFromPcm } from './composer-voice.js';
 import { TALK_RATE, createTalkGate } from './talk-gate.js';
 
@@ -67,8 +68,8 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
       else if (!one) continue;
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
-      else if (event.type === 'nothing') { const was = one; one = null; on.nothing?.(was); }
-      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, cut: event.cut }); ended.push(one); one = null; }
+      else if (event.type === 'nothing') { const was = one; one = null; was.gone = true; on.nothing?.(was); }
+      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, alone: event.alone, cut: event.cut }); ended.push(one); one = null; }
     }
     if (one) { pass(null); if (one.text && one.settled < one.covered && lull() && gate.voiceEnd <= one.covered) words(one, true); }
     void work();
@@ -92,11 +93,11 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     busy = true; asked = now();
     const began = now(), life = age;
     try {
-      const text = String(await hear(wavBlobFromPcm(audio, TALK_RATE), { last: Boolean(first), one: mine }) || '').trim();
+      const text = written(String(await hear(wavBlobFromPcm(audio, TALK_RATE), { last: Boolean(first), one: mine }) || '').trim());
       if (life !== age) { if (text) on.late?.(mine, text); return; }        // shut meanwhile: this had been sent already
       took = now() - began; fails = 0;
       mine.covered = upTo; mine.text = text;
-      if (!first) words(mine, mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd);
+      if (!first && !mine.gone) words(mine, mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd);
     } catch (error) {
       if (life !== age) return;
       if (first) { ended.shift(); on.end?.(first, '', error); }
