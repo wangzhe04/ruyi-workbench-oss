@@ -134,7 +134,7 @@ export function createAskSeats(own) {
     if (opened && (!byId(opened) || byId(opened).sessionId === now)) opened = '';
     seatInTalk(isNextLook() ? first(now) : null);
     if (isNextLook()) {
-      const deadlines = steward() ? welcome.paint(list) : null;
+      const deadlines = steward() ? welcome.paint(list, first(now)?.id) : null;
       // Suppress duplicates across the report, except for urgent rows outside the feed viewport.
       const listed = steward() ? welcome.visible(true) : [];
       const shownIds = new Set(listed.map(slot => slot.row.id));

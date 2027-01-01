@@ -683,3 +683,16 @@ test('the second of two requests of a thread is pressed in the report: that one 
   page.lens('steward'); state.currentSession = { id: 'a' }; seats.paint(items); report.presentReturn(row, { pending: items.map(pending) }, () => {}, true); row.querySelector('[data-id="second"] .look-return-name').click();
   const say = id => doc.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id } })); say('b'); say('c'); state.currentSession = { id: 'c' }; seats.paint(items); beside(); assert.equal(there(), 'first');
 });
+
+test('a request of the report stands once: while its thread is beside him it is answered there, and afterwards in its line again', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js'), { doc, row } = stewardPage(context), html = doc.documentElement;
+  context.after(() => html.removeAttribute('data-beside'));
+  const items = ['one', 'two'].map(id => ({ ...question(id, ['Yes', 'No']), sessionId: 's' + id })), state = { currentSession: { id: 'sone' } };
+  const seats = createAskSeats({ state, title: one => one.id, drafts: new Map(), column: () => '', queue: () => ({ redraw: () => seats.paint(items), isSettled: () => false }) });
+  context.after(() => seats.paint([])); seats.paint(items); report.presentReturn(row, { pending: items.map(pending) }, () => {}, true);
+  const stand = () => [...doc.querySelectorAll('.look-asked')].map(one => one.dataset.id + (one.closest('.look-asking') ? ' there' : '')).sort(), line = row.querySelector('[data-id="one"]');
+  assert.deepEqual(stand(), ['one', 'two']); line.querySelector('.look-choice').focus();
+  html.setAttribute('data-beside', ''); seats.paint(items); assert.deepEqual(stand(), ['one there', 'two']);
+  assert.deepEqual([line.querySelector('.look-return-name') === doc.activeElement, line.querySelector('.look-word').hidden, line.classList.contains('compact')], [true, true, false]);
+  html.removeAttribute('data-beside'); seats.paint(items); assert.deepEqual(stand(), ['one', 'two']);
+});
