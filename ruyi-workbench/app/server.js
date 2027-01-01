@@ -9027,13 +9027,17 @@ function normalizeDesktopPythonCandidate(raw) {
   return candidate;
 }
 // ② 「优先 Full、core 兜底、拿到 Full 就收工」这条挑人规则的唯一实现。offer 返回 true = 可以收工。
-function desktopPythonPicker() {
-  let selected = null;
+// last: the one that this program found last. Too slow to answer is not "not there": when it only had no time it stays, until it answers that it
+// cannot do it or its file is gone. Another program in its place would end the component that runs, so the others are not even asked then. Only
+// when it could not do everything (core), one that can is better.
+const sameDesktopPython = (a, b) => Boolean(a && b) && a.command === b.command && JSON.stringify(a.args || []) === JSON.stringify(b.args || []);
+function desktopPythonPicker(last = null) {
+  let selected = null, kept = null;
   let coreFallback = null, slow = false;
   return {
     slow: () => slow && !selected,
     offer(candidate, probed) {
-      if (probed === 'slow') { slow = true; return false; }
+      if (probed === 'slow') { slow = true; if (sameDesktopPython(candidate, last)) kept = last; return kept?.capability === 'full'; }
       const capability = probed === 'core' ? 'core' : (probed ? 'full' : '');
       if (!capability) return false;
       const match = { command: candidate.command, args: Array.isArray(candidate.args) ? candidate.args : [], source: candidate.source || 'unknown', capability };
@@ -9041,12 +9045,13 @@ function desktopPythonPicker() {
       if (!coreFallback) coreFallback = match;
       return false;
     },
-    result() { return selected || coreFallback; },
+    result() { return selected || kept || coreFallback; },
   };
 }
 // ③ 两张缓存的读(命中就不必探)与写。跨进程那张见 DESKTOP_PYTHON_DISK_MISS_CACHE_MS 头注:上一轮
 // (本进程或别的进程)探过同一把键且还在 TTL 内,就照那一轮的答案;命中也写进进程内表,15 s/5 min
 // 内连磁盘都不用读。测试口(options.probe / options.noCache)一律绕过两张表。
+// What another program wrote down is not taken when this one holds a different Python, nor while it is looking itself: then its own answer counts.
 function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
   const root = String(repoRoot || '');
   const bypassCache = options.noCache === true || typeof options.probe === 'function';
@@ -9058,19 +9063,19 @@ function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
 
   const candidates = Array.isArray(options.candidates) ? options.candidates : desktopPythonCandidates(root);
   const diskCacheId = bypassCache ? '' : desktopPythonDiskCacheId(root, desktopEnv, candidates);
-  const diskHit = diskCacheId ? readDesktopPythonDiskEntry(diskCacheId) : null;
-  if (diskHit) {
+  const diskHit = diskCacheId && !desktopPythonSearches.has(cacheKey) ? readDesktopPythonDiskEntry(diskCacheId) : null, last = cached ? cached.value : null;
+  if (diskHit && (!last || sameDesktopPython(last, diskHit.value))) {
     desktopPythonCache.set(cacheKey, { at: now, value: diskHit.value });
     return { hit: true, value: diskHit.value };
   }
-  return { hit: false, value: null, root, candidates, cacheKey, diskCacheId, bypassCache, at: now };
+  return { hit: false, value: null, last, root, candidates, cacheKey, diskCacheId, bypassCache, at: now };
 }
 function desktopPythonSelectionStore(selectionPlan, picker) {
   const selected = picker.result();
   if (selectionPlan.bypassCache) return selected;
   // 有候选没来得及答:这不是「没有」。只在内存里记一分钟,不写进跨进程的那张表 —— 修前「没有」一记十分钟,重启也不再看。
-  // 一直这么慢的电脑:下一次隔两倍的时间再看,最长还是十分钟。
-  if (picker.slow()) { const slow = (desktopPythonCache.get(selectionPlan.cacheKey)?.slow || 0) + 1, wait = Math.min(DESKTOP_PYTHON_DISK_MISS_CACHE_MS, 30000 * 2 ** slow);
+  // 一直这么慢的电脑:下一次隔两倍的时间再看,最长还是十分钟;手里有一个可用的,最长五分钟,与平常找到的一样。
+  if (picker.slow()) { const slow = (desktopPythonCache.get(selectionPlan.cacheKey)?.slow || 0) + 1, wait = Math.min(selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_DISK_MISS_CACHE_MS, 30000 * 2 ** slow);
     desktopPythonCache.set(selectionPlan.cacheKey, { at: Date.now() + wait - (selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_MISS_CACHE_MS), value: selected, slow }); return selected; }
   desktopPythonCache.set(selectionPlan.cacheKey, { at: selectionPlan.at, value: selected });
   writeDesktopPythonDiskEntry(selectionPlan.diskCacheId, selected);
@@ -9093,7 +9098,7 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
     return last ? last.value : null;
   }
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPython;
-  const picker = desktopPythonPicker();
+  const picker = desktopPythonPicker(selectionPlan.last);
   for (const raw of selectionPlan.candidates) {
     const candidate = normalizeDesktopPythonCandidate(raw);
     if (!candidate) continue;
@@ -9122,7 +9127,7 @@ async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   const testDelay = Number(process.env.WCW_TEST_DESKTOP_PROBE_DELAY_MS) || 0;
   if (testDelay > 0) await new Promise(resolve => setTimeout(resolve, Math.min(testDelay, 60000)));
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPythonAsync;
-  const picker = desktopPythonPicker();
+  const picker = desktopPythonPicker(selectionPlan.last);
   for (const raw of selectionPlan.candidates) {
     const candidate = normalizeDesktopPythonCandidate(raw);
     if (!candidate) continue;

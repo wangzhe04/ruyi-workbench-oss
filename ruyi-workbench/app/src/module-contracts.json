@@ -808,6 +808,7 @@
         "rewriteClaudeDesktopEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
+        "sameDesktopPython",
         "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
         "searchDesktopPython",
