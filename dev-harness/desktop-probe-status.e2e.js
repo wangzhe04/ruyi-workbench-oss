@@ -51,6 +51,12 @@ const get = (port, p) => new Promise(resolve => {
 });
 const desktopHealth = status => ((status && status.json && status.json.health) || []).find(h => h && h.id === 'desktop-control') || null;
 
+const serve = (port, home, env) => cp.spawn(process.execPath, [SERVER, 'serve', '--port', String(port)], {
+  cwd: path.join(ROOT, 'ruyi-workbench', 'app'),
+  env: { ...process.env, RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, AI_COMPUTER_CONTROL_HOME: ACC, ...env },
+  windowsHide: true, stdio: 'ignore',
+});
+
 // P5:预加载件替服务记下每一次同步问 Python(并立刻答「没有」),所以本件不必真等它卡住。
 const OWN = path.join(WORK, 'own', 'python.exe');
 const WATCH = path.join(WORK, 'watch.cjs');
@@ -61,11 +67,7 @@ async function noSearch(what, desktopMcp, command) {
   const home = fs.mkdtempSync(path.join(WORK, 'off-')), asked = path.join(home, 'asked.txt'), port = await getFreePort();
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ configSchema: 13, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, bridgeExternalToolsToProvider: false,
     desktopMcp: { enabled: true, command: '', args: [], cwd: '', ...desktopMcp } }));
-  const child = cp.spawn(process.execPath, [SERVER, 'serve', '--port', String(port)], {
-    cwd: path.join(ROOT, 'ruyi-workbench', 'app'),
-    env: { ...process.env, RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, TMP: home, TEMP: home, AI_COMPUTER_CONTROL_HOME: ACC, ASKED_FILE: asked, NODE_OPTIONS: '--require=' + JSON.stringify(WATCH.replace(/\\/g, '/')) },
-    windowsHide: true, stdio: 'ignore',
-  });
+  const child = serve(port, home, { TMP: home, TEMP: home, ASKED_FILE: asked, NODE_OPTIONS: '--require=' + JSON.stringify(WATCH.replace(/\\/g, '/')) });
   try {
     for (let i = 0; i < 200 && (await get(port, '/health')).status !== 200; i++) await sleep(100);
     const status = await get(port, '/api/status'), dm = status.json && status.json.desktopMcp;
@@ -78,12 +80,7 @@ async function noSearch(what, desktopMcp, command) {
 
 (async () => {
   const port = await getFreePort();
-  const child = cp.spawn(process.execPath, [SERVER, 'serve', '--port', String(port)], {
-    cwd: path.join(ROOT, 'ruyi-workbench', 'app'),
-    env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME, TMP, TEMP: TMP,
-      AI_COMPUTER_CONTROL_HOME: ACC, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY) },
-    windowsHide: true, stdio: 'ignore',
-  });
+  const child = serve(port, HOME, { TMP, TEMP: TMP, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY) });
   try {
     let health = null;
     for (let i = 0; i < 200 && !(health && health.status === 200); i++) { await sleep(100); health = await get(port, '/health'); }
