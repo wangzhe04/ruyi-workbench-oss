@@ -134288,7 +134288,7 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
 // it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
-// goes on. The file is looked at all the same, once a second while the server runs: a stop holds also when no call was recognised.
+// goes on. The file is looked at all the same, more than once a second while the server runs: a stop holds also when no call was recognised.
 // The turns are ended a tenth of a second after the press. Ending a turn can end its component, and that one has to let go of its keys and mouse
 // buttons first: Windows keeps them down for a program that is gone, and nobody else can release them, because Windows does not say whether
 // the person holds the same key.
@@ -134298,17 +134298,17 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 // hears it as the answer of its tool.
 // Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
 const DesktopHands = (() => {
-  const LOOK_MS = 100, SLOW_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
+  const LOOK_MS = 100, SLOW_MS = 700, AFTER_MS = 30000;    // the key works 20 s after the last input (hands.py AFTER_S)
+  const HANG_MS = 250, SOON = 5;                           // a reading of the file that takes longer hangs: the next one does not wait for it. So often one that fails is soon tried again
   const LET_GO_MS = 100, FILE_MS = 2000;                   // so long a component has to release its keys, and to write its file: it waits up to 1.5 s for the clipboard
   const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
   const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json'), givenFile = () => path.join(folder(), 'hands-given.json'), backFile = () => path.join(folder(), 'hands-back.json');
   // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
-  const read = file => {
-    try { const row = JSON.parse(fs.readFileSync(file, 'utf8')); return row && typeof row === 'object' ? row : undefined; }
-    catch (error) { return error.code === 'ENOENT' ? null : undefined; }
-  };
+  const parsed = text => { const row = JSON.parse(text); return row && typeof row === 'object' ? row : undefined; }, unread = error => error.code === 'ENOENT' ? null : undefined;
+  const read = file => { try { return parsed(fs.readFileSync(file, 'utf8')); } catch (error) { return unread(error); } };      // the whole program waits for it
+  const readAside = file => fsp.readFile(file, 'utf8').then(parsed).catch(unread);
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
   const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'unreal_do']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
@@ -134331,18 +134331,19 @@ const DesktopHands = (() => {
       const mine = judged = { id, over: undefined };
       void ServerOwnership.windowsProcessStart(Number(row.pid)).then(stamp => {   // 100 ns since 1601; '' when Windows does not say: then the stop counts
         mine.over = stamp !== '' && Math.abs(Number(stamp) / 1e7 - 11644473600 - Number(row.created)) > 1;
-        look();
+        known();
       });
     }
     return judged.over;
   }
   // Only a file that was read is a stop. Only the button ends one, here or in another Ruyi with the same folder: when the file has gone in
-  // any other way it is written again. Until then, for a second at most, the components may act.
+  // any other way it is written again. Until then, mostly for less than a second, the components may act.
+  let guessed = 0;                         // `at` of a stop that was made out of an answer (heard): the file of that press is older, when it can be read after all
   function look() {
     if (lifting) return stopped;
     const row = read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
     if (over === false) {
-      const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at;
+      const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at && !(note.at === guessed && Number(row.at) < guessed);
       if (!row.kept) silent = '';
       if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; }   // ours was lifted elsewhere, this is the next one
       if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
@@ -134355,7 +134356,9 @@ const DesktopHands = (() => {
     }
     return stopped;
   }
-  const status = () => ({ stopped: look(), share: shared() });
+  // While a reading of the loop hangs, the state is told and an answer is heard without one that the whole program would wait for: what is known counts. An
+  // act of Ruyi asks the file itself all the same (refusal), and so does the button (resume).
+  const known = () => hanging ? stopped : look(), status = () => ({ stopped: known(), share: shared() });
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
@@ -134414,12 +134417,33 @@ const DesktopHands = (() => {
   async function resume() {
     lifting ||= lift().finally(() => { lifting = null; });
     await lifting;
-    return status();
+    return { stopped: look(), share: shared() };      // it may have been pressed again meanwhile
   }
 
   // The looks at the file: every tenth of a second while something of ours has its hands on the desktop, and for as long after it as the key
-  // works; otherwise once a second. A folder that answers slowly (a network drive) is asked less often.
-  let timer = null, slow = false, took = 0, until = 0, serving = false;
+  // works; otherwise every SLOW_MS. The program does not stand still for them, and the page hears of a stop within about a second, also when one
+  // reading fails or hangs (a scanner, a network drive, a computer with much to do): then the next one is soon begun beside it. Never more than two of
+  // this file, and one in takenBack: each of them holds one of the few threads (four, as Node comes) that all files of this program go through. When both
+  // hang nobody can know, until one of them answers.
+  // What was read in this way may be old when it is told: another Ruyi may have lifted that stop meanwhile. So it only says that there is something
+  // new, and then the file, which has just answered, is asked once more at once, and for that one reading the program does wait.
+  let timer = null, slow = false, until = 0, serving = false;
+  let open = 0, hanging = 0, failed = 0;   // readings under way; those of them that hang; how many have failed one after the other
+  const isNew = row => row === null ? !!stopped : !(stopped && row.kept && Number(row.at) === note.at && (row.why === 'person') === (stopped.why === 'person'));
+  async function round() {
+    let hangs = false, limit;
+    if (open < 2) {
+      open += 1;
+      const reading = readAside(stopFile()).then(row => {
+        open -= 1; if (hangs) hanging -= 1;
+        failed = row === undefined ? failed + 1 : 0;
+        if (row !== undefined && isNew(row)) look();
+      }).catch(error => logEvent({ kind: 'desktop_stop_not_seen', error: String(error?.code || error).slice(0, 200) }));
+      await Promise.race([reading, new Promise(resolve => { limit = setTimeout(() => { hangs = true; hanging += 1; resolve(); }, HANG_MS); })]);
+      clearTimeout(limit);
+    }
+    next();
+  }
   function next() {
     clearTimeout(timer); timer = null;
     if (!stopped) over();
@@ -134427,7 +134451,7 @@ const DesktopHands = (() => {
     const busy = !stopped && (now() < until || held() || working().some(one => one?.usedDesktop));
     if (!busy && !stopped && !serving) return;
     slow = !busy;
-    timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
+    timer = setTimeout(round, !slow || hanging || failed > 0 && failed <= SOON ? LOOK_MS : SLOW_MS);
     timer.unref?.();
   }
   function watch() { until = now() + AFTER_MS; if (!timer || slow) next(); }
@@ -134465,8 +134489,8 @@ const DesktopHands = (() => {
   // A component answered that the person stopped it. Its file comes a moment later, or never (a full disk): then the answer counts. Not when
   // the stop was lifted while the call was under way. Returns when the turns have been stopped, so that the model is not asked once more.
   async function heard(answer, since, server = '') {
-    for (const end = now() + FILE_MS; now() < end && !look() && lifts === since;) await pause(20);
-    if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
+    for (const end = now() + FILE_MS; now() < end && !known() && lifts === since;) await pause(20);
+    if (!known() && lifts === since) { silent = server; guessed = Date.now() / 1000; pressed({ why: answer.person_took_over ? 'person' : 'key', at: guessed }); }
     await ended;
   }
   // It does not go through the component: its keys carry no signature, so the component would take them for a touch of the person. Where the two share the
@@ -134666,8 +134690,10 @@ const DesktopHands = (() => {
   let backs = null;
   function takenBack() {
     if (backs || !given.windows.length) return;
-    const rows = read(backFile())?.windows, gone = one => Array.isArray(rows) && rows.some(row => row?.handle === one.handle && row?.pid === one.pid && Number(row.at) >= Number(one.at));
-    if (given.windows.some(gone)) backs = give(row => { row.windows = row.windows.filter(one => !gone(one)); }).catch(notGiven).finally(() => { backs = null; });
+    backs = readAside(backFile()).then(file => {
+      const rows = file?.windows, gone = one => Array.isArray(rows) && rows.some(row => row?.handle === one.handle && row?.pid === one.pid && Number(row.at) >= Number(one.at));
+      if (given.windows.some(gone)) return give(row => { row.windows = row.windows.filter(one => !gone(one)); });
+    }).catch(notGiven).finally(() => { backs = null; });
   }
   // The desktop is handed over for one piece of work: it ends with the turns that used it, or when none has begun after ten minutes. A single window
   // stays Ruyi's until the person uses it or takes it back.
