@@ -140009,7 +140009,7 @@ N  a new piece of work that none of them does
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/talk/quiet') {
-      const again = (await readBody(req))?.lifts;
+      const again = (await readJsonBody(req)).lifts;
       send(res, json({ ok: true, ...await DesktopHandsHooks.quiet?.(Number.isInteger(again) ? again : undefined) }));
       return true;
     }
