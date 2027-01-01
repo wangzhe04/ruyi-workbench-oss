@@ -111,6 +111,8 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-rights.js',   // 4.0: how far the steward may go, as a table, and the single switches as they count now
   'app/public/js/look-fresh.js',
   'app/public/js/folder-names.js',
+  'app/public/js/page-drop.js',   // 4.0: what is dropped on the page; app.js imports it
+  'app/public/js/gone-elsewhere.js',   // 4.0: the open thread was deleted in another window
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
   'app/public/js/rail-hand.js',
   'app/public/js/rail-list.js',
