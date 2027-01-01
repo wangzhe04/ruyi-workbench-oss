@@ -213,3 +213,8 @@ place('[G12] 录满三分钟自动结束、麦克风断开：都说出来，认�
   p.track.dispatchEvent(new Event('ended'));
   assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.toasts.length, 2); for (const say of catalogs) { assert.match(say[p.toasts[1]], /麦克风|microphone/); assert.doesNotMatch(say[p.toasts[1]], /没有改动|unchanged/, '框里有刚念的字，不能说没有改动'); } assert.equal(p.box.value, '念到一半了');
 });
+place('[G13] 一条线程盖住了管家的输入框（窄窗口里他还占着位置，只是看不见）：不再替看不见的框听着', { script: [P('给管家的')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); assert.equal(p.voice.phase(), 'recording');
+  p.mic.checkVisibility = ({ visibilityProperty = false } = {}) => !visibilityProperty;
+  assert.ok(await p.until(() => p.voice.phase() === 'idle'), '当场停'); assert.equal(p.box.value, '');
+});

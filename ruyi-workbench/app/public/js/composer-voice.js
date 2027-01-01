@@ -918,10 +918,12 @@ export function createComposerVoice({
     if (sx === s) sx = null;
   }
 
+  // 连同 visibility：窄窗口里线程盖在管家上面时，他那一整块还占着位置，只是看不见（css/looks/next.css）。
+  const inSight = () => Boolean(button?.isConnected && (typeof button.checkVisibility !== 'function' || button.checkVisibility({ visibilityProperty: true })));
   function tick() {
     if (phase === 'warming') {
       // 加载中按钮被拆掉／所在视角被收起：不等了（模型在服务端照装，下一次点击就是热的）。否则装好时会替一个看不见的输入框开麦克风。
-      if (!button || !button.isConnected || (typeof button.checkVisibility === 'function' && !button.checkVisibility())) { cancel(); return; }
+      if (!inSight()) { cancel(); return; }
       paint();   // 计时走一格
       return;
     }
@@ -934,10 +936,7 @@ export function createComposerVoice({
       return;
     }
     // 按钮已不在屏上（被拆掉、或所在视角被收起）还在录，就是在偷录 —— 当场取消。
-    if (!button || !button.isConnected || (typeof button.checkVisibility === 'function' && !button.checkVisibility())) {
-      cancel();
-      return;
-    }
+    if (!inSight()) { cancel(); return; }
     paint();
   }
 

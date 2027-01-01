@@ -214,6 +214,8 @@ export function createAskSeats(own) {
       }
       return false;
     }
+    // What lies over the talk (the results of the thread in a narrow window) leaves the box free, but not the question: words are no answer to what nobody sees. It comes into sight, they stay in the box.
+    if (!visible(talk)) { unseen(message); throw Object.assign(new Error(t('error.code.threadWaitsAnswer')), { status: 409 }); }
     if (hasFiles) throw Object.assign(new Error(t('look.ask.textOnly')), { status: 409 });
     const { item, since } = target;
     if (item.type === 'question' && begun <= since + 800) {
@@ -225,11 +227,15 @@ export function createAskSeats(own) {
     }
     return cards.take(item, message);
   };
+  function unseen(message) {
+    if (doc.querySelector('.app-shell')?.classList.contains('tools-open')) $('closeToolPaneBtn')?.click();
+    Object.assign(target, { since: Date.now(), retry: message, warned: Date.now() });
+  }
   questions.box = () => words;
   // A separate message to this thread can answer only a single, visible, free-text question.
   questions.visible = (sessionId, begun) => {
     if (!isNextLook()) return null;
-    if (!target || target.item.sessionId !== sessionId || target.item.type !== 'question' || begun <= target.since + 800) return [];
+    if (!target || target.item.sessionId !== sessionId || target.item.type !== 'question' || begun <= target.since + 800 || !visible(talk)) return [];
     const all = questionsOf(target.item.payload);
     return all.length === 1 && isPlain(all) && (modeOfQuestion(all[0]) === 'text' || all[0].allowOther !== false) ? [target.item.id] : [];
   };
