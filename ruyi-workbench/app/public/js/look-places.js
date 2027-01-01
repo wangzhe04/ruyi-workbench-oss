@@ -3,6 +3,7 @@
 import { applyTranslations } from './i18n.js';
 import { icon } from './icons.js';
 import { createMoves } from './look-moves.js';
+import { sayWhole } from './look-cut.js';
 import { furnishTalk } from './look-talk.js';
 import { furnishAnswers } from './look-answers.js';
 
@@ -108,6 +109,7 @@ function furnish() {
 
   furnishTalk(moves);
   furnishAnswers(moves);
+  sayWhole(moves);
   if (box.value) seeking(true);
   for (const node of [rail, opener, stopAll, words]) applyTranslations(node);
   doc.dispatchEvent(new CustomEvent(RAIL_REDRAW));   // the numbers and the use of today have a place now

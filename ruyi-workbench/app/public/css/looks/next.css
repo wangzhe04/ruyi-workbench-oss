@@ -849,10 +849,15 @@
 :root[data-look="next"]:lang(en) .look-count strong { line-height: 20px; }
 @media (min-width: 761px) and (max-width: 1000px) {
   :root[data-look="next"] .look-count { padding: 4px 2px; font-size: var(--fs-xs); }
+}
+/* Where the list is too narrow for all of its words, 「新任务」 keeps its cross (the word stays for those who hear the page), and what was used today gives up its sign: no word is cut in two. */
+:root[data-look="next"] .look-rail :is(.look-nav, .look-use) { container: rail-line / inline-size; }
+@container rail-line (max-width: 236px) {
   :root[data-look="next"] #newSessionBtnLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :root[data-look="next"] .look-make #newSessionBtn { padding: 0 6px; }
+  :root[data-look="next"] .look-used > .ic { display: none; }
+  :root[data-look="next"] .look-use .look-word { padding: 0 4px; }
 }
-@media (min-width: 761px) and (max-width: 1120px) { :root[data-look="next"]:lang(en) #newSessionBtnLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 :root[data-look="next"] .look-preview-label { display: none; }
 :root[data-look="next"][data-preview-channel="4.0"] .look-preview-label {
   display: inline-block; align-self: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs); line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums;
@@ -1033,7 +1038,7 @@
 @media (min-width: 1201px) { :root[data-look="next"] :lang(zh) .look-doors > :is(#openSettingsBtn, #railBoardBtn) > .ic { display: block; } :root[data-look="next"] :lang(zh) .look-doors > :is(#openSettingsBtn, #railBoardBtn) { display: inline-flex; align-items: center; gap: 6px; } }   /* in a narrower list, and with the longer English words, the words alone */
 :root[data-look="next"] .app-gear-menu { top: auto; right: auto; bottom: calc(100% + 4px); left: 0; width: 248px; padding: 8px; gap: 0; }
 :root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]) { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-sm); color: var(--ink); text-align: left; }
-:root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]):is(:hover, :focus-visible) { background: var(--look-hover); }
+:root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]):is(:hover, :focus-visible, .is-found) { background: var(--look-hover); }
 :root[data-look="next"] .app-gear-menu .ic { display: none; }
 /* Appearance is in Settings. */
 :root[data-look="next"] .app-gear-menu > :is(#themeToggle, #uiModeToggle) { display: none; }
@@ -1080,13 +1085,12 @@
   :root[data-look="next"] .app-shell:not(.tools-fullscreen) #lookSides { left: auto; width: var(--side-w); right: 0; padding-inline: 16px 8px; }
 }
 @container frame (width < 1120px) {
-  :root[data-look="next"] .app-shell .tool-pane { width: 100%; max-width: none; border: 0; transition: none; }
-  :root[data-look="next"] .app-shell.tools-open #lookSides:has(#lookShutBtn) { width: 100%; padding-right: 16px; }
-  :root[data-look="next"] .app-shell.tools-open .chat-pane > :not(.composer) { visibility: hidden; }
+  :root[data-look="next"] .app-shell .tool-pane { max-width: none; transition: none; }
   :root[data-look="next"] .app-shell:not(.tools-open) .tool-pane { visibility: hidden; }
 }
 @container frame (max-width: 760px) {
-  :root[data-look="next"] .app-shell .tool-pane { bottom: 0; }
+  :root[data-look="next"] .app-shell .tool-pane { bottom: 0; border: 0; }
+  :root[data-look="next"] .app-shell.tools-open #lookSides:has(#lookShutBtn) { width: 100%; padding-right: 16px; }
   :root[data-look="next"] .app-shell.tools-open .chat-pane { visibility: hidden; }
 }
 :root[data-look="next"] .app-shell.tools-open ~ .drawer-backdrop { display: none; }
@@ -1614,9 +1618,13 @@
   :root[data-look="next"][data-shell-mode="steward"] .app-body { --rail-w: max(224px, calc(var(--beside) - 24px)); }
   :root[data-look="next"][data-shell-mode="classic"] .app-frame.rail-board .app-body:not(.has-wide) { --look-lane: calc(100vw - var(--rail-w) - 352px); }
 }
+/* Half of the talk stays in sight beside it, and its name ends where the side begins. Drawn out to its full width it takes the whole line. */
 @container frame (min-width: 761px) and (max-width: 1119px) {
-  :root[data-look="next"] .app-shell .tool-pane { width: 100%; }
-  :root[data-look="next"] .app-shell.tools-open .look-sides { width: auto; left: 12px; }
+  :root[data-look="next"][data-shell-mode="classic"] .app-body { --side-w: max(360px, calc((100vw - var(--rail-w)) / 2)); }
+  :root[data-look="next"] .app-shell .tool-pane { width: var(--side-w); }
+  :root[data-look="next"] .app-shell.tools-open #lookSides:has(#lookShutBtn) { left: auto; right: 0; width: var(--side-w); padding-right: 16px; }
+  :root[data-look="next"] .app-shell.tools-open .topbar.thread-head { padding-right: calc(var(--side-w) + 12px); }
+  :root[data-look="next"] .app-shell.tools-open.tools-fullscreen :is(.tool-pane, #lookSides:has(#lookShutBtn)) { width: 100%; }
 }
 :root[data-look="next"] .look-menu [data-act="process"] { display: none; }
 /* the right side lies over the talk there: it takes no room */
@@ -1677,6 +1685,7 @@
 :root[data-look="next"] .look-settings-notice button { color: var(--accent); }
 :root[data-look="next"] .look-settings-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
 :root[data-look="next"] .look-settings-results button span { color: var(--muted); }
+:root[data-look="next"] .look-settings-note { margin: 0; padding: 10px 12px; font-size: var(--fs-sm); color: var(--ink-2); }
 :root[data-look="next"] .look-settings :is(button, input):focus-visible { box-shadow: var(--ring); }
 @media (max-width: 1000px) {
   :root[data-look="next"] #settingsModal.has-look { --settings-rail: 224px; }

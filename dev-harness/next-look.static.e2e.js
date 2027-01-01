@@ -93,7 +93,7 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
   // One thing, one name (4.0): the place on the disk is a folder wherever the new look speaks of it, and what ends a round is called by the word on its button.
   const { FOLDERS, STOPS } = await import(pathToFileURL(path.join(PUBLIC, 'js/look-words.js')).href);
   const PLACE = { zh: /工作区/, en: /workspace/i }, OTHER_PLACE = ['skills.builtin.command.summarizeChanges.description', 'privacy.coverage', 'privacy.channel.authenticatedMcpText'];   // the changes git knows of; the name of an interface
-  const other = Object.keys(zh).filter(key => (PLACE.zh.test(zh[key]) || PLACE.en.test(en[key])) && !FOLDERS[key] && !named[key.replace(/\.plain$/, '')] && !look.LOOK_WORDS[key] && !OTHER_PLACE.includes(key));
+  const other = Object.keys(zh).filter(key => (PLACE.zh.test(zh[key]) || PLACE.en.test(en[key])) && !FOLDERS[key] && !named[key.replace(/\.plain$/, '')] && !look.LOOK_WORDS[key] && !OTHER_PLACE.includes(key) && !key.startsWith('settings.words.'));   // settings.words: what people type, never shown
   ok(!other.length, `3 a folder is called nothing else in the new look${other.length ? ' → ' + other.join(', ') : ''}`);
   ok(Object.entries({ ...FOLDERS, ...STOPS }).every(([old, now]) => zh[old] && zh[now] && en[now]) && Object.values(FOLDERS).every(key => !PLACE.zh.test(zh[key]) && !PLACE.en.test(en[key]))
     && Object.values(STOPS).every(key => /停下/.test(zh[key]) && !/停止/.test(zh[key])), '3 the texts that stand for them are there in both languages and have the one word: 文件夹, 停下');

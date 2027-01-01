@@ -8,7 +8,8 @@ import { createMoves } from './look-moves.js';
 import { settingsLines } from './look-settings-lines.js';
 import { modelTable } from './model-table.js';
 import { rightsTable } from './steward-rights.js';
-import { findSettings } from './look-settings-search.js';
+import { findSettings, otherNames, rankOf } from './look-settings-search.js';
+import { moreDoors, openDoor, sizeNote } from './look-settings-doors.js';
 
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
@@ -210,9 +211,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     list.hidden = Boolean(query); count.textContent = '';
     if (!query) return;
     for (const row of rows.values()) {
-      const titles = [row.name.textContent];
-      if (row.id === 'appearance') titles.push(t('look.settings.system'));
-      if (!titles.some(title => title.toLowerCase().includes(query.toLowerCase()))) continue;
+      if (rankOf(query, row.name.textContent, otherNames(t, 'line.' + row.id) + (row.id === 'appearance' ? ' ' + t('look.settings.system') : '')) < 0) continue;
       results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
     }
     for (const { name, tab, title, target } of findSettings(document, t, query)) {
@@ -224,6 +223,11 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
       if (name !== title) result.append(el('span', '', title));
       results.append(result);
     }
+    for (const { name, item } of moreDoors(document, t, query)) {
+      const result = button(name, () => openDoor(document, modal, item));
+      result.append(el('span', '', t('common.more'))); results.append(result);
+    }
+    const note = sizeNote(t, query); if (note) results.append(el('p', 'look-settings-note', note));
     count.textContent = results.childElementCount ? tCount('look.settings.matches', results.childElementCount) : t('look.settings.none');
   }
   function clear() { search.value = ''; find(); search.focus(); }

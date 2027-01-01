@@ -71,7 +71,7 @@ function geometry() {
     document.elementFromPoint(bar.right - 2, bar.top + 2)?.id === 'lookSides' &&
     getComputedStyle(document.getElementById('lookSides')).backgroundColor === getComputedStyle(document.getElementById('toolPane')).backgroundColor;
   const clear = innerWidth >= 1120 ? pane.left >= talk.right + 23 && pane.width >= 268
-    : innerWidth > 760 ? pane.bottom <= talk.top && pane.left === box('.chat-pane').left : pane.left === 0 && pane.bottom === innerHeight;
+    : innerWidth > 760 ? pane.bottom <= talk.top && Math.abs(pane.width - Math.max(360, box('.chat-pane').width / 2)) <= 1 && Boolean(document.elementFromPoint(pane.left - 24, pane.top + 240)?.closest('.chat-pane')) : pane.left === 0 && pane.bottom === innerHeight;
   return { header, clear, wrong, colours, width: pane.width, gap: pane.left - talk.right };
 }
 
