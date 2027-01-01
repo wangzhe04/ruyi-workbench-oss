@@ -975,7 +975,7 @@ function bindEvents() {
   });
   $('sendBtn').onclick = () => pageStart.sendTyped();
   createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'composerVoiceBtn', input: () => $('promptInput'), anchor: () => $('sendBtn') }); // 127-⑦：只回填不发送
-  liveTalk = mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, saveConfig: saveConfigPartial, steward: (text, opts) => stewardShellDomain.conversation.sendToSteward(text, { ...opts, spoken: true }), openThread: id => (id ? openInWorkbench(id) : applyShellMode('steward')) });
+  liveTalk = mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, threadBeingOpened: () => threadBeingOpened(), saveConfig: saveConfigPartial, steward: (text, opts) => stewardShellDomain.conversation.sendToSteward(text, { ...opts, spoken: true }), openThread: id => (id ? openInWorkbench(id) : applyShellMode('steward')) });
   // 128f-⑭：两个视角的待开启麦克风都派这一帧。定位排在 openModal 自己那一拍「聚焦第一个可交互件」（setTimeout 0）之后，否则被它抢走。
   document.addEventListener(COMPOSER_VOICE_SETUP_EVENT, event => { openModal('settingsModal'); if (event.detail?.tab) { switchSettingsTab(event.detail.tab, true); return; } switchSettingsTab('voice', true); setTimeout(() => { focusAsrSettings(); }, 0); });
   $('agentTeamBtn').onclick = toggleAgentTeamTurn;

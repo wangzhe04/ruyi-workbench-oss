@@ -3,6 +3,7 @@
 //   a press on the microphone     the first one asks what it is for; then it listens, or stops listening, or writes into the box as before
 //   held for a third of a second  one sentence, handed over when it is let go. The space bar on the microphone does the same
 import { questions } from './thread-say.js';
+import { onSight, stewardInSight, threadBeside, tight, workbenchInSight } from './beside.js';
 import { oldRecognizer } from './component-rules.js';
 import { COMPOSER_VOICE_SETUP_EVENT, composerVoiceConfigured } from './composer-voice.js';
 import { ownName } from './i18n.js';
@@ -19,9 +20,11 @@ import { CONFIG_CHANGED_EVENT } from './util.js';
 const HOLD_MS = 300, ON_KEY = 'wcw.liveTalk', LOCK = 'ruyi-live-talk';
 const MARKS = { [ROW_WORDS.review]: 'review', [ROW_WORDS.stopped]: 'stopped' };   // in the list they look like "done" and like nothing; here they are said differently
 
-export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, steward, openThread, saveConfig }) {
+export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, steward, openThread, saveConfig, threadBeingOpened = () => null }) {
   const doc = globalThis.document, $ = id => doc.getElementById(id), config = () => state.config || {};
-  const wanted = () => isNextLook() && config().liveTalk === true, atSteward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward';
+  // A sentence belongs to the box whose microphone was pressed. Of the two that can be in sight it is his, until the other one is pressed (side).
+  let side = '';
+  const wanted = () => isNextLook() && config().liveTalk === true, atSteward = () => stewardInSight() && !(side === 'thread' && threadBeside());
   const seat = () => {
     if (!isNextLook()) return null;
     const box = atSteward() ? $('stewardComposer') : doc.querySelector('.composer-box'), mic = box?.querySelector('.composer-voice');
@@ -33,7 +36,8 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
 
   const place = () => {
     if (atSteward()) return { kind: 'steward', id: '', title: '' };
-    const now = state.currentSession;
+    const now = state.currentSession, next = state.openingThread;       // its name stands there already, and the page still has the one before
+    if (next?.id && next.id !== now?.id) return { kind: 'thread', id: String(next.id), title: String(next.row?.title || ''), turn: 0, runs: false, opening: true };
     return now?.id ? { kind: 'thread', id: String(now.id), title: String(state.displayTitles?.get(now.id) || now.displayTitle || now.title || ''), turn: Number(now.turnSeq) || 0, runs: Boolean(state.streaming) } : { kind: 'new', id: '', title: '' };
   };
   const face = createTalkFace({ t, seat, field, onTargets: anchor => face.targets(talk.choices(), to => talk.choose(to), () => {}, anchor) });
@@ -68,11 +72,12 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     steward: (words, startNew, taken) => steward(words, { ...(startNew ? { startNew } : {}), taken }),
     aim: body => api('/api/talk/aim', { method: 'POST', body: JSON.stringify(body) }),
     quiet: async again => { const got = await api('/api/talk/quiet', { method: 'POST', body: JSON.stringify(again ? { lifts: allowed } : {}) }); if (!again) allowed = got.lifts; return got.late === true ? 'late' : got.letGo === true; },
+    may: wanted, opened: async () => { await threadBeingOpened(); },
     front: () => doc.visibilityState === 'visible' && doc.hasFocus(),
     keep: on => { try { globalThis.localStorage.setItem(ON_KEY, on ? '1' : '0'); } catch { /* it is asked again next time */ } if (on) take(); else { unlock?.(); unlock = null; } },
     others: yes => windows?.postMessage({ held: yes }), setup: () => doc.dispatchEvent(new CustomEvent(COMPOSER_VOICE_SETUP_EVENT)),
     unsaid: () => { const old = oldRecognizer(state.status?.toolbox?.components); return old && { name: ownName(old) || old.id, run: () => { doc.dispatchEvent(new CustomEvent(COMPOSER_VOICE_SETUP_EVENT, { detail: { tab: 'toolbox' } })); setTimeout(() => doc.querySelector(`.toolbox-row[data-id="${old.id}"]`)?.scrollIntoView({ block: 'nearest' }), 50); } }; },
-    open: openThread, show: id => { if (id && id !== String(state.currentSession?.id || '') || id && atSteward()) openThread(id); else questions.look(); },
+    open: openThread, show: id => { if (id && id !== String(state.currentSession?.id || '') || id && !workbenchInSight()) openThread(id); else questions.look(); },
   });
 
   // Two windows of Ruyi would both hear the sentence. The one that began to listen last has the microphone.
@@ -86,12 +91,14 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   const micOf = event => (wanted() ? event.target?.closest?.('.composer-voice') : null);
   const writes = mic => ['starting', 'warming', 'recording', 'transcribing'].includes(mic.dataset.state);   // it is writing into the box: that goes on as ever
   let timer = null, swallow = false;
-  const down = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; swallow = true; void talk.hold(); }, HOLD_MS); };
+  // Held: what has been switched off meanwhile, or is not in front any more, is not opened.
+  const where = () => { const at = place(); return `${at.kind} ${at.id}`; };
+  const down = mic => { clearTimeout(timer); side = mic.closest('#stewardComposer') ? 'steward' : 'thread'; const at = where(); timer = setTimeout(() => { timer = null; swallow = true; if (wanted() && where() === at) void talk.hold(); }, HOLD_MS); };
   const up = () => { clearTimeout(timer); timer = null; if (talk.holding) talk.release(); };
-  doc.addEventListener('pointerdown', event => { const mic = micOf(event); swallow = false; if (mic && event.button === 0 && !writes(mic)) down(); }, true);
+  doc.addEventListener('pointerdown', event => { const mic = micOf(event); swallow = false; if (mic && event.button === 0 && !writes(mic)) down(mic); }, true);
   for (const kind of ['pointerup', 'pointercancel']) globalThis.addEventListener(kind, up, true);
   globalThis.addEventListener('blur', up);
-  doc.addEventListener('keydown', event => { const mic = micOf(event); if (mic && event.key === ' ' && !event.repeat && !writes(mic)) { swallow = false; down(); } }, true);
+  doc.addEventListener('keydown', event => { const mic = micOf(event); if (mic && event.key === ' ' && !event.repeat && !writes(mic)) { swallow = false; down(mic); } }, true);
   doc.addEventListener('keyup', event => { if (event.key === ' ') up(); }, true);
   doc.addEventListener('contextmenu', event => { if (micOf(event) && (timer || talk.holding)) event.preventDefault(); }, true);
   doc.addEventListener('click', event => {
@@ -105,22 +112,22 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   /* what happens on the page */
   for (const kind of ['pointerdown', 'keydown', 'wheel']) doc.addEventListener(kind, () => talk.touched(), { capture: true, passive: true });
   doc.addEventListener('ruyi:thread-shown', () => talk.moved());
-  new MutationObserver(() => talk.moved()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
+  const sight = () => { side = ''; talk.moved(); }; onSight(sight); tight?.addEventListener?.('change', sight);
   rowNews.talk = (all, wordOf) => { rows = all.map(row => ({ sessionId: String(row.sessionId), name: String(row.displayTitle || row.title || ''), mark: MARKS[wordOf(row).word] || wordOf(row).mark, says: String(row.lastSay || ''), turn: Math.max(0, Number(row.turnSeq) || 0) })); if (wanted()) talk.news(); };
   readingNews.changed = reads => talk.voice(reads || Boolean(made?.voice.playing()));
   for (const name of ['focus', 'blur', 'i18n:change']) globalThis.addEventListener(name, () => { if (wanted()) talk.paint(); });
 
   // Listening goes on after a reload, when it was on and the browser needs no new yes for the microphone.
-  let known = false;
+  // known: which time it was switched on. What was asked the time before does not open it any more.
+  let known = 0, times = 0;
   async function follow() {
     if (talk.allow(wanted())) face.leave();
-    if (!wanted()) { known = false; return; }
-    if (config().liveTalkWay !== 'live') { if (known) { talk.leave({ remember: false, atOnce: true }); face.leave(); } known = false; return; }
+    if (!wanted()) { known = 0; return; }
+    if (config().liveTalkWay !== 'live') { if (known) { talk.leave({ remember: false, atOnce: true }); face.leave(); } known = 0; return; }
     if (known) { void talk.follow(); return; }
-    known = true;
-    if (globalThis.localStorage?.getItem(ON_KEY) !== '1') return;
+    const mine = known = times += 1, was = () => globalThis.localStorage?.getItem(ON_KEY) === '1'; if (!was()) return;
     const may = await globalThis.navigator?.permissions?.query?.({ name: 'microphone' }).catch(() => null);
-    if (may?.state === 'granted') void talk.listen();
+    if (may?.state === 'granted' && mine === known && was()) void talk.listen();
   }
   doc.addEventListener(CONFIG_CHANGED_EVENT, () => { void follow(); }); doc.addEventListener(LOOK_EVENT, () => { void follow(); });
   return { follow, talk };
