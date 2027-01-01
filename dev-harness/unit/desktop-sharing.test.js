@@ -7,6 +7,9 @@ const { test, afterEach } = require('node:test'), assert = require('node:assert/
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { pathToFileURL } = require('node:url');
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-share-')), at = name => path.join(DIR, name);
 process.env.WCW_DATA_DIR = DIR;
+// What the workbench reads beside everything else answers at once: while a reading hangs, and on a busy computer one may, status() does not look itself.
+const aside = fs.promises.readFile;
+fs.promises.readFile = async function (name, ...rest) { return path.basename(String(name)) === 'hands-stopped.json' ? fs.readFileSync(name, ...rest) : aside.call(this, name, ...rest); };
 const api = require('../lib/server-internals').loadServerInternals(['DesktopHandsHooks', 'turnSettlers', 'activeAgentRuns', 'RUYI_EVENTS', 'normalizeConfig'], { withEval: true });
 const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = api, APP = path.resolve(__dirname, '../../ruyi-workbench/app');
 api.__eval('logEvent = () => {}');
