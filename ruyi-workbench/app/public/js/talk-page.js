@@ -93,17 +93,18 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   let timer = null, swallow = false;
   // Held: what has been switched off meanwhile, or is not in front any more, is not opened.
   const where = () => { const at = place(); return `${at.kind} ${at.id}`; };
-  const down = mic => { clearTimeout(timer); side = mic.closest('#stewardComposer') ? 'steward' : 'thread'; const at = where(); timer = setTimeout(() => { timer = null; swallow = true; if (wanted() && where() === at) void talk.hold(); }, HOLD_MS); };
+  const pressed = mic => { side = mic.closest('#stewardComposer') ? 'steward' : 'thread'; };
+  const down = mic => { clearTimeout(timer); pressed(mic); const at = where(); timer = setTimeout(() => { timer = null; swallow = true; if (wanted() && where() === at) void talk.hold(); }, HOLD_MS); };
   const up = () => { clearTimeout(timer); timer = null; if (talk.holding) talk.release(); };
   doc.addEventListener('pointerdown', event => { const mic = micOf(event); swallow = false; if (mic && event.button === 0 && !writes(mic)) down(mic); }, true);
   for (const kind of ['pointerup', 'pointercancel']) globalThis.addEventListener(kind, up, true);
   globalThis.addEventListener('blur', up);
-  doc.addEventListener('keydown', event => { const mic = micOf(event); if (mic && event.key === ' ' && !event.repeat && !writes(mic)) { swallow = false; down(mic); } }, true);
+  doc.addEventListener('keydown', event => { if (event.repeat) return; swallow = false; const mic = micOf(event); if (mic && event.key === ' ' && !writes(mic)) down(mic); }, true);
   doc.addEventListener('keyup', event => { if (event.key === ' ') up(); }, true);
   doc.addEventListener('contextmenu', event => { if (micOf(event) && (timer || talk.holding)) event.preventDefault(); }, true);
   doc.addEventListener('click', event => {
     const mic = swallow ? event.target?.closest?.('.composer-voice') : micOf(event); if (!mic || writes(mic)) return;       // the end of a hold is no press, also when live talk was switched off meanwhile
-    const mine = swallow || talk.press(); swallow = false;
+    if (!swallow) pressed(mic); const mine = swallow || talk.press(); swallow = false;
     if (mine === false) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (mine === null) face.ways(async way => { if (!await saveConfig({ liveTalkWay: way })) return; if (way === 'live') void talk.listen(); else mic.click(); });
@@ -111,7 +112,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
 
   /* what happens on the page */
   for (const kind of ['pointerdown', 'keydown', 'wheel']) doc.addEventListener(kind, () => talk.touched(), { capture: true, passive: true });
-  doc.addEventListener('ruyi:thread-shown', () => talk.moved());
+  for (const kind of ['ruyi:thread-shown', 'ruyi:thread-opening', 'ruyi:thread-not-created']) doc.addEventListener(kind, () => talk.moved());       // the last one: it did not come, or takes long, and the one before is in front again
   const sight = () => { side = ''; talk.moved(); }; onSight(sight); tight?.addEventListener?.('change', sight);
   rowNews.talk = (all, wordOf) => { rows = all.map(row => ({ sessionId: String(row.sessionId), name: String(row.displayTitle || row.title || ''), mark: MARKS[wordOf(row).word] || wordOf(row).mark, says: String(row.lastSay || ''), turn: Math.max(0, Number(row.turnSeq) || 0) })); if (wanted()) talk.news(); };
   readingNews.changed = reads => talk.voice(reads || Boolean(made?.voice.playing()));

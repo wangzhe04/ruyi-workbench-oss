@@ -29,12 +29,13 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
 
   // The sound of the loudspeakers is taken out by the browser; 'all' is every program, where the browser can do that.
   const wish = { audio: { channelCount: 1, echoCancellation: { ideal: 'all' }, noiseSuppression: true, autoGainControl: true } };
-  async function open() {
+  // still(): is it wanted yet? The browser may refuse the first wish, and then it is asked a second time.
+  async function open(still = () => true) {
     if (stream) return;
     opening ||= (async () => {
       const mine = opened += 1; let got;
       try { got = await media.getUserMedia(wish); }
-      catch (error) { if (error?.name !== 'TypeError' && error?.name !== 'OverconstrainedError') throw error; got = await media.getUserMedia({ audio: { ...wish.audio, echoCancellation: true } }); }
+      catch (error) { if (mine !== opened || !still()) return; if (error?.name !== 'TypeError' && error?.name !== 'OverconstrainedError') throw error; got = await media.getUserMedia({ audio: { ...wish.audio, echoCancellation: true } }); }
       if (mine !== opened) { for (const track of got.getTracks()) track.stop(); return; }   // shut again meanwhile
       stream = got;
       try { await attach(got); } catch (error) { if (stream === got) mute(); throw error; }

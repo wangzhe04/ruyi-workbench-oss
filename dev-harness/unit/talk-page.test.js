@@ -20,7 +20,7 @@ beforeEach(async () => {
   state = { config: { liveTalk: true, liveTalkWay: 'live', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'none' }, currentSession: { id: 'a', title: 'A', turnSeq: 1 }, sessions: [], openingThread: null };
   const { mountTalk } = await page.load('talk-page.js');
   mount = mountTalk({ state, t: key => key, apiErrText: error => error.message, saveConfig: async () => true, openThread() {},
-    api: async path => (path === '/api/talk/ear' ? ear : path === '/api/talk/hear' ? { text: SAID } : path === '/api/talk/aim' ? { to: 'here' } : {}),
+    api: async path => (path === '/api/talk/ear' ? await ear : path === '/api/talk/hear' ? { text: SAID } : path === '/api/talk/aim' ? { to: 'here' } : {}),
     sendPrompt: async (words, { spoken }) => { said.push(['here', state.currentSession?.id, words]); spoken.taken(); }, sayToThread: async ({ sessionId, message }) => { said.push(['other', sessionId, message]); return {}; },
     steward: async words => { said.push(['steward', words]); return {}; }, threadBeingOpened: () => landed });
 });
@@ -28,7 +28,7 @@ const sound = async (ms, level) => { for (let at = 0; at < ms; at += 40) { const
 const press = mic => page.fire(mic, 'pointerdown', { button: 0 }), letGo = () => globalThis.dispatchEvent(new page.Event('pointerup'));
 // One sentence with the key of that box: it is pressed, held, and let go.
 async function hold(mic, { meanwhile } = {}) { press(mic); await wait(340); await sound(600, 0.08); meanwhile?.(); await sound(200, 0.002); letGo(); await wait(30); }
-afterEach(() => { config({ liveTalk: false }); });       // the page of the test before hears nothing any more
+afterEach(() => { mount.talk.leave({ remember: false, atOnce: true }); config({ liveTalk: false }); });       // the page of the test before hears nothing any more
 const config = more => { state.config = { ...state.config, ...more }; page.document.dispatchEvent(new CustomEvent('ruyi:config-changed', { detail: {} })); };
 
 test('it waits for the permission of the browser, and is switched off meanwhile: the microphone stays closed', async () => {
@@ -77,4 +77,41 @@ test('it is there before the words are; and it cannot be opened: the sentence go
 test('switched off while a sentence waits for its thread: nobody gets it, and it stands in the box', async () => {
   let settle; landed = new Promise(done => { settle = done; }); state.openingThread = { id: 'b', row: { id: 'b', title: 'B' } }; void mount.follow(); await hold($('threadMic')); config({ liveTalk: false });
   state.currentSession = { id: 'b', title: 'B', turnSeq: 4 }; state.openingThread = landed = null; settle(true); await wait(20); assert.deepEqual(said, []); assert.equal($('promptInput').value, SAID);
+});
+
+const drawer = open => { html().toggleAttribute('data-beside', open); page.lens('steward'); }, listens = async mic => { press(mic); letGo(); page.fire(mic, 'click', { button: 0 }); await wait(20); };
+test('it listens for the steward, and the microphone of the thread is taken into the hand in the middle of a sentence: it is for the thread', async () => {
+  page.width = 1100; page.lens('steward'); await listens($('hisMic')); assert.equal(mount.talk.on, true); await sound(300, 0.08); drawer(true); press($('threadMic')); await wait(340); await sound(300, 0.08); letGo(); await wait(30); assert.deepEqual(said, [['here', 'a', SAID]]);
+});
+
+test('a click, or Enter on the microphone: it listens for the box of that microphone', async () => {
+  drawer(true); page.fire($('threadMic'), 'keydown', { key: 'Enter' }); page.fire($('threadMic'), 'click', { button: 0 }); await wait(20); assert.ok($('promptInput').parentNode.querySelector('.talk-edge')); assert.equal($('stewardComposer').querySelector('.talk-edge'), null);
+});
+
+test('it is held, and while it is still being opened the thread is closed: it is not opened, and the steward gets nothing', async () => {
+  let go; const given = ear; ear = new Promise(done => { go = () => done(given); }); page.width = 1100; drawer(true); press($('threadMic')); await wait(340); drawer(false); go(); await wait(20); assert.equal(opened, 0); await sound(600, 0.08); letGo(); await wait(30); assert.deepEqual(said, []);
+});
+
+test('switched off while the browser refuses the first wish: it is not asked a second time', async () => {
+  let refuse, asked = 0; media.getUserMedia = () => { asked += 1; return new Promise((done, fail) => { refuse = () => fail(Object.assign(new Error('x'), { name: 'OverconstrainedError' })); }); }; void mount.follow();
+  const ready = mount.talk.listen(); await wait(5); config({ liveTalk: false }); refuse(); assert.equal(await ready, false); assert.equal(asked, 1);
+});
+
+test('a named sentence has had its three seconds and waits for its thread: a stop, or switching off, takes it back', async () => {
+  for (const end of ['stop', 'off']) {
+    said.length = 0; $('promptInput').value = ''; const { createTalkAbove } = await page.load('talk-above.js'), kept = [], given = []; let run = null;
+    const above = createTalkAbove({ times: { hand: 1, pale: 1, written: 10000 }, config: () => ({}), t: key => key, face: { note() {}, words() {}, keep: words => kept.push(words) }, later: (work, ms) => { if (ms === 1) run = work; return 1; }, drop() {}, errText: String, nameOf: () => 'B', choices: () => [], say() {}, send() {}, talking() {}, mine() {},
+      give: async (to, words) => { if (await above.there(() => new Promise(() => {}), words)) return 'refused'; given.push(words); return 'given'; } });
+    above.elsewhere({ kind: 'thread', id: 'b' }, '表头换成蓝色', { to: { kind: 'steward' } }, false); run(); await wait(5); assert.equal(above.waits, true, end); assert.equal(above.takeBack(), true); await wait(5); assert.deepEqual([kept, given], [['表头换成蓝色'], []], end);
+  }
+});
+
+test('the thread does not come: the sentence does not wait for ever, and the next one neither', async () => {
+  const { TALK_TIMES } = await page.load('talk.js'), real = globalThis.setTimeout; landed = new Promise(() => {}); state.openingThread = { id: 'b', row: { id: 'b', title: 'B' } };
+  put('setTimeout', (run, ms, ...more) => real(run, ms === TALK_TIMES.written ? 50 : ms, ...more)); try { await hold($('threadMic')); await wait(80); assert.deepEqual(said, [['other', 'b', SAID]]); } finally { put('setTimeout', real); }
+});
+
+test('whom it is for is written anew when a thread begins to open, and when it does not come', async () => {
+  await listens($('threadMic')); const name = () => $('promptInput').parentNode.querySelector('.talk-name').textContent; assert.equal(name(), 'A'); const tell = kind => page.document.dispatchEvent(new CustomEvent(kind, { detail: {} }));
+  state.openingThread = { id: 'b', row: { id: 'b', title: 'B' } }; tell('ruyi:thread-opening'); assert.equal(name(), 'B'); state.openingThread = null; tell('ruyi:thread-not-created'); assert.equal(name(), 'A');
 });
