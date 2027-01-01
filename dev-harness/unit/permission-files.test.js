@@ -284,6 +284,32 @@ test('a stalled inspection cannot delay a question or change the snapshot afterw
   assert.deepEqual(facts, { canUndo: false, fileImpact: { kind: 'delete', partial: true, bytes: 0, paths: [] } });
 });
 
+// Each file answers 200 ms after the one before, as on a computer with much to do. The clock is the test's own.
+async function slowLook(context, count, clock = () => 0) {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  context.mock.method(performance, 'now', clock);
+  const paths = Array.from({ length: count }, (_, i) => `slow/${i}.pdf`), stat = fs.statSync(path.join(work, first)), turn = () => new Promise(resolve => setImmediate(resolve));
+  let next, over = false;
+  const pending = app.permissionFileReview('file_delete', { paths }, ctx, async check => {
+    for (const [at, file] of paths.entries()) {
+      await new Promise(resolve => { next = resolve; });
+      check.check(); check.record(path.join(work, file), file, stat, at, path.join(work, file));
+    }
+    return true;
+  }).finally(() => { over = true; });
+  for (let i = 0; i < count && !over; i++) { context.mock.timers.tick(200); await turn(); next(); await turn(); await turn(); }
+  return { facts: await pending, paths };
+}
+test('a slow look that gets on is not cut off: all files are named, and that they can be brought back', async context => {
+  const { facts, paths } = await slowLook(context, 9);
+  assert.deepEqual(facts, { canUndo: true, fileImpact: { kind: 'delete', partial: false, bytes: 36, paths } });
+});
+test('a look without an end keeps the question back for two seconds at most', async context => {
+  let calls = 0;
+  const { facts, paths } = await slowLook(context, 30, () => 100 * calls++);
+  assert.ok(facts.fileImpact.partial && !facts.canUndo && facts.fileImpact.paths.length > 0 && facts.fileImpact.paths.length < paths.length);
+});
+
 test('a replay without review data shows the request, never a count taken from its arguments', async () => {
   const paths = [first, second], input = { paths, count: 99, fileImpact: { kind: 'delete', paths, partial: false } };
   for (const lang of ['en-US', 'zh-CN']) {

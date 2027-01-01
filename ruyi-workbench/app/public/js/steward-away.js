@@ -236,7 +236,7 @@ export function feedPlace({ feedEl, t }) {
   }
   return {
     toEnd,
-    follow() { if (atEnd) toEnd(); },
+    follow() { if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
     // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
     resized() { if (!greeted) toEnd(); },
     scrolled() {
@@ -256,7 +256,9 @@ export function feedPlace({ feedEl, t }) {
       const was = left;
       if (!was || !feedEl()?.clientHeight) return '';
       left = null; atEnd = was.atEnd;
-      if (atEnd && was.place > 0) toEnd(); else goTo(was.place);   // 0: everything was in sight, that is not "at the end"
+      if (atEnd && was.place > 0) { toEnd(); return was.last; }   // 0: everything was in sight, that is not "at the end"
+      // The feed had no size while it was hidden and gets one now: resized() would take whoever has left at the greeting to the end of a report that has grown meanwhile.
+      goTo(was.place); atEnd &&= rest() < 40; greeted = !was.place;
       return was.last;
     },
     now: () => ({ atEnd, place: feedEl().scrollTop }),

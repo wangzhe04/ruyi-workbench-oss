@@ -68665,6 +68665,8 @@ function permissionNamedFiles(name, input, reasons) {
 
 // Share the checkpoint inspection for individual files. A folder needs a walk, never a promise
 // about recovery. A slow read can outlive the deadline but cannot add to the returned snapshot.
+// What ends the look is standing still (a share that does not answer), not being slow: on a busy computer 23 files take longer than
+// the 240 ms that were the whole limit before, and the card named 8 of them and promised no recovery.
 async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const args = input || {}, deleting = name === 'file_delete', moving = name === 'file_move', copying = name === 'file_copy';
   const tree = !bridge && args.recursive && (deleting || moving || copying);
@@ -68672,9 +68674,9 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
   const track = count || !bridge && moving;
   const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
-  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, aliases = false, newest = 0;
-  const budget = 240, end = performance.now() + budget;
-  const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, aliases = false, newest = 0, steps = 0;
+  const still = 240, end = performance.now() + 2000;
+  const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); steps++; };
   const record = (file, raw, stat, source) => {
     check();
     const key = samePathKey(file);
@@ -68753,8 +68755,13 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   };
   let canUndo = false, partial = true;
   try {
-    const timeout = new Promise(resolve => { timer = setTimeout(resolve, budget); });
-    const result = await Promise.race([run(), timeout]);
+    const work = run();
+    // setImmediate: after a pause of the whole process the answers that have come in meanwhile are heard first.
+    const stuck = new Promise(resolve => {
+      const wait = seen => { timer = setTimeout(() => setImmediate(() => { if (stopped || steps === seen) resolve(); else wait(steps); }), still); };
+      wait(steps);
+    });
+    const result = await Promise.race([work, stuck]);
     partial = skipped || result === undefined;
     canUndo = result === true;
   } catch { /* only report the files already verified */ }
