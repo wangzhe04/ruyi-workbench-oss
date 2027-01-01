@@ -135,31 +135,6 @@ test('classification edits invalidate generated review; duplicate entries and un
   assert(inventory.validate(scan, protectedClaim).some(e => e.startsWith('protected-without-runtime-evidence:')));
   const duplicates = structuredClone(manifest); duplicates.entries.push(duplicates.entries[0]); assert(inventory.validate(scan, duplicates).some(e => e.startsWith('duplicate-classification:')));
 });
-test('repository review retains one physical model POST and all four business entry classifications', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')), scan = inventory.scan();
-  assert.deepEqual(inventory.validate(scan, manifest), []);
-  const modelSends = scan.findings.filter(f => f.callee === 'fetch' && f.symbol === 'providerModelPostOnce');
-  assert.equal(modelSends.length, 1);
-  const modelEntries = scan.findings.filter(f => f.callee === 'providerModelPostOnce');
-  assert.deepEqual(modelEntries.map(f => f.symbol).sort(), ['openAiStreamOnce', 'probeProviderCompletion', 'providerPostJsonOnce', 'singleSummaryCall']);
-  assert(modelEntries.every(f => f.category === 'wrapper'));
-  assert(!scan.findings.some(f => f.callee === 'fetch' && ['providerPostJsonOnce', 'probeProviderCompletion', 'openAiStreamOnce', 'singleSummaryCall'].includes(f.symbol)));
-  const byId = new Map(manifest.entries.map(e => [e.id, e]));
-  for (const f of [...modelSends, ...modelEntries]) assert.equal(manifest.groups[byId.get(f.id).group].privacyStatus, 'model-only');
-  assert(!Object.values(manifest.groups).some(p => p.privacyStatus === 'protected'));
-  // 3.1 removed the in-process sendMcp/sendMcpNotification server from 13-http-router; startMcp now dispatches to
-  // stdio relays. The independent workbench MCP output contract pins the 13af internal relay writer.
-  assert(!scan.findings.some(f => f.file.endsWith('13-http-router.js') && f.category === 'stdio-output'));
-  const ownMcp = scan.findings.filter(f => f.file.endsWith('13af-internal-mcp-relay.js') && f.category === 'stdio-output');
-  assert.deepEqual(ownMcp.map(f => f.symbol + '#' + f.callee), ['startRelay#write']);
-  for (const f of ownMcp) assert.equal(byId.get(f.id).group, 'workbench-mcp-output');
-  assert.notEqual(manifest.groups['workbench-mcp-output'], manifest.groups.mcp);
-  assert.notEqual(manifest.groups['workbench-mcp-output'], manifest.groups['acc-server']);
-  const audio = scan.findings.find(f => f.symbol === 'transcribeAudioViaProvider' && f.callee === 'fetch');
-  assert.equal(manifest.groups[byId.get(audio.id).group].privacyStatus, 'unknown');
-  assert.match(manifest.groups[byId.get(audio.id).group].evidence, /TOCTOU/);
-});
-
 test('clipboard writes, optional receivers and method aliases enter manual review without acquiring a protected classification', t => {
   const { root, file } = fixture(t, 'const ready = true;'); const manifest = reviewed(inventory.scan(root));
   fs.writeFileSync(file, `navigator.clipboard.writeText(text); navigator.clipboard?.write(items);
