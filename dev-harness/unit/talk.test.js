@@ -229,7 +229,7 @@ test('with a service: the next sentence before an answer, and each one is handed
 });
 
 test('the service is taken off in Settings: the line is shut at once, without a word of trouble', async () => {
-  const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); p.service = false; await p.it.follow(); assert.ok(wired(p).endsWith('shut')); assert.equal(p.edge.service, ''); p.it.lineFails('left'); await p.settle(); assert.deepEqual(p.did('here'), [['把标题改短']]); assert.notEqual(p.line?.text, 'talk.lineLost');
+  const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); p.service = false; await p.it.follow(); assert.ok(wired(p).endsWith('shut')); assert.equal(p.edge.service, ''); await p.settle(); assert.deepEqual(p.did('here'), [['把标题改短']]); assert.notEqual(p.line?.text, 'talk.lineLost');
 });
 
 test('"wait", a breath, and then what is wanted: the rest is a sentence', async () => {
@@ -342,9 +342,23 @@ test('switched off: nothing is handed on any more, and everything that nobody ha
   for (const said of ['', '好', '好的。', '今天']) { const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); if (said) p.it.said(said, false); off(p); await only(p, '把标题改短', 'the service had said: ' + said); }
   const queued = await withService('好'); queued.it.lineFails('closed 1006'); off(queued); await only(queued, '把标题改短', 'it was just about to go the usual way');
   let give; const asked = page({ aimed: () => new Promise(done => { give = done; }) }); await asked.it.listen(); void asked.say('把标题改短'); await asked.settle(); off(asked); give({ to: 'here' }); await only(asked, '把标题改短', 'it was being asked whom that is for');
+  const gives = []; const both = page({ service: true, aimed: () => new Promise(done => gives.push(done)) }); await both.it.listen(); for (const [i, words] of ['把标题改短', '再加粗'].entries()) { await both.say(words); both.it.called({ id: 'c' + i, name: 'add_request' }); await both.settle(); } assert.equal(gives.length, 2); off(both); for (const done of gives) done({ to: 'here' }); await both.settle(); assert.deepEqual([both.did('here'), both.did('box')], [[], [['把标题改短'], ['再加粗']]], 'two at once');
+  const rest_ = page(); await rest_.it.listen(); const four = { id: 1, at: 1 }; rest_.events().start(four); rest_.events().words(four, '停', { settled: false }); rest_.events().words(four, '停', { settled: true }); rest_.events().words(four, '停，把标题改短', { settled: false }); off(rest_); await only(rest_, '把标题改短', 'what came after a stop');
+  const halt = page(); await halt.it.listen(); const five = { id: 1, at: 1 }; halt.events().start(five); halt.events().words(five, '停', { settled: false }); halt.events().words(five, '停', { settled: true }); off(halt); await halt.settle(); assert.deepEqual(halt.did('box'), [], 'a stop is no text');
   const spoken = page(); await spoken.it.hold(); const one = { id: 1, at: 1 }; spoken.events().start(one); spoken.events().words(one, '把标题改短', { settled: false }); off(spoken); spoken.it.release(); await only(spoken, '把标题改短', 'held, and its words were known so far');
   const ended = page(); await ended.it.listen(); const two = { id: 1, at: 1 }; ended.events().start(two); ended.events().words(two, '把标题', { settled: false }); ended.events().end(two, '把标题改短'); off(ended); await only(ended, '把标题改短', 'its words had just come');
   const strange = page({ config: { liveTalkUnnamed: 'skip' } }); await strange.it.listen(); const three = { id: 1, at: 1 }; strange.events().start(three); strange.events().words(three, '晚上吃什么', { settled: false }); off(strange); await strange.settle(); assert.deepEqual(strange.did('box'), [], 'what was said to somebody else is not written down');
+});
+
+test('the switch in Settings: all of it ends, also a sentence that only waits for its words', async () => {
+  const p = page({ config: { liveTalkWay: 'box' } }); assert.equal(p.it.allow(false), false, 'it was never on'); assert.deepEqual(p.did('shut'), []); p.it.allow(true); await p.it.hold(); const one = { id: 1, at: 1 }; p.events().start(one); p.events().end(one, '把标题改短'); p.it.release(); assert.equal(p.it.allow(false), true); await p.settle(); await p.pass(30000); assert.deepEqual([p.did('here'), p.did('box'), p.edge], [[], [['把标题改短']], null]); assert.equal(p.it.allow(false), false);
+});
+
+test('taken into the hand, let go before the microphone was there, and taken again: the second time counts', async () => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const opens = []; const p = page({ opens: () => new Promise(done => opens.push(done)) }); const first = p.it.hold(); await p.settle(); p.it.release(); const second = p.it.hold(); await p.settle(); for (const i of order) { opens[i](); await p.settle(); } await first; await second;
+    assert.equal(p.it.holding, true, order.join()); assert.equal(p.edge.state, 'held'); const one = { id: 1, at: 1 }; p.events().start(one); p.it.release(); p.events().end(one, '把标题改短'); await p.settle(); assert.ok(has(p, 'here'), order.join());
+  }
 });
 
 test('left before the microphone was there, and listened again at once: the second one counts, and the first asks for nothing', async () => {

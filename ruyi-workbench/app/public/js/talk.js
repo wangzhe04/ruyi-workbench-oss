@@ -27,7 +27,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, errText = error => String(error?.message || error) }) {
   let listener = null, mine = null, listening = false, holding = false, starting = null, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
-  let paling = null, looking = null, waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
+  let paling = null, waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
+  const looking = new Set();                // requests that ask whom a sentence is for
   const pending = new Set();                // sentences that were named and have some seconds left. shown: the one whose line stands above the box
   let shown = null;
   const unfinished = new Set();             // sentences whose words have not come yet, or that nobody has been given yet
@@ -50,7 +51,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const talking = (one, byName = false) => { named = !one.front && (byName || named && now() < talkUntil); talkUntil = now() + TALK_TIMES.talk; away = false; strangers = 0; };
   const nameOf = to => (to.kind === 'steward' ? t('talk.steward') : to.kind === 'new' ? t('talk.newTask') : to.title || t('session.untitled'));
 
-  let beat = null, begun = -1, offs = 0;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
+  let beat = null, begun = -1, offs = 0, holds = 0, allowed = false;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
   function paint() {
     const to = target(), on = listening || holding; drop(beat); beat = on ? later(paint, 5000) : null;
     face.edge(!on && (!starting || generation !== begun) ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
@@ -104,8 +105,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (starting && !holding) generation += 1;
     if (atOnce) {
       if (holding) { holding = false; others(false); }
-      offs += 1; takeBack(); clearWords(); if (looking) looking.over = true;
-      for (const one of unfinished) { one.aside = true; if (!one.done && !one.stopped && one.soFar) face.keep(one.soFar); }
+      offs += 1; takeBack(); clearWords(); for (const look of looking) look.over = true;
+      for (const one of unfinished) { one.aside = true; if (!one.done && one.soFar) face.keep(one.soFar); }
       for (const one of [before, asking]) if (unsettled(one) && one.words) { drop(one.patience); one.line = null; one.handed = true; face.keep(one.words); }
       unfinished.clear(); drop(waiting); waiting = null; shut();
     }
@@ -118,7 +119,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   async function hold() {
     if (holding) return;
     holding = true; used = now(); hush(null); others(true); paint();
-    const ready = await start();
+    const mine_ = holds += 1, ready = await start();
+    if (mine_ !== holds) return;                // let go meanwhile, and taken into the hand again: that one counts
     if (!ready || !holding) { if (holding) { holding = false; others(false); } rest(); paint(); return; }
     listener.hold();
   }
@@ -140,8 +142,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const goOn = one => { if (one.hushed && !one.held) reader.resume(one.hushed); one.hushed = null; };
   // What is said about it is no more than news: a sentence that was just named keeps its line.
   function stop(one) {
-    const read = reader.hush() || one.hushed, waits_ = pending.size > 0 || Boolean(looking) || toSay.length > 0; toSay.length = 0;
-    takeBack(); if (looking) looking.over = true;
+    const read = reader.hush() || one.hushed, waits_ = pending.size > 0 || looking.size > 0 || toSay.length > 0; toSay.length = 0;
+    takeBack(); for (const look of looking) look.over = true; one.soFar = '';
     hangUp(one); one.kept = null; clearWords();
     const open_ = [before, asking].filter(unsettled), next = waits_ || open_.length > 0; asking = before = null; service()?.cancel();
     for (const was of open_) { drop(was.patience); was.line = null; was.handed = true; if (was.words) face.keep(was.words); }
@@ -305,9 +307,9 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     const to = one.to, asks = to.kind === 'thread' ? waits(to.id) : '';
     if (held || sure && (to.picked || to.kind === 'new' || asks) || ['permission', 'hard'].includes(asks) && (saysYes(words) || saysNo(words))) return give(to, words, one);
     if (!shown) face.words(words, { pale: true }); if (!one.cutOff) note({ text: t('talk.looking'), quiet: true });
-    const look = looking = { over: false };
+    const look = { over: false }; looking.add(look);
     let found;
-    try { found = await aim({ message: words, sure, ...(to.kind === 'thread' ? { sessionId: to.id } : {}) }); } finally { if (looking === look) looking = null; if (!one.cutOff) note(null); }
+    try { found = await aim({ message: words, sure, ...(to.kind === 'thread' ? { sessionId: to.id } : {}) }); } finally { looking.delete(look); if (!one.cutOff) note(null); }
     if (look.over) { clearWords(); face.keep(words); return 'refused'; }                    // "stop" was said meanwhile
     const rest_ = found.rest || words, named = id => ({ kind: 'thread', id, title: rows().find(row => row.sessionId === id)?.name || '' });
     if (found.to === 'here' || found.to === 'new' && to.kind === 'new') return give(to, rest_, one);
@@ -459,7 +461,9 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     },
     lineFails,
     // The settings have changed: another service, or none; another name.
-    async follow() { if (!mine) return; const next = await ear().catch(() => null); if (!next || !mine) return; const other_ = mine.line && mine.line !== next.line; mine = { ...mine, name: next.name, sounds: next.sounds, line: next.line }; if (other_) line()?.shut(); paint(); },
+    // Is live talk switched on in Settings? When it is not any more, all of it ends at once, also what nobody hears or sees just now. → it has just ended
+    allow(yes) { const ends = allowed && !yes; allowed = yes; if (ends) leave({ remember: false, atOnce: true }); return ends; },
+    async follow() { if (!mine) return; const next = await ear().catch(() => null); if (!next || !mine) return; const other_ = mine.line && mine.line !== next.line; mine = { ...mine, name: next.name, sounds: next.sounds, line: next.line }; if (other_) { line()?.shut(); lineFails('left'); } paint(); },
     // The microphone is held in another window of Ruyi: what is heard here meanwhile is said there.
     deafen(yes) { deafUntil = yes ? now() + TALK_TIMES.talk : 0; if (yes && !holding) for (const one of unfinished) if (!one.done) one.deaf = true; },
     // Another thread is in view. A sentence that has its receiver keeps him: he was named.

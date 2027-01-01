@@ -109,7 +109,9 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   // Listening goes on after a reload, when it was on and the browser needs no new yes for the microphone.
   let known = false;
   async function follow() {
-    if (!wanted() || config().liveTalkWay !== 'live') { if (known || talk.holding) { talk.leave({ remember: false, atOnce: true }); face.leave(); } known = false; return; }
+    if (talk.allow(wanted())) face.leave();
+    if (!wanted()) { known = false; return; }
+    if (config().liveTalkWay !== 'live') { if (known || talk.holding) { talk.leave({ remember: false, atOnce: true }); face.leave(); } known = false; return; }
     if (known) { void talk.follow(); return; }
     known = true;
     if (globalThis.localStorage?.getItem(ON_KEY) !== '1') return;

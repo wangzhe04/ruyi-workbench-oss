@@ -106,7 +106,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   // Is it said of a name that stands beside them that it is done, too? It is when nothing more is said of it (分别是周报、产品页翻译; 产品页翻译也是): any other words after it are
   // what it is doing (产品页翻译还在跑), and a word before it can take it out (剩下产品页翻译).
   const ALSO = /^[\s、]*(?:也是|也在里面|也一样|也算|too|as well|also)(?:一样|这样|如此)?[的了啊呢\s\p{P}]*$/iu, FILL = /任务|线程|对话|工作|项目|活儿|也是|也在里面|也一样|也算|以及|还有|[那这](?:[一两几]?[件个项份条])?|[一两][件个项份条]|[和跟与及的活事了呢啊呀吧哦嘛、]|\b(?:too|as well|also|and|or|the|one|threads?|tasks?)\b|[^\p{L}\p{N}]+/giu;
-  const LAST_VERB = new RegExp(`(?:都|也|已经|已|全|刚)*(?:${VERBS})[^了啦]{0,3}[了啦]?$`);
+  const LAST_VERB = new RegExp(`(?:都|也|已经|已|全|刚)*(?:${VERBS})(?:(?!${VERBS})[^了啦]){0,3}[了啦]?$`);
   const LEFT_OUT = /剩|没|除了|除开|还在|正在|不包括|不算|\b(?:except|but not|not|still|remaining|left|other than|without)\b/i;
   // A name is no word of its own: 还款提醒 says nothing of 还.
   const unnamed = (text, names) => names.reduce((rest, name) => {

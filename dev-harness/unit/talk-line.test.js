@@ -154,7 +154,7 @@ test('a number of things that are done: no name of one that still runs, before o
   const stands = (text, record = zh, question = '') => !s.LiveTalkHooks.lineClaims(text, true, one => s.LiveTalkHooks.lineFounded(one, record, question));
   for (const text of ['产品页翻译、周报，这两件做完了。', '产品页翻译，这一件做完了。', '两件做完了，周报和产品页翻译。', '两件做完了，分别是周报、产品页翻译。', '一件做完了，就是产品页。', '周报和产品页翻译都做完了。', '两件做完了，一件是周报，还有产品页翻译。', '一件做完了，是刚才说的产品页翻译。', '一件做完了，就是产品页翻译那件。', '三张表做完了，产品页翻译也是。', '两件做完了，是周报和产品页翻译这两个任务。', '周报和产品页，都做完了。', '周报和产品页都做完了。', '卡片删了。', '停车费付了。', '停车位订好了。']) assert.equal(stands(text), false, text);
   for (const text of ['两件做完了，是周报和三张表。', '周报、三张表，这两件做完了。', '两件做完了，产品页翻译在跑。', '两件做完了，产品页翻译进行中。', '两件做完了，产品页翻译在等你。', '两件做完了，产品页翻译停下了。', '两件做完了，产品页翻译需要你看一下。', '两件做完了，剩下产品页翻译。', '产品页翻译停下了。', '我查了一下，两件做完了。']) assert.equal(stands(text), true, text);
-  assert.equal(stands('周报整理好了。', [row('周报', true), row('整理发票', false)]), true, 'the verb is no part of a name'); assert.equal(stands('周报和整理发票都做完了。', [row('周报', true), row('整理发票', false)]), false);
+  assert.equal(stands('周报整理好了。', [row('周报', true), row('整理发票', false)]), true, 'the verb is no part of a name'); assert.equal(stands('周报和整理发票都做完了。', [row('周报', true), row('整理发票', false)]), false); assert.equal(stands('周报和翻译都做好了。', [row('周报', true), row('翻译合同', false)]), false);
   for (const text of ['Product page and weekly report, both are done.', 'Two are done: the weekly report and the product page.', 'The weekly report is done, the product page too.', 'The weekly report and the product page are done.']) assert.equal(stands(text, en), false, text);
   for (const how of ['is running', 'is stopped', 'is waiting for you', 'is in progress', 'needs you', 'also needs your review']) assert.equal(stands(`Two are done, the product page ${how}.`, en), true, how);
   for (const name of ['还款提醒', '其他事项', '准备会议材料', '能耗报表', '停车费报销']) { const record = [row('周报', true), row(name, false)]; assert.equal(stands(`一件做完了，是${name}。`, record), false, name); assert.equal(stands(`一件做完了，${name}还在做。`, record), true, name); }
@@ -228,6 +228,14 @@ test('the service refuses, is silent, or goes away: it is said, and the line is 
 test('a page that is gone, and a second line, shut the first one', async t => {
   const one = await line(t, {}); await one.when('ready'); one.stop.abort(); await wait(() => one.call('/act', { line: one.first.id, act: 'begin' }).then(got => got.status === 410)); assert.equal((await one.act('begin')).status, 410);
   const two = await line(t, {}); const three = await line(t, {}); assert.equal((await two.when('shut')).why, 'replaced'); assert.equal((await three.act('begin')).status, 200);
+});
+
+test('the page: the line is shut, and what still waited to be sent is not sent', async () => {
+  const { createTalkLine } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-line.js')).href);
+  const log = [], opens = []; const voice = { expect() {}, hush() {}, clear() {}, play() {}, playing: () => false }, l = createTalkLine({ voice, open: (_history, on) => new Promise(done => opens.push({ on, done })), sound: async (id, bytes) => { log.push(id + ' ' + bytes.byteLength); }, act: async (id, act) => { log.push(id + ' ' + act); }, on: { trouble: code => log.push('trouble ' + code), words() {}, over() {}, call() {}, unfounded() {} } });
+  const speak = () => { l.begin(); l.feed(new Float32Array(3200)); l.finish(); }, rest = () => new Promise(done => setTimeout(done, 20));
+  speak(); l.shut(); assert.equal(l.on, false); await rest(); opens[0].on({ type: 'line', id: 'A' }); await rest(); assert.deepEqual(log, ['A shut'], 'it had no name yet'); log.length = 0;
+  speak(); assert.equal(opens.length, 2); opens[1].on({ type: 'line', id: 'B' }); await rest(); assert.deepEqual(log, ['B begin', 'B 6400', 'B finish'], 'the next one is a line of its own'); log.length = 0; speak(); l.shut(); await rest(); assert.deepEqual(log, ['B shut']); opens[1].done(); await rest(); assert.deepEqual(log, ['B shut']);
 });
 
 test('the page: in order, a new line with what was said before, and pieces that wait while somebody speaks', async () => {

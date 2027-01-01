@@ -50,7 +50,7 @@ function samplesOf(base64) { const raw = atob(base64), data = new DataView(new A
 
 // open(history, onEvent) → a promise that ends with the line. sound(line, bytes), act(line, act, more): requests.
 export function createTalkLine({ open, sound, act, voice, on, aloud = () => true }) {
-  let id = '', opening = null, chain = Promise.resolve(), rest = [], size = 0, words = '', closed = true, muzzled = false, turns = 0, current = -1;
+  let giveUp = () => {}, id = '', opening = null, chain = Promise.resolve(), rest = [], size = 0, words = '', closed = true, muzzled = false, turns = 0, current = -1;
   const said = [];                                       // for a line that is opened again
   const remember = (who, text) => { if (text) { said.push({ who, text }); if (said.length > SAID_MAX) said.shift(); } };
   function lost(code, message) { const was = !closed; voice.expect(false); id = ''; closed = true; opening = null; rest = []; size = 0; if (was) on.trouble(code, message); }
@@ -69,12 +69,13 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
   function connect() {
     if (!closed) return opening;
     closed = false;
-    let ready; opening = new Promise(done => { ready = done; });
+    let ready; opening = new Promise(done => { ready = done; }); giveUp = () => ready(false);
     const mine = opening;
-    open([...said], event => { if (opening !== mine) return; heard(event); if (id) ready(true); })
+    open([...said], event => { if (opening !== mine) { if (event.type === 'line') end(event.id); return; } heard(event); if (id) ready(true); })
       .then(() => { ready(false); if (opening === mine) lost('ended', ''); }, error => { ready(false); if (opening === mine) lost(error?.code || 'open', error); });
     return opening;
   }
+  const end = line => { void Promise.resolve(act(line, 'shut')).catch(() => {}); };
   // In order, one after the other: sound that overtakes sound is noise.
   const next = work => { const mine = opening; chain = chain.then(async () => { if (!await mine || opening !== mine || !id) return; await work(id); }).catch(error => { if (opening === mine) lost(error?.code || 'send', error); }); return chain; };
   function push(all) {
@@ -90,7 +91,11 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
     // It is silent, and what it was saying is not needed any more.
     cancel() { current = -1; muzzled = true; voice.expect(false); voice.hush(); voice.clear(); if (!closed) next(line => act(line, 'cancel')); },
     answer(call, became) { if (!closed) next(line => act(line, 'result', { id: call, became })); },
-    shut() { voice.hush(); voice.clear(); if (!closed) next(line => act(line, 'shut')); },
+    // At once: what still waits to be sent is not sent any more, and a line that was only being opened is shut as soon as it has a name.
+    shut() {
+      voice.expect(false); voice.hush(); voice.clear(); if (closed) return;
+      const was = id; closed = true; opening = null; id = ''; rest = []; size = 0; current = -1; muzzled = true; giveUp(); if (was) end(was);
+    },
     voice,
     saying: () => [said.filter(one => one.who === 'ruyi').at(-1)?.text, words].filter(Boolean).join(' '),
     get on() { return !closed; },
