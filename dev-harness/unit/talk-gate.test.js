@@ -122,6 +122,10 @@ test('a cough is not how loud the person is, and the person comes closer or goes
   const away = createTalkGate(); play(away, quiet(500)); away.spoke(0.2); away.spoke(0.05, true); away.spoke(0.05, true); away.spoke(0.05); away.guard = true; play(away, spoken(0.03, 40)); assert.equal(kinds(play(away, sound(320, 0.06), quiet(1300))), 'start pause end');
 });
 
+test('the first sentence of all, and somebody softer talks on behind it: it ends, and what was behind it is the next piece', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); const seen = play(gate, spoken(0.08, 8), spoken(0.012, 20)), end = seen.find(event => event.type === 'end'); assert.equal(kinds(seen).split(' ').slice(0, 3).join(' '), 'start end start'); assert.equal(end.trimmed, true); assert.ok(gate.length > 1000, `${gate.length}`);
+});
+
 test('one sentence of somebody else that was taken for the person does not change much', () => {
   const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(0.08); gate.spoke(0.016); play(gate, spoken(0.016, 20)); const mine = play(gate, spoken(0.08, 8), spoken(0.016, 20)); assert.equal(kinds(mine).split(' ').slice(0, 2).join(' '), 'end start'); assert.ok(mine.filter(event => event.type === 'end')[1]?.audio.length / 16 < 3200, 'and it ends');
 });

@@ -70,7 +70,7 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
       else if (event.type === 'nothing') { const was = one; one = null; was.gone = true; on.nothing?.(was); }
-      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, alone: event.alone, guard: event.guard, cut: event.cut, again: event.trimmed === true });       // again: heard once more, without the talk of somebody else behind it
+      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, asLoud: event.asLoud, alone: event.alone, guard: event.guard, cut: event.cut, again: event.trimmed === true });       // again: heard once more, without the talk of somebody else behind it
         ended.push(one); one = null; }
     }
     if (one) { pass(null); if (one.text && one.settled < one.covered && lull() && gate.voiceEnd <= one.covered) words(one, true); }
@@ -114,10 +114,10 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
     open, shut, mute,
     // The key is down: from here to release() is one sentence, whatever pauses are in it.
     // What had just begun belongs to it; what has been going on for longer (a radio, somebody else) does not.
-    hold() { if (one && (gate.length > JUST_MS || one.late)) react(gate.release()); gate.hold(); if (one) on.held?.(one); },
+    hold() { if (one && (gate.length > JUST_MS || one.late)) react(gate.release()); react(gate.hold()); if (one) on.held?.(one); },
     release() { react(gate.release()); },
     set guard(yes) { gate.guard = yes; }, set apart(yes) { gate.apart = yes; },
-    echoed(was) { gate.echoed(was.loud); }, spoke(was) { if (!was.guard) gate.spoke(was.loud, was.sure === true); },        // over its own voice it is not measured
+    echoed(was) { gate.echoed(was.loud); }, spoke(was) { gate.spoke(was.loud, was.sure === true, was.guard === true); },
     get on() { return Boolean(stream); },
     get speaking() { return gate.open; },
     get level() { return gate.level; },

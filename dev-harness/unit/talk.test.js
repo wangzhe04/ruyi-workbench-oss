@@ -209,15 +209,19 @@ test('an answer is never learned as its own voice: the next stop is as loud as i
 test('what is about to be read is nobody\'s echo before it sounds', async () => {
   const p = page({ reads: '标题改短点，换成蓝色，然后删掉第二行。' }); await p.it.listen(); p.it.voice('soon'); await p.say('换成蓝色'); assert.equal(p.did('here').length, 1);
   const q = page({ reads: '标题改短点，换成蓝色，然后删掉第二行。' }); await q.it.listen(); q.it.voice('soon'); q.it.voice(true); await q.say('换成蓝色'); assert.equal(q.did('here').length, 0);
+  const r = page({ reads: '报告写好了。' }); await r.it.listen(); await r.it.hold(); r.it.release(); r.reading = '标题换成蓝色的。'; r.it.voice('soon'); await r.say('换成蓝色'); assert.equal(r.did('here').length, 1, 'a reading that was cut a moment ago does not change that');
 });
 
 test('how loud the person is, is learned from what was given to somebody, and from nothing else', async () => {
   const loud = []; const p = page(); await p.it.listen(); p.ear.spoke = one => loud.push(one.id); await p.say('把标题改短'); assert.equal(loud.length, 1); p.aimed = { to: 'nobody' }; await p.say('晚上吃什么'); await p.say(''); assert.equal(loud.length, 1);
+  const asks = page({ waits: 'question' }); await asks.it.listen(); asks.ear.spoke = one => loud.push(one.id); await asks.say('如意，把合同发给客户'); assert.equal(asks.did('box').length, 1); assert.equal(loud.length, 1, 'what went into the box is not counted');
+  const twice = page({ service: true }); await twice.it.listen(); twice.ear.spoke = one => loud.push('service'); await twice.say('标题改短'); twice.it.called({ name: 'add_request' }); await twice.settle(); assert.ok(loud.filter(one => one === 'service').length <= 1);
 });
 
 test('the microphone breaks down behind a stop: it still counts', async () => {
   const p = page({ reads: '标题已经改短了。' }); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); on.lost(new Error('x')); on.late(one, '停'); await p.settle(); assert.deepEqual(p.did('quiet'), [[]]);
   const behind = page({ reads: '标题已经改短了。' }); await behind.it.listen(); behind.front = false; const three = { id: 1, at: 1 }; behind.events().start(three); behind.events().lost(new Error('x')); behind.events().late(three, '停'); assert.deepEqual(behind.did('quiet'), [[]], 'also with another program in front');
+  const like = page({ reads: '标题已经改短了。' }); await like.it.listen(); like.front = false; const four = { id: 1, at: 1 }; like.events().start(four); like.events().lost(new Error('x')); like.events().late(four, '平'); assert.deepEqual(like.did('quiet'), [[]], 'also when it only sounds like one');
   const q = page({ reads: '标题已经改短了。' }); await q.it.listen(); const two = { id: 1, at: 1 }; q.events().start(two); q.events().lost(new Error('x')); q.events().late(two, '两瓶'); assert.equal(q.kept, '两瓶');
 });
 

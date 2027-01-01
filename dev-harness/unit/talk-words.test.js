@@ -95,7 +95,7 @@ test('numbers, written in one way or the other', () => {
 });
 
 test('what nobody takes back, in words that were missing', () => {
-  for (const text of ['传给客户', '把合同传出去', '把合同传至客户群', '把照片传到群里', '销户', '卖出所有股票', '把合同传真给他', '给小王开通管理员', 'post the announcement', 'make Alice an admin', 'sell it all']) assert.equal(words.isHard(text), true, text); assert.equal(words.saysYes('Go for it'), true); assert.equal(words.isHard('这个卖点写得更短'), false);
+  for (const text of ['传给客户', '把合同传出去', '把合同传至客户群', '给客户传一份合同', '把合同传群里', '把照片传到群里', '销户', '卖出所有股票', '把合同传真给他', '给小王开通管理员', 'post the announcement', 'make Alice an admin', 'sell it all']) assert.equal(words.isHard(text), true, text); assert.equal(words.saysYes('Go for it'), true); assert.equal(words.isHard('这个卖点写得更短'), false);
 });
 
 test('a file name is written, not spoken', () => {

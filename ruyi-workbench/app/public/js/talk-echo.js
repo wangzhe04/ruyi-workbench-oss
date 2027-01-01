@@ -27,7 +27,7 @@ export function heardStop(text, read, known = false) {
   const cut = line => { const left = afterStop(line, known); return left === line ? null : /停ing\W*$/u.test(line) ? '' : left.replace(/^[一1]下子?[\s\p{P}]*/u, ''); };       // 停一下把标题改短, 停ing
   let rest = cut(whole); if (rest !== null) return { stop: 'sure', rest };
   if (!from || !said.length || from.includes(said.join('')) && said.length > 1) return { stop: '', rest: whole };
-  if (said.length > 4 && itself(whole)) return { stop: '', rest: whole };        // 建议下周专门看一下: all of it was read
+  if (said.length > 4 && count.includes(numbers(signs(whole)))) return { stop: '', rest: whole };        // 合计是120万，很好听: in one piece it was read like this
   const line = [...whole];
   for (let at = 1; at <= Math.min(40, line.length - 1); at += 1) { if (!itself(line.slice(0, at).join(''))) continue; rest = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (rest !== null) return { stop: 'sure', rest }; }
   const ends = is => { for (let at = Math.max(0, said.length - 10); at < said.length; at += 1) if (is(said.slice(at).join('')) && itself(said.slice(0, at).join(''))) return true; return false; };
@@ -39,7 +39,7 @@ export function heardStop(text, read, known = false) {
 export function resembles(text, read) { const said = [...bare(text)], from = bare(read) + numbers(signs(read)); return said.length > 0 && said.filter(sign => from.includes(sign)).length * 2 >= said.length; }
 // A scrap: a word or two, numbers that it was just saying, or up to five signs that resemble what it was saying. Somebody said something, and what it was is lost under its own
 // voice. It was perhaps a stop, so it stays silent; no thread gets 20万 as a sentence, and the words stay on the page for the person to decide.
-// above: so many times as loud as its own voice is here. From three on it hardly was that voice. 0: not known, then three signs are few, too.
+// above: so many times as loud as its own voice is here, when it was also about as loud as the person is. From three on it hardly was that voice. 0: not known, then three signs are few, too.
 export function scrap(text, read, above = 0) {
   const said = bare(text), from = bare(read), many = [...said].length; if (!said || !from || saysYes(text) || saysNo(text)) return false;
   return many <= (above ? 2 : 3) || many <= 6 && own(said, from) || many <= 5 && above < 3 && resembles(text, read);

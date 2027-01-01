@@ -5,8 +5,8 @@
 //   start   somebody began
 //   pause   half a second: the sentence looks finished. Nothing has been handed over
 //   back    spoken on within the second half: it is the same sentence
-//   end     a second of silence, or release(), or too long for one piece (cut). above: so many times as loud as its own voice, when it was reading aloud; 0: not known,
-//           or softer than the person is, and then it may be its own voice, turned up.
+//   end     a second of silence, or release(), or too long for one piece (cut). above: so many times as loud as its own voice was, when it was reading aloud; 0: not known.
+//           asLoud: and about as loud as the person is. Otherwise it may be its own voice, turned up.
 //           alone: nothing came back in three seconds of reading (headphones), and this was as loud as the person is
 //   nothing a knock on the table: too short to be a word
 export const TALK_RATE = 16000;
@@ -29,7 +29,7 @@ const PRE_MS = 700, GUARD_PRE_MS = 100, WORD_MS = 120, GOES_ON_MS = 80;      // 
 const NEAR = 2.5, NEAR_AFTER_MS = 400, NEAR_PRE_MS = 600, NEAR_LEAST = 1.3, STRANGER = 0.35, ALONE_MS = 1200;      // the person against the talk in the room
 
 export function createTalkGate({ pauseMs = 500, endMs = 1000, maxMs = 50000 } = {}) {
-  let left = new Float32Array(0), pre = [], recent = [], floor = 0.004, talk = null, held = false, sounds = false, tail = 0, own = 0, known = 0, age = 0, begins = false, guess = 0, lately = 0, late = '', read = 0, level = 0, gaps = [], a = 0, b = 0, apart = false, person = 0;
+  let left = new Float32Array(0), pre = [], recent = [], floor = 0.004, talk = null, held = false, sounds = false, tail = 0, own = 0, known = 0, age = 0, begins = false, guess = 0, lately = 0, late = '', read = 0, level = 0, gaps = [], a = 0, b = 0, apart = false, person = 0, lasts = [];
   const ms = frames => frames * 20;
   // What came just before is part of it: the first word is often the softest, and it is the name.
   const begin = (before = PRE_MS / 20 + recent.length) => { const frames = pre.slice(-before); talk = { frames, lead: Math.max(0, frames.length - recent.length), voiced: 0, sum: 0, least: 0, jump: 0, strong: 0, strongs: 0, up: 0, lastStrong: 0, soft: 0, run: 0, quiet: 0, phase: 'speaking', last: 0 }; talk.last = talk.lastStrong = talk.frames.length; pre = []; };
@@ -66,12 +66,16 @@ export function createTalkGate({ pauseMs = 500, endMs = 1000, maxMs = 50000 } = 
       if (ms(talk.jump) >= ONSET_MS) { const last = talk.frames.slice(-Math.ceil(NEAR_PRE_MS / 20)); finish(out); pre = last; begin(last.length); Object.assign(talk, { voiced: ONSET_MS / 20, sum: level * ONSET_MS / 20, least: mean * NEAR_LEAST }); out.push({ type: 'start', near: true }); return; }
     }
     // And the other way round: somebody far softer talks on behind the sentence of the person. For ALONE_MS nothing was as loud as the person, and there is talk: then the sentence
-    // ended there, and it is heard once more without what came behind it (trimmed). A voice that falls at the end is not meant: silence follows it.
-    if (person && !held) {
-      const mine = Math.min(talk.strongs ? talk.strong / talk.strongs : Infinity, person * 1.5); talk.up = level >= mine * STRANGER ? talk.up + 1 : 0;
+    // ended there, and it is heard once more without what came behind it (trimmed). That is the next piece: perhaps it was the person after all, in a low voice, and the words tell.
+    // A voice that falls at the end is not meant: silence follows it.
+    if (!held) {
+      const mine = Math.min(talk.strongs ? talk.strong / talk.strongs : person ? Infinity : 0, person ? person * 1.5 : Infinity); talk.up = level >= mine * STRANGER ? talk.up + 1 : 0;
       if (talk.up) { talk.strong += level; talk.strongs += 1; } else if (voice) talk.soft += 1;
       if (talk.up >= 3) { talk.lastStrong = talk.frames.length; talk.soft = 0; }
-      if (ms(talk.strongs) >= ONSET_MS && ms(talk.frames.length - talk.lastStrong) >= ALONE_MS && ms(talk.soft) >= ALONE_MS / 3 && ms(talk.quiet) < 200) { talk.frames = talk.frames.slice(0, talk.lastStrong + 10); talk.last = talk.lastStrong; talk.trimmed = true; finish(out); return; }
+      if (ms(talk.strongs) >= (person ? ONSET_MS : NEAR_AFTER_MS) && ms(talk.frames.length - talk.lastStrong) >= ALONE_MS && ms(talk.soft) >= ALONE_MS / 3 && ms(talk.quiet) < 200) {
+        const end = talk.lastStrong, { soft, guard: over } = talk, behind = talk.frames.slice(end), mean = behind.reduce((all, one) => all + levelOf(one), 0) / behind.length;
+        talk.frames = talk.frames.slice(0, end + 10); talk.last = end; talk.trimmed = true; finish(out); pre = behind; begin(behind.length); Object.assign(talk, { voiced: soft, sum: soft * mean, guard: over }); out.push({ type: 'start' }); return;
+      }
     }
     if (voice) { talk.sum += apart && talk.voiced ? Math.min(level, NEAR * talk.sum / talk.voiced) : level; talk.voiced += 1; }
     talk.run = voice ? talk.run + 1 : 0;
@@ -94,7 +98,7 @@ export function createTalkGate({ pauseMs = 500, endMs = 1000, maxMs = 50000 } = 
   function finish(out, cut = false) {
     const was = talk; talk = null; recent = []; pre = [];
     const loud = was.sum / Math.max(1, was.voiced), word = ms(was.voiced) >= WORD_MS, alone = was.alone === true && person > 0 && loud >= person * LIKE;
-    out.push(!word ? { type: 'nothing' } : { type: 'end', audio: join(was.frames), voiceEnd: was.last * FRAME, loud, above: was.own && loud >= person * REACH ? loud / was.own : 0, alone, guard: was.guard === true, trimmed: was.trimmed === true, cut });
+    out.push(!word ? { type: 'nothing' } : { type: 'end', audio: join(was.frames), voiceEnd: was.last * FRAME, loud, above: was.own ? loud / was.own : 0, asLoud: loud >= person * REACH, alone, guard: was.guard === true, trimmed: was.trimmed === true, cut });
   }
   // Its own voice: the middle of what can be heard of it. The pauses between its sentences are not in it; without a sound for some seconds it is forgotten slowly.
   // In the first second softer sounds count, too: one loud syllable at the beginning would otherwise stand for all of it.
@@ -103,7 +107,7 @@ export function createTalkGate({ pauseMs = 500, endMs = 1000, maxMs = 50000 } = 
     if (was > Math.max(own * (isNew ? 0.2 : 0.35), floor * 2)) { own += (was - own) * (isNew ? Math.max(0.1, 1 / (known + 1)) : 0.02); known += 1; } else if (!isNew) own *= 0.997;
   }
   // How loud somebody has to be while it reads, as far as its own voice is concerned.
-  const itself = () => (known >= OWN_FRAMES ? Math.min(own * OWN, person ? person * REACH : Infinity) : Math.min(begins && known < 8 ? Infinity : own * OWN_NEW, begins && person ? person * LIKE : Infinity));
+  const itself = () => (known >= OWN_FRAMES ? Math.min(own * OWN, person ? Math.min(person, ...lasts) * REACH : Infinity) : Math.min(begins && known < 8 ? Infinity : own * OWN_NEW, begins && person ? person * LIKE : Infinity));
   const longest = all => { let run = 0, best = 0; for (const one of all) { run = one.voice ? run + 1 : 0; best = Math.max(best, run); } return best; };
   const join = frames => { const all = new Float32Array(frames.length * FRAME); frames.forEach((one, i) => all.set(one, i * FRAME)); return all; };
 
@@ -117,7 +121,8 @@ export function createTalkGate({ pauseMs = 500, endMs = 1000, maxMs = 50000 } = 
       return out;
     },
     // The key is held: from now on until release() is one sentence, however long the pauses are.
-    hold() { held = true; late = ''; if (guess && known < OWN_FRAMES) own = known = 0; guess = 0; },
+    // What was heard until now and nobody knows yet whose voice it was is a piece of its own, and the words tell.
+    hold() { const out = []; if (guess && comesLate(out, 'perhaps')) finish(out); held = true; late = ''; guess = 0; return out; },
     release() { held = false; const out = []; if (talk) finish(out); return out; },
     reset() { tail = 0; if (guess) own = known = 0; guess = 0; begins = false; late = ''; talk = null; left = new Float32Array(0); pre = []; recent = []; held = false; },
     // 'soon': it was asked for and is not heard yet, that can take a second; whoever speaks now is no echo. true: now it sounds. Said again for each of its sentences.
@@ -130,8 +135,9 @@ export function createTalkGate({ pauseMs = 500, endMs = 1000, maxMs = 50000 } = 
     // Only the name is listened for: whoever is much louder than the talk in the room begins a sentence of its own.
     set apart(on) { apart = on === true; },
     // That was the person, the words said so: that loud the person is. Not a cough, and not somebody else. Who comes closer or goes away is known after two or three sentences;
-    // much softer and without the name (sure) it was perhaps somebody else all the same.
-    spoke(loud, sure) { if (loud > 0) person = person ? person + (loud - person) * (loud > person ? 0.3 : sure || loud > person * LIKE ? 0.5 : 0.1) : loud; },
+    // much softer and without the name (sure) it was perhaps somebody else all the same. Over its own voice (over) it is measured only as long as nothing better is known.
+    // One loud sentence does not lift the bar for the next stop: the softest of the last three counts for that (lasts).
+    spoke(loud, sure, over) { if (!(loud > 0) || over && person) return; if (sure || loud > person * LIKE) { lasts.push(loud); if (lasts.length > 3) lasts.shift(); } person = person ? person + (loud - person) * (loud > person ? 0.3 : sure || loud > person * LIKE ? 0.5 : 0.1) : loud; },
     // A piece turned out to be its own voice: that loud it is here.
     echoed(loud) { own = Math.max(own, loud || 0); known = Math.max(known, OWN_FRAMES); },
     get speaking() { return Boolean(talk) && talk.phase === 'speaking'; },
