@@ -1339,7 +1339,7 @@ function buildMemoryBatchProposalCard(sessionId, result, place = {}) {
 }
 // 编辑/新建弹窗。编辑现有项时先拉全文回填正文(注册表不带 body)。
 async function openMemoryEditModal(m) {
-  let full = m; const at = { cwd: m?._cwd || currentWorkspace() || '', sessionId: m?._sessionId || state.currentSession?.id || '' }; const shown = m ? (m.id && !m._isDraft ? shownProject(m.scope) : {}) : memoryListAsked === memoryListUrl(at.cwd) ? shownProject('project') : {};   // folder, thread and project: as of opening it
+  let full = m; const at = { cwd: m?._cwd || currentWorkspace() || '', sessionId: m?._sessionId || state.currentSession?.id || '' }; const here = memoryListAsked === memoryListUrl(at.cwd) ? shownProject('project') : {}, shown = m ? (m.id && !m._isDraft ? shownProject(m.scope) : {}) : here;   // folder, thread and project: as of opening it
   if (m && m.id && !m._isDraft && m.body == null) {
     try {
       const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(at.cwd)}&sessionId=${encodeURIComponent(at.sessionId)}`);
@@ -1369,7 +1369,7 @@ async function openMemoryEditModal(m) {
   for (const [v, label] of [['project', t('memory.edit.scopeProject')], ['global', t('memory.edit.scopeGlobal')]]) { const o = el('option', '', label); o.value = v; if (((full && full.scope) || 'project') === v) o.selected = true; scopeSel.appendChild(o); }
   // 编辑态也能改范围(项目 ↔ 全局):实现为「另存到新范围 + 删旧的」,服务端一步做完、失败回滚(POST /api/memory 的 moveFromScope)。
   // 修前这里是灰的,项目记忆一旦存成项目就升不了全局,唯一出路是手工删了重建。
-  const originalScope = editing ? ((m && m.scope) === 'global' ? 'global' : 'project') : '';
+  const originalScope = editing ? ((m && m.scope) === 'global' ? 'global' : 'project') : '', goesHere = () => !editing || originalScope === 'global' && scopeSel.value !== 'global', place = () => (editing && goesHere() ? here : shown);   // goesHere: a new one for this project, its text can go to the project that the folder uses by now
   const scopeHint = el('p', 'field-help muted', t('memory.edit.scopeMoveHint'));
   scopeHint.hidden = true;
   scopeSel.onchange = () => { scopeHint.hidden = !(editing && scopeSel.value !== originalScope); };
@@ -1427,7 +1427,7 @@ async function openMemoryEditModal(m) {
     save.disabled = true; save.textContent = t('common.saving');
     const restoreSave = () => { save.disabled = false; save.textContent = t('common.save'); };
     try {
-      const payload = { memory, ...shown, ...(editing ? { shown: shownNote(full) } : {}), cwd: at.cwd, sessionId: (full?._proposalId && full.sourceSessionId) || at.sessionId };
+      const payload = { memory, ...place(), ...(editing ? { shown: shownNote(full) } : {}), cwd: at.cwd, sessionId: (full?._proposalId && full.sourceSessionId) || at.sessionId };
       if (editing && scopeSel.value !== originalScope) payload.moveFromScope = originalScope;
       if (full && full._proposalId && full.sourceSessionId) { payload.proposalId = full._proposalId; payload.sourceSessionId = full.sourceSessionId; }
       const r = await api('/api/memory', { method: 'POST', body: JSON.stringify(payload) });
@@ -1439,7 +1439,7 @@ async function openMemoryEditModal(m) {
       editSettled = true;
       if (typeof full?._onProposalSaved === 'function') full._onProposalSaved();
       await refreshMemoryViews();
-    } catch (e) { toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
+    } catch (e) { toast(await memoryFolderMovedNow(e, goesHere() ? at : null, place(), refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
   };
 }
 

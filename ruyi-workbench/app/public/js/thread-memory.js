@@ -136,6 +136,6 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     if (!busy && !composing) return void refresh();
     (late ||= []).push(data?.sessionId && data.rev || '');
   };
-  showHere = answer => { if (!answer?.rows || answer.sessionId !== thread()) return; if (busy || composing) (late ||= []).push(answer.fields?.memoryRevision || ''); else take(answer); };
+  showHere = answer => { if (!answer?.rows || answer.sessionId !== thread()) return; take(answer); };
   return Object.freeze({ refresh, follow: events => events.on('thread.memory', changedElsewhere) });
 }

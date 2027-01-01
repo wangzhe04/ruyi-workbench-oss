@@ -581,9 +581,11 @@ async function runClaudeTurn({
   const indexPayload = indexSecs.filter(Boolean).join('\n');
   let indexInjection = '';
   let indexPayloadHash = '';
+  const indexHashNow = indexPayload && crypto.createHash('sha1').update(indexSecs.filter(Boolean).map(sec => (indexHashOverrides.has(sec) ? indexHashOverrides.get(sec) : sec)).join('\n'), 'utf8').digest('hex').slice(0, 12);
+  // 这一回合不带索引(斜杠命令,或者一条都没有了),而它已经不是上次注入的那一份:变回来时要再给一次,期间它可能听说其中一条已经收回。
+  if ((slashCommand || !indexPayload) && session.injectedIndexHash && session.injectedIndexHash !== indexHashNow) session.injectedIndexHash = null;
   if (indexPayload && !slashCommand) {
-    const hashPayload = indexSecs.filter(Boolean).map(sec => (indexHashOverrides.has(sec) ? indexHashOverrides.get(sec) : sec)).join('\n');
-    indexPayloadHash = crypto.createHash('sha1').update(hashPayload, 'utf8').digest('hex').slice(0, 12);
+    indexPayloadHash = indexHashNow;
     if (!resumeActive || session.injectedIndexHash !== indexPayloadHash) {
       indexInjection = [
         '<workbench-context>',
@@ -604,7 +606,7 @@ async function runClaudeTurn({
   // 准备期间记忆变了:核心那一段按此刻的写,下一回合重新注入。
   const promptNow = () => {
     const memoryText = slashCommand ? '' : memory.turn(), index = slashCommand ? '' : memory.index(indexInjection);
-    if (index !== indexInjection) session.injectedIndexHash = null;
+    if (index !== indexInjection || !slashCommand && memory.moved()) session.injectedIndexHash = null;
     return recoveryHistory || index || agentDeliveries || memoryText
       ? [recoveryHistory, index, agentDeliveries, memoryText ? memoryText + '\n\n' + currentUserEnvelope : currentUserEnvelope].filter(Boolean).join('\n\n') : basePrompt;
   };

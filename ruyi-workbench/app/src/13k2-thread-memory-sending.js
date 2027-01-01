@@ -59,13 +59,14 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
   const { calls, answers } = memoryAnswersIn(raw); if (!answers.size) return rows;
   const gate = threadMemoryGate(applyThreadMemory(session), library), off = session.memoryExclusions || [], said = new Set(off.map(row => row.id));
   // The same note as it stands in the library now, under another id or at another place as well. Only the id is known: each of that id.
-  const may = (ref, read) => {
+  // old: a review lists those that have run out, and a proposal can be there to delete one.
+  const may = (ref, read, old) => {
     if (library.unread) return false;
     const found = ref.scope ? threadMemoryFind(ref, library, ref.born ? 3 : 2) : memoriesCalled(ref.id, library).filter(note => !ref.born || threadMemoryLevel({ ...ref, scope: note.scope }, note, library.folderKey) >= 3);
-    return found.length ? found.every(note => gate(note) && !memoryIsExpired(note)) : !read && !ref.known && threadMemoryMode(session) !== 'off' && !off.some(row => (ref.scope ? threadMemoryLevel(row, ref, library.folderKey) > 0 : row.id === ref.id));
+    return found.length ? found.every(note => gate(note) && (old || !memoryIsExpired(note))) : !read && !ref.known && threadMemoryMode(session) !== 'off' && !off.some(row => (ref.scope ? threadMemoryLevel(row, ref, library.folderKey) > 0 : row.id === ref.id));
   };
   const answer = (call, text, shown) => {
-    const value = memoryAnswerParsed(text), read = /_(?:read|list)$/.test(call.name || ''), main = value?.memory?.id;   // it also names the notes that it is linked with
+    const value = memoryAnswerParsed(text), read = /_(?:read|list)$/.test(call.name || ''), old = !read || value?.review === true || call.args?.review === true, main = value?.memory?.id;   // it also names the notes that it is linked with
     if (call.recall) {
       // A message of the conversation, or what another tool said, holds none, whatever ids stand in it.
       const other = part => Boolean(part.messageRef) || Boolean(part.toolCallId) && calls.get(String(part.toolCallId)) === null, parts = !value ? text : JSON.stringify((Array.isArray(value.candidates) ? value.candidates : [value]).filter(part => part && !other(part)));
@@ -73,7 +74,7 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
       return (before && !before.recall ? answer(before, '', '') : '') === MEMORY_ANSWER_WITHHELD || named.some(id => !may({ id }, true)) ? MEMORY_ANSWER_WITHHELD : shown;
     }
     if (Array.isArray(value?.memories)) {   // a list loses what it may not have any more, the rest of it stays
-      const stays = value.memories.map(row => memoriesNamedIn(row).every(ref => may(ref, read && ref.id === row.id))), list = memoryAnswerParsed(shown);
+      const stays = value.memories.map(row => memoriesNamedIn(row).every(ref => may(ref, read && ref.id === row.id, old))), list = memoryAnswerParsed(shown);
       if (stays.every(Boolean)) return shown;
       if (!Array.isArray(list?.memories) || list.memories.length !== stays.length) return MEMORY_ANSWER_WITHHELD;
       const memories = list.memories.filter((_, i) => stays[i]), { matchedCount, ruleFillCount, ...rest } = list;   // how many of them matched is not true of the rest
@@ -81,13 +82,13 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
     }
     if (!value && !read && /^\s*[{[]/.test(text)) {   // a proposal that was cut in the middle: it has the words of the notes it is about, and perhaps not all of their ids any more
       const own = /_(?:revise|delete)$/.test(call.name || '') && call.args?.id ? [String(call.args.id)] : [];
-      return memoryIsKeptFrom(session) || [...memoriesMeant(text), ...memoriesAskedFor(call.args), ...own].some(id => !may({ id, known: true })) ? MEMORY_ANSWER_WITHHELD : shown;
+      return memoryIsKeptFrom(session) || [...memoriesMeant(text), ...memoriesAskedFor(call.args), ...own].some(id => !may({ id, known: true }, false, true)) ? MEMORY_ANSWER_WITHHELD : shown;
     }
     const named = value ? memoriesNamedIn(value) : [];
     if (!named.length && (value?.ok === false || !read)) return shown;   // nothing of a note was given
     if (!value && /_list$/.test(call.name) && memoryIsKeptFrom(session)) return MEMORY_ANSWER_WITHHELD;   // a piece of a list: what was cut out can have taken the id of a note and left its words
     if (!named.length) { named.push(...memoryIdsIn(text).map(id => ({ id, ...(/_read$/.test(call.name) ? bornIn(text) : {}) }))); const own = String(call.args.id || call.args.targetId || ''); if (own) named.push({ id: own, ...(['global', 'project'].includes(call.args.scope) ? { scope: call.args.scope } : {}) }); }
-    return named.length && named.every(ref => may(ref, read && (!main || ref.id === main))) ? shown : MEMORY_ANSWER_WITHHELD;   // a list of which only the beginning is left: nobody can say what stood in it
+    return named.length && named.every(ref => may(ref, read && (!main || ref.id === main), old)) ? shown : MEMORY_ANSWER_WITHHELD;   // a list of which only the beginning is left: nobody can say what stood in it
   };
   let out = rows;
   for (const [i, { call, row }] of answers) {
@@ -166,7 +167,7 @@ async function memoryForSummary(owner, history) {
     if (!stays()) return false;
     if (!answers.length || !sent) return true;
     library = await memoryLibraryNow(library, cwd, history); const { rows, out } = sent;
-    return stays() && view(rows).every((row, i) => row.content === out[i].content);
+    return stays() && view(rows).every((row, i) => row.content === out[i].content || row.content === rows[i].content);   // whole again, because the person gave it back: nothing was taken
   };
   const current = async () => !over && !(over = !await same());   // once in vain, always in vain: what was sent before is in it
   return { current, ready: async () => { if (!await current()) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, check: () => { if (!stays() || answers.length && sent && (gone() || notes.some(note => memoryIsExpired(note)))) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, view };
@@ -298,7 +299,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     now = again; library = again.library; await learn();
   };
   return {
-    core, check: status => (status?.pinnedCount ? { ...status, pinnedCount: texts().left.filter(entry => entry.pinned).length } : status), index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
+    core, moved: () => texts().core !== core, check: status => (status?.pinnedCount ? { ...status, pinnedCount: texts().left.filter(entry => entry.pinned).length } : status), index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
     refresh,
     // While it works: a word that is put in, or the answer to its question, takes along what is different since the last time it was told; null if nothing is.
     // handed(bare): the message has gone out; bare: as a command, without a word of them, so the first word after it takes them all along. told(): so has this. read(notes): it has read these with a tool.

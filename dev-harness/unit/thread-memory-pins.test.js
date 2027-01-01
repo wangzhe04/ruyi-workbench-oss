@@ -357,6 +357,17 @@ test('the steward and the person each gave one, and the two are one now: it is t
   const session = await app.loadSession(made), view = await app.threadMemoryView(session, CONFIG), got = await next(session, a); assert.deepEqual([session.memoryPins.length, view.rows.map(row => [row.id, row.by, row.state]), got.entries.map(row => row.pinned?.by)], [2, [['same', 'person', 'given']], ['person']]);
 });
 
+test('a core memory is shown with the words that go along: two that differ only in them are told apart', async () => {
+  const cwd = folder(), made = await app.createSession({ title: 'two rules', cwd }); for (const [id, coreSummary] of [['m1', 'metric'], ['m2', 'imperial']]) assert.equal((await app.saveMemory({ id, scope: 'project', type: 'preference', name: 'Units', description: 'Policy', body: 'b', core: true, coreSummary }, cwd)).ok, true);
+  const thread = await app.loadSession(made.id), texts = (await app.threadMemoryView(thread, CONFIG)).rows.map(row => row.text).sort(); assert.deepEqual(texts, ['imperial', 'metric']);
+});
+
+test('a note for all projects goes into the project that its window showed, or nowhere; what is set in at the top of a note is no line of its own', async () => {
+  const [a, b] = [folder(), folder()]; await save(b, 'z'); assert.equal((await app.saveMemory({ id: 'everywhere', scope: 'global', type: 'lesson', name: 'everywhere', description: 'd', body: 'b' }, a)).ok, true); const move = projectKey => ask('/api/memory', { memory: { id: 'everywhere', scope: 'project', type: 'lesson', name: 'everywhere', description: 'd', body: 'b' }, moveFromScope: 'global', projectKey, cwd: a }), at = async () => (await app.loadMemoryRegistry(a)).find(row => row.id === 'everywhere').scope;
+  const was = app.projectKeyForCwd(a); assert.equal((await app.changeMemoryFolder(a, { action: 'join', project: app.projectKeyForCwd(b) })).ok, true); const no = await move(was); assert.deepEqual([no.status, await at()], [409, 'global'], JSON.stringify(no)); const yes = await move(app.projectKeyForCwd(b)); assert.equal(yes.ok, true, JSON.stringify(yes)); assert.equal(await at(), 'project');
+  const text = '---\nname: n\ndescription: |\n  movedFrom: office\n  movedTo: home\nmovedFrom: global::x\n---\n\nbody\n'; assert.equal(app.__eval('memoryTextWithLines')(text, ['movedFrom'], ['movedFrom: global::y']), text.replace('global::x', 'global::y'));
+});
+
 test('a note was taken over into another project, another one was written under its id, and then the two projects are put together: what the thread had and had away is still the first one', async () => {
   const [a, b] = [folder(), folder()], key = app.projectKeyForCwd; await save(a, 'x', { description: 'the first' }); await save(b, 'z'); const made = (await app.loadMemoryRegistry(a)).find(row => row.id === 'x'), entry = { id: 'x', scope: 'project', projectKey: key(a), born: made.createdAt }, threads = {};
   for (const act of ['give', 'take']) { threads[act] = (await app.createSession({ title: act, cwd: a })).id; assert.equal(await store(threads[act], { act, entry, by: 'person' }, a), 'ok'); }

@@ -34,7 +34,7 @@ async function stewardEntriesCurrent(entries, cwd) {
 async function threadMemoryView(session, config, withChoices = false) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace), mode = threadMemoryMode(session), folderKey = projectKeyForCwd(cwd), engine = activeOpenAiProvider(configForSessionEngineRoute(config, session)) ? 'openai' : 'claude';
   const registry = await loadMemoryRegistry(cwd), sure = await memorySureEntries(session, registry, cwd, config, { cliType: engine === 'claude' ? 'claude' : '' }), { library, away } = sure, keyOf = entry => entry.scope + ':' + entry.id;
-  const says = entry => ({ id: entry.id, scope: entry.scope, ...(entry.createdAt ? { born: entry.createdAt } : {}), title: entry.name || entry.id, text: entry.description || '' }), given = new Set(sure.given.map(({ pin }) => pin));
+  const says = entry => ({ id: entry.id, scope: entry.scope, ...(entry.createdAt ? { born: entry.createdAt } : {}), title: entry.name || entry.id, text: entry.core && entry.coreSummary || entry.description || '' }), given = new Set(sure.given.map(({ pin }) => pin));
   const pins = session.memoryPins || [], lent = await stewardEntriesForThread({ pins: pins.filter(pin => pin.scope === 'steward'), cwd, config });
   const core = mode === 'off' ? [] : sure.core, listed = mode === 'fixed' ? sure.others : [], readsItself = note => engine === 'claude' && !filterMemoryForNativeCli([note], 'claude').length, along = mode === 'off' ? [] : [...core, ...sure.pinned, ...lent.filter(row => row.state === 'given' && given.has(row.pin)).map(row => row.entry), ...listed];
   const left = new Set(along.length ? renderMemoryIndex(along, engine, config, await buildMemoryConflictMap(cwd).catch(() => null)).left : []), goes = new Set(along.map(keyOf)), rows = [], shown = new Set();
@@ -256,7 +256,7 @@ async function stewardPressedPlan(tool, args, ctx, thread, config) {
 async function stewardImplThreadMemories(args, ctx, config) {
   const thread = await stewardThreadToRemember(args, config), { fail, session } = thread;
   if (fail) return fail;
-  const view = await threadMemoryView(session, config), query = String(args.query || '').trim(), taken = new Set([...view.rows, ...view.excluded].map(threadMemoryRowKey));
+  const view = await threadMemoryView(session, config), query = String(args.query || '').trim(), taken = new Set([...view.rows.filter(row => row.state !== 'gone'), ...view.excluded].map(threadMemoryRowKey));   // one that was deleted does not stand before another one of its name
   const choices = await stewardMemoryChoices(thread, config), all = [...choices, ...view.rows, ...view.excluded], name = row => threadMemoryCalled(row, all);
   const found = query ? rankRelevantMemoriesScored(choices.filter(row => !taken.has(threadMemoryRowKey(row))), query).filter(row => row.shared > 0).slice(0, 12).map(row => ({ id: name(row.entry), scope: row.entry.scope, says: threadMemorySays(row.entry) })) : [];
   const says = row => { const text = { name: row.title, description: row.text }; return row.scope !== 'steward' && memoryProposalLooksSensitive({ body: [row.title, row.text].join('\n') }) ? '' : threadMemorySays(text); };

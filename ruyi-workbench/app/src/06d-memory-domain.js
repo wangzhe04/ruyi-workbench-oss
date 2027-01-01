@@ -393,11 +393,11 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
 // opts.createdAt:换作用域(moveMemoryScope)时沿用原条目的创建时间 —— 只对「目标位置还没有文件」的新写生效,覆盖已有文件仍以盘上的为准。
 // opts.movedFrom:它原来在哪里。线程里 4.0 之前存下的行只记着地方,靠它认出搬走的那一条(00e threadMemoryLevel)。
 const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).filter((hit, i, all) => all.findIndex(one => one[0] === hit[0]) === i).slice(-24).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
-// The same text with other lines of these names at its top.
+// The same text with other lines of these names at its top. What is set in belongs to a value of several lines.
 function memoryTextWithLines(text, names, lines) {
   const head = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n)(---[ \t]*(?:\r?\n|$))/.exec(text);
   if (!head) return `---\n${lines.join('\n')}\n---\n\n${text}`;
-  return head[1] + [...head[2].split(/\r?\n/).filter(line => !names.some(name => new RegExp('^\\s*' + name + '\\s*:', 'i').test(line))), ...lines].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
+  return head[1] + [...head[2].split(/\r?\n/).filter(line => !names.some(name => new RegExp('^' + name + '\\s*:', 'i').test(line))), ...lines].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
 const memoryMovedFromLine = rows => 'movedFrom: ' + rows.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' ');
 // opts.alsoBorn: the same words were written down twice and one is left of the two (13bu): when the others were written first. Who was given one of those has this one.
