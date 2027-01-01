@@ -790,7 +790,10 @@ const STEWARD_GOES_TO = /(?:^|[\s"'({])(?:(?:cd|chdir)(?=[.\\/])|(?:cd|chdir|pus
 const STEWARD_GOES_TO_CODE = /\b(?:chdir|set_?current_?directory)\s*\(\s*(?:\w*path\s*\(\s*)?["'`]?([^"'`)]*)/i;
 // What is given a name here and may be taken away further on: `$t = "..\x"; Remove-Item $t`, `for d in ../a ../b; do rm -rf $d`.
 const STEWARD_NAMES_A_PLACE = /^\s*(?:(?:do|then|set|let|const|var|export)\s+)?(?:\$(?:\w+:)?(\w+)|([A-Za-z_]\w*))\s*=(?!=)|\b(?:for|foreach)\s*\(?\s*\$?(\w+)\s+in\b/i;
+// The top of the repository and the folder of the script: taken for the folder of the thread, as they always were.
+const STEWARD_STILL_HERE = /"?\$\(\s*(?:git\s+rev-parse\s+--show-toplevel|dirname\s+(?:--\s+)?"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)"?)\s*\)"?|%~dp0|\$PSScriptRoot\b/gi;
 function stewardDeletesAway(text, deletes) {
+  text = text.replace(STEWARD_STILL_HERE, './');
   if (STEWARD_AWAY_CODE.test(text)) return true;
   let depth = 0, away = false, found = false; const named = [];
   // A part that is filled in only when it runs counts for no step down: `$PWD/../x` is outside.
@@ -2061,8 +2064,8 @@ const STEWARD_PERSONS_OWN = Object.freeze(Object.entries({
     /\b(?:gh|glab)\s+api\b[^\n;&|]{0,200}?(?:-X|--method)[\s=]*["']?delete\b/i, /\b(?:kubectl|helm|terraform|tofu|pulumi|vagrant)\b[^\n;&|]{0,200}?\b(?:delete|destroy|uninstall)\b/i,
     /\b(?:az|gcloud|aws|doctl|heroku|vercel|netlify|firebase|flyctl|supabase|wrangler)\b[^\n;&|]{0,200}?\b(?:delete|destroy|rm|rb|remove|purge)\b/i, /\baws\b[^\n;&|]{0,200}?\s(?:delete|terminate|remove)-[\w-]+/i,
     /\b(?:docker|podman|nerdctl)\b[^\n;&|]{0,120}?\b(?:prune|volume\s+rm)\b/i, /\bcompose\b[^\n;&|]{0,120}?\bdown\b[^\n;&|]{0,120}?\s(?:-v|--volumes)\b/i,
-    /^(?!.*\bsqlite3?\b).*\b(?:drop|truncate)\s+(?:database|schema|table|user|role|collection)\b/im, /^(?!.*\bsqlite3?\b).*\bdelete\s+from\s+[\w."'`[]/im, /\bdrop(?:db|user|database|collection)\b/i, /\bflush(?:all|db)\b/i,
-    /\bvssadmin\b[^\n;&|]{0,80}?\b(?:delete|resize)\b/i, /\bwbadmin\b[^\n;&|]{0,80}?\bdelete\b/i, /\bcipher(?:\.exe)?\b[^\n;&|]{0,40}?\s\/w/i, /\bsdelete(?:64)?\b/i, /\bshred\s+-?\S/i,
+    /\b(?:drop|truncate)\s+(?:database|schema|table|user|role|collection)\b/i, /\bdelete\s+from\s+[\w."'`[]/i, /\bdrop(?:db|user|database|collection)\b/i, /\bflush(?:all|db)\b/i,
+    /\bvssadmin\b[^\n;&|]{0,80}?\b(?:delete|resize)\b/i, /\bwbadmin\b[^\n;&|]{0,80}?\bdelete\b/i, /\bcipher(?:\.exe)?\b[^\n;&|]{0,40}?\s\/w/i, /\bsdelete(?:64)?\b/i, /\bwsl(?:\.exe)?\s+--unregister\b/i, /\bshred\s+-?\S/i,
     /\bgit\b[^\n;&|]{0,160}?\s(?:filter-branch|filter-repo|update-ref\s+-d|reflog\s+(?:expire|delete)|gc\b[^\n;&|]{0,80}?--prune)/i,
     /\b(?:rm|rmdir|rd|del|erase|remove-item|ri|rmtree|rmsync|unlink)\b[^\n;&|]{0,200}?[\s"'\\/(]\.git(?:[\\/]+(?:objects|refs|logs|head|packed-refs)\b|[\\/]*(?=["'\s;|)*]|$))/i, /(?:^|[\s"'\\/(])\.git[\\/]?["']?(?=\s)[^\n;&]{0,160}?\|\s*(?:remove-item|ri|rm|del|erase|rd|rmdir)\b/i, /\bfind\b[^\n;&|]{0,160}?\s\.git["']?\s[^\n;&|]{0,160}?(?:-delete|\brm)\b/i,
     /\bclear-recyclebin\b/i, /\$recycle\.bin\b/i, /\bshemptyrecyclebin\w*/i, /\bgio\s+trash\b[^\n;&|]{0,40}?--empty/i, /\b(?:trash-empty|rmtrash)\b/i, /\bempty\s+(?:the\s+)?trash\b/i,
@@ -2081,7 +2084,9 @@ const STEWARD_PERSONS_OWN = Object.freeze(Object.entries({
     /\bgpg2?\b[^\n;&|]{0,120}?--(?:gen-key|full-gen|quick-gen|export-secret|import|delete-secret)/i, /\b(?:get|new|set)-(?:credential|storedcredential|secret|secretinfo|secretvault)\b/i, /\bconvert(?:to|from)-securestring\b/i,
     /\bcertutil(?:\.exe)?\b[^\n;&|]{0,120}?-(?:exportpfx|importpfx|addstore|repairstore)/i, /\b(?:import|export)-pfxcertificate\b/i, /\bsecurity\s+(?:find|add|delete|dump)-\w+/i, /\b(?:op|bw|vault|lpass)\s+(?:item|read|get|unlock|show|kv|write|list|signin|insert)\b/i,
     /\$env:(?:\w*_)?(?:(?:api|access|secret|private)?key|secret|token|pass|passwd|password|credentials?)(?:_\w*)?(?!\w)/i, /\$\{?[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D)\b/, /%[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D)[A-Z0-9_]*%/i,
-    /\b(?:environ|getenv|process\.env)\b(?:\.get)?[.([\]'"]{1,4}(?:\w*_)?(?:(?:api|access|secret|private)?key|secret|token|pass|passwd|password|credentials?)(?:_\w*)?(?!\w)/i, /\bprintenv\b/i, /(?:^|[\s"'(])env:(?:[\\/*\s"')|]|$)/i, /\bgetenvironmentvariables?\b/i,
+    /\b(?:environ|getenv|process\.env)\b(?:\.get)?[.([\]'"]{1,4}(?:\w*_)?(?:(?:api|access|secret|private)?key|secret|token|pass|passwd|password|credentials?)(?:_\w*)?(?!\w)/i, /\bprintenv\b/i, /(?:^|[\n;&|(]\s*)(?:env|set|export\s+-p|declare\s+-x)\s*(?:$|[\n;&|>)])/i, /\bcmd(?:\.exe)?\s+\/c\s+["']?set["']?\s*(?:$|[\n;&|>])/i,
+    /(?:\bprint|\bdumps?|\bwrite|\blog|\bstringify)\s*\([^)\n]{0,60}?\b(?:os\.environ|process\.env)\b(?!\s*(?:\?\.|[.[]))/i, /\s-p\s+["']?process\.env["']?\s*(?:$|[\n;&|>])/i, /\bkeyring\b[^\n]{0,80}?\bget(?:_password|_credential)?\b/i, /\bkubectl\b[^\n;&|]{0,120}?\s(?:get|describe|edit|create)\s+(?:[\w,]*,)?secrets?\b/i,
+    /\b(?:gh|glab)\s+api\b(?=[^\n;&|]{0,300}?\s(?:-X|--method)[\s=]*["']?(?:put|post|patch)\b|[^\n;&|]{0,300}?\s(?:-f|-F|--field|--raw-field|--input)\b)[^\n;&|]{0,300}?\/(?:collaborators|keys|secrets|protection|permissions|members|memberships)\b/i, /(?:^|[\s"'(])env:(?:[\\/*\s"')|]|$)/i, /\bgetenvironmentvariables?\b/i,
     /\s--?(?:password|passwd|pwd|token|api-?key|secret|auth-?token|access-?key)(?:[=:\s]|$)/i, /\b(?:private-token|x-auth-token|x-access-token)\b/i, /(?:^|[?&\s"'{,])(?:password|passwd|client_secret|access_token|refresh_token)["']?\s*[=:]\s*["']?[^\s"'&,}]/i,
     /[?&](?:api_?key|token|secret|sig|signature)=[^\s"'&]/i, /"(?:api_?key|token|secret|pass)"\s*:\s*"[^"]/i,
     /\bcurl(?:\.exe)?\b[^\n;&|]{0,400}?\s(?:-[a-zA-Z]{0,6}u|--(?:proxy-)?user)[\s=]*["']?[^\s"'-]/, /\bauthorization['"]?\s*[:=]\s*['"]?(?:bearer|basic|token)\b/i, /\b(?:x-)?api-?key['"]?\s*[:=]/i, /https?:\/\/[^\s/:@'"]{1,80}:[^\s/@'"]{1,200}@/i,
@@ -2092,10 +2097,10 @@ const STEWARD_PERSONS_OWN = Object.freeze(Object.entries({
     /\bsslverify\b['"]?[\s=:]+['"]?(?:false|0)\b/i, /\bstrict-ssl\b[\s=]+(?:false|0)\b/i, /\bNODE_TLS_REJECT_UNAUTHORIZED\b/i, /\bGIT_SSL_NO_VERIFY\b/i, /\bservercertificatevalidationcallback\b/i, /\bskipcertificatecheck\b/i, /\bcurl(?:\.exe)?\b[^\n;&|]{0,300}?\s(?:-[a-zA-Z]{0,8}k[a-zA-Z]{0,8}|--insecure)(?=\s|$)/,
     /\s--dangerously-[\w-]+/i, /\bunblock-file\b/i, /\bbypasspermissions\b/i,
   ],
-  skips: [/\s--no-verify\b/i],
+  skips: [/\s--no-verify\b/i, /\bgit\b[^\n;&|]{0,80}?\s-c\s*["']?alias\./i],
   mail: [
     /\boutlook\.application\b/i, /\bsmtplib\b/i, /\bsmtps?:\/\//i, /--mail-rcpt\b/i, /\bgit\b[^\n;&|]{0,80}?\ssend-email\b/i, /(?:^|[\n;&|(]\s*)(?:mutt|neomutt|msmtp|swaks|blat|sendemail)\b/i, /\bnet\.mail\b/i,
-    /(?:require\s*\(|from|import\s*\(?)\s*["']nodemailer\b/i, /\byagmail\s*\./i, /\bsend-\w*mail\w*/i, /\bmailto:/i,
+    /(?:require\s*\(|from|import\s*\(?)\s*["']nodemailer\b/i, /\byagmail\s*\./i, /(?:^|[\n;&|({]\s*)send-\w*mail\w*(?![\w.:-])/i, /(?:^|[\n;&|({]\s*)(?:start|start-process|saps|explorer(?:\.exe)?|xdg-open|open|ii|invoke-item)\b[^\n;&|]{0,80}?\bmailto:/i,
   ],
   pay: [
     /\bapi\.stripe\.com\b/i, /\bapi(?:-m)?\.(?:sandbox\.)?paypal\.com\b/i, /\bstripe\s+(?:charges|payment_intents|refunds|payouts|transfers|subscriptions|invoices)\s+(?:create|confirm|capture|pay|cancel|update)\b/i,
@@ -2108,10 +2113,11 @@ const STEWARD_CONNECTOR_READS = /^(?:get|list|read|search|fetch|find|count|descr
 const STEWARD_PERSONS_OWN_TOOLS = Object.freeze([
   ['gone', /(?:^|_)(?:delete|remove|erase|destroy|purge|(?<!and_)drop|trash|empty|revoke|unshare|deactivate|archive|terminate|wipe|truncate)(?:_|$)/, false],
   ['secret', /(?:^|_)(?:passwords?|passphrase|secrets?|credentials?|api_?keys?|access_?keys?|private_?keys?|otp|totp|[2m]fa|log_?in|sign_?(?:in|up)|(?:create|get|issue|rotate|generate|reveal|list)_(?:\w+_)?tokens?)(?:_|$)/, false],
-  ['secret', /(?:^|_)(?:permissions?|collaborators?|invite|protection|(?:create|add|update|set|disable|enable)_(?:\w+_)?(?:users?|members?|roles?|accounts?))(?:_|$)/, true],
-  ['pay', /(?:^|_)(?:check_?out|refund|charge|payout|payment|buy|purchase|subscribe|donate|withdraw|deposit|swap(?=$|_(?:tokens?|coins?|currenc))|(?:place|submit|create|make|confirm|execute)_(?:\w+_)?(?:orders?|trades?|bid|transaction|subscription|invoice)|(?:orders?|trades?)_(?:create|place|submit|confirm|execute))(?:_|$)/, true],
-  ['mail', /(?:^|_)(?:message|dm|reply|tweet|retweet|broadcast|(?:make|place|create|start|phone)_call)(?:_|$)|^call$/, true],
+  ['secret', /(?:^|_)(?:permissions?|collaborators?|invite|protection)(?:_|$)|(?:^|_)(?:create|add|update|set|disable|enable)_(?:\w+_)?(?:users?|members?|roles?|accounts?)(?:_to_\w+)?$/, true],
+  ['pay', /(?:^|_)(?:(?<!(?:git|svn|hg|file|branch|ref)_)check_?out(?!_(?:branch|file|ref|commit|tag|revision))|refund|charge|payout|payment|buy|purchase|subscribe|donate|withdraw|deposit|swap(?=$|_(?:tokens?|coins?|currenc))|(?:place|submit|create|make|confirm|execute)_(?:\w+_)?(?:orders?|trades?|bid|transaction|subscription|invoice)|(?:orders?|trades?)_(?:create|place|submit|confirm|execute))(?:_|$)/, true],
+  ['mail', /(?:^|_)(?:message(?!_(?:box|count|format|template|history|id|log))|dm|reply|tweet|retweet|broadcast|(?:make|place|create|start|phone)_call)(?:_|$)|^call$/, true],
 ]);
+const STEWARD_CODE_SERVERS = /(?:^|__)(?:git|svn|hg|p4|perforce|figma|github|gitlab|gitea)(?:[-_]\w+)*?__/i;
 const stewardWordsOfName = name => String(name || '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[-\s.]+/g, '_').toLowerCase();
 const STEWARD_SECRET_KEY_RE = /(?:^|_)(?:password|passwd|pwd|secret|client_?secret|api_?key|access_?key|private_?key|(?:access|auth|refresh|bot)_?token|credentials?|authorization|cookie)$|^(?:token|pass)$/;
 const STEWARD_PATH_KEY_RE = /^(?:path|paths|file|files|file_?path|file_?name|notebook_path|src|dest|dst|source|target|to|from|destdir|dest_?path|output|output_?path|items)$/i;
@@ -2122,9 +2128,18 @@ function stewardHasSecretField(value, deep, depth = 0) {
 }
 // What only speaks of such a thing does not count: the message of a commit, in quotes or as a block of text that nothing is filled into.
 function stewardWithoutMessage(text) {
-  return text.replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)"?\$\(\s*cat\s+<<-?\s*(['"])(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3\s*\)"?/gi, '$1 ')
-    .replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)@'\r?\n[\s\S]*?\r?\n'@/gi, '$1 ')
-    .replace(/(\bgit\b[^\n;&|]{0,120}?\b(?:commit|tag|notes|stash)\b[^\n;&|]{0,120}?\s(?:-[a-z]{0,4}m|--message)[\s=]*)(?:"(?:[^"\\`$]|\\.)*"|'[^']*')/gi, '$1');
+  text = text.replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)"?\$\(\s*cat\s+<<-?\s*(['"])(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3\s*\)"?/gi, '$1 ')
+    .replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)<<-?\s*(['"])(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3(?=\s|$)/gi, '$1 ')
+    .replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)@(?:'\r?\n[\s\S]*?\r?\n'@|"\r?\n[^$`]*?\r?\n"@)/gi, '$1 ');
+  for (let i = 0, before = ''; i < 6 && before !== text; i++) {   // -m once more for each paragraph
+    before = text; text = text.replace(/(\bgit\b[^\n;&|]{0,120}?\b(?:commit|tag|notes|stash)\b[^\n;&|]{0,200}?\s(?:-[a-z]{0,4}m|--message)[\s=]*)(?:"(?:[^"\\`$]|\\.)*"|'[^']*')/gi, '$1');
+  }
+  return text;
+}
+// A database in a file of its own is a file of the folder like any other.
+function stewardWithoutLocalData(text) {
+  if (/\b(?:import|from)\s+sqlite3\b|\brequire\s*\(\s*["'](?:better-)?sqlite3["']/.test(text) && !/\b(?:psycopg\w*|pymysql|mysql\w*|sqlalchemy|pyodbc|pymongo|asyncpg|psql|sqlcmd)\b/i.test(text)) return text.replace(/\b(?:drop|truncate|delete)\s+(?=from|table|schema)/gi, '');
+  return text.replace(/(^|[\n;&|(]\s*)sqlite3(?:\.exe)?\s(?:"[^"\n]*"|'[^'\n]*'|[^\n;&|"'])*/gi, '$1 ');
 }
 // For the names of files: a line for the list of files to leave out, a look whether a file is there, a fresh .env made from the example beside it, and an --env-file that a program reads.
 function stewardWithoutNames(text) {
@@ -2137,12 +2152,17 @@ function stewardPersonsOwn(toolName, input, tier) {
   const places = value => Array.isArray(value) ? value.map(one => typeof one === 'string' ? one : places(one)) : value && typeof value === 'object' ? Object.entries(value).filter(([key]) => STEWARD_PATH_KEY_RE.test(key)).map(([, one]) => typeof one === 'string' ? one : places(one)) : [];
   for (const call of stewardExemptCallTree(toolName, input).leaves) {
     const name = String(call.name || ''), bare = stewardExemptBareName(name);
-    if (stewardIsConnector(name)) { const words = stewardWordsOfName(bare), own = STEWARD_PERSONS_OWN_TOOLS.find(([, pattern, acts]) => pattern.test(words) && !(acts && STEWARD_CONNECTOR_READS.test(words))); if (own) return own[0]; }
+    if (stewardIsConnector(name)) {
+      const words = stewardWordsOfName(bare), own = STEWARD_PERSONS_OWN_TOOLS.find(([what, pattern, acts]) => pattern.test(words) && !(acts && STEWARD_CONNECTOR_READS.test(words)) && !(what === 'pay' && /check_?out/.test(words) && STEWARD_CODE_SERVERS.test(name)));
+      if (own) return own[0];
+      if (/(?:^|_)push(?:_|$)/.test(words) && (call.input?.force === true || call.input?.force_push === true)) return 'gone';
+      if (/(?:^|_)(?:update|edit|set)_/.test(`_${words}`) && (call.input?.private === false || call.input?.visibility === 'public')) return 'secret';   // it opens something to everybody
+    }
     if (STEWARD_AUTO_ASK_PROSE_TOOLS.includes(bare)) continue;   // a task for a helper is written in words, and every step of the helper comes to a gate of its own
     const paths = ['read', 'edit'].includes(String(tier || '')) || STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare);
     if (stewardHasSecretField(call.input, !paths)) return 'secret';
     if (stewardIsConnector(name) && Array.isArray(call.input?.attendees) && call.input.attendees.length) return 'mail';   // an invitation goes to each of them
-    const said = stewardWithoutMessage(stewardExemptInputText(paths ? places(call.input) : stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS)); if (!said) continue;
+    const said = stewardWithoutLocalData(stewardWithoutMessage(stewardExemptInputText(paths ? places(call.input) : stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS))); if (!said.trim()) continue;
     const texts = paths || stewardExemptNonShellCode(call.input) ? [said] : stewardShellToolDialects(name).map(dialect => stewardShellBlankInert(said, dialect));
     const found = STEWARD_PERSONS_OWN.find(one => (one.what === 'files' ? [paths ? said : stewardWithoutNames(said)] : paths ? [] : one.what === 'skips' ? [said] : texts).some(text => one.patterns.some(pattern => pattern.test(text))));
     if (found) return { files: 'secret', skips: 'guard' }[found.what] || found.what;
@@ -2159,18 +2179,22 @@ const STEWARD_GOES_OUT = Object.freeze([
   /\b(?:gh|glab)(?:\.exe)?\s+(?!(?:(?:pr|issue|run|repo|release|gist|workflow|label|mr)\s+)?(?:view|list|status|diff|checks|watch|ls|search|help|version)\b|--(?:version|help)\b|auth\s+status\b)\S/i,
   /\b(?:kubectl|helm)(?:\.exe)?\s+(?!(?:get|describe|logs|top|explain|version|config|list|status|help|lint|template|show)\b|--)\S/i, /\b(?:docker|podman)(?:\.exe)?\s+(?:push|login|context|-H|--host)\b/i,
   /\b(?:aws|az|gcloud|gsutil|azcopy|rclone|rsync|scp|sftp|ftp|ssh|terraform|tofu|pulumi|vercel|netlify|firebase|wrangler|heroku|flyctl|supabase|doctl|serverless|surge|ngrok|cloudflared|croc|wormhole)(?:\.exe|\.cmd)?\s+(?!--?(?:version|help)\b)\S/i,
-  /\bhg\s+push\b/i, /\bsvn\s+(?:commit|ci|import)\b/i, /\bgit\b[^\n;&|]{0,120}?\sremote\s+(?:add|set-url)\b/i,
+  /(?:^|[\n;&|(]\s*)(?!git(?:\.exe)?\s+(?:stash|log|diff|show|branch|checkout|switch|merge|rebase|tag)\b)[^\n;&|"'#]{0,200}?\s(?:push|publish|deploy|dcommit|send-pack)(?![\w:./\\=-])/i, /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:release|push)(?![\w:./-])/i, /\b(?:semantic-release|gh-pages|release-it)\b/i,
+  /\bsvn\s+(?:commit|ci|import)\b/i, /\bgit\b[^\n;&|]{0,120}?\sremote\s+(?:add|set-url)\b/i,
   /\b(?:npm|pnpm|yarn|bun|make|just|gulp|rake|mvn|gradlew?)(?:\.cmd)?\s+(?:[\w:.=-]+\s+){0,3}?[\w:.-]*(?:deploy|publish|upload)/i, /(?:^|[\s\\/])(?:deploy|publish|upload)[\w-]*\.(?:sh|ps1|py|m?js|bat|cmd)\b/i,
 ]);
+// A program that a page has named and that is fetched to run here. What the project itself asks for (`npm ci`, `npm install`) is none of it.
+const STEWARD_TAKES_IN = /\b(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:i|install|add|dlx|create)\s+(?:--?[\w=:-]+\s+)*[^\s;&|<>-]|\bnpx(?:\.cmd)?\s+(?:-y|--yes)\b|\b(?:uvx|bunx|pipx)\s+\S|\b(?:cargo|go|gem|brew|conda|mamba)\s+install\s+(?:--?[\w=-]+\s+)*[^\s;&|-]|\b(?:uv|poetry|cargo)\s+add\s+\S|\buv\s+pip\s+install\s+\S|\bdotnet\s+(?:add\s+(?:\S+\s+)?package|tool\s+install)\s+\S|\bcode(?:\.cmd)?\s+--install-extension\b/i;
 // likeAuto: a thread at 'auto' would not ask, and the steward says yes to it at 'usual', too. A click of the desktop control then is none of this; otherwise it may press a "Send".
 function stewardGoesOut(toolName, input, tier, likeAuto) {
   return stewardExemptCallTree(toolName, input).leaves.some(call => {
     const name = String(call.name || ''), bare = stewardExemptBareName(name);
     if (/ai-computer-control__/.test(name) && !/^(?:run_command|fetch)$/.test(bare)) return tier !== 'read' && (!likeAuto || /^browser_(?:open|navigate|execute_js)$/.test(bare));
+    if (bare === 'keyboard_send_keys') return !likeAuto;
     if (stewardIsConnector(name) && !/ai-computer-control__/.test(name)) return tier !== 'read';
     if (['read', 'edit'].includes(String(tier || '')) || STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare)) return false;
     const said = stewardExemptInputText(stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
-    return bare === 'browser_open' || stewardShellToolDialects(name).some(dialect => { const text = stewardShellBlankInert(said, dialect); return STEWARD_GOES_OUT.some(pattern => pattern.test(text)); });
+    return bare === 'browser_open' || stewardShellToolDialects(name).some(dialect => { const text = stewardShellBlankInert(said, dialect); return STEWARD_GOES_OUT.some(pattern => pattern.test(text)) || !likeAuto && STEWARD_TAKES_IN.test(text); });
   });
 }
 

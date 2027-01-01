@@ -307,7 +307,7 @@ try {
   // ① Remove-Item .\tmp -Recurse → 代批
   const pA = schedSid ? await waitPending(R, schedSid, seenR, 30000) : null;
   const pAInput = pA && pA.input && pA.input.command;
-  const tmpThere = fs.existsSync(tmp);
+  const tmpThere = fs.existsSync(tmp2);   // made by the same command as tmp, which may be gone already
   ok(!!pA && pA.toolName === 'powershell_run' && /Remove-Item \.\\tmp -Recurse/.test(String(pAInput)),
     `R10 前提:定时线程回合(请求级智能自动)对 Remove-Item .\\tmp -Recurse 停下来问了(实得 ${brief(pA && { tool: pA.toolName, input: pAInput })})`);
   const sA = pA ? await waitSettled(R, schedSid, pA.id, 90000) : null;

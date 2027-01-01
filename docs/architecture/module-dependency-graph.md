@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 205 | 6318 | 6529 | 1469 | 66 | 0 | 1 |
+| 205 | 6322 | 6529 | 1469 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -117,7 +117,7 @@
 | 99 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
 | 100 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 101 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
-| 102 | `06i-steward-core.js` | engine | 273 | 4 | 3 |
+| 102 | `06i-steward-core.js` | engine | 277 | 4 | 3 |
 | 103 | `06d-memory-domain.js` | engine | 245 | 83 | 15 |
 | 104 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 105 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |

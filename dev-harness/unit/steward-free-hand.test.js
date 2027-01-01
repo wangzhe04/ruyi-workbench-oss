@@ -374,8 +374,8 @@ test('11 heard from a thread: what lasts asks as well, and the next turn still c
 });
 test('11 a thread of Claude Code says its level in another way; a level that the person changes in between counts at once; a choice that only the person can make is his by its number, too', async () => {
   await level('free'); const one = await run('git push origin main'); const entry = s.activeChildren.get(id); delete entry.effectivePermissionMode; entry.permissionMode = 'default'; assert.equal((await say(one)).ok, true);
-  const asked = await question('用哪种格式?', ['CSV', 'Excel']); verdict = async () => { await level('careful'); return undefined; }; const out = await tell('CSV'); assert.deepEqual([out.ok, asked.got()], [false, null], JSON.stringify(out)); s.pendingQuestions.clear(); verdict = undefined;
-  await level('free'); for (const answer of ['全部清空', '2', '第二个', '保留,不,全部清空']) { const two = await question('旧备份怎么办?', ['保留', '全部清空']); assert.equal((await tell(answer)).reason, 'persons_own', answer); assert.equal(two.got(), null); s.pendingQuestions.clear(); }
+  const asked = await question('用哪种格式?', ['CSV', 'Excel']); verdict = async () => { await level('careful'); return undefined; }; const out = await tell('CSV'); assert.deepEqual([out.ok, asked.got()], [false, null], JSON.stringify(out)); forget(); verdict = undefined;
+  await level('free'); for (const answer of ['全部清空', '2', '第二个', '保留,不,全部清空']) { const two = await question('旧备份怎么办?', ['保留', '全部清空']); assert.equal((await tell(answer)).reason, 'persons_own', answer); assert.equal(two.got(), null); forget(); }
   const keep = await question('旧备份怎么办?', ['保留', '全部清空']); assert.equal((await tell('保留')).ok, true); assert.match(keep.got().content, /保留/);
 });
 
@@ -424,4 +424,25 @@ test('12 usual stays as it was for a thread of Claude Code; at free the person i
   assert.equal((await say(await run('git push origin main'), 'allow', stopped)).blockedBy, 'steward_turn_tainted');
   // It ends once the person has spoken twice since.
   const over = at(n => [row('user', n - 2), row('assistant', n - 2, page), row('user', n - 1), row('assistant', n - 1), row('user', n)]); assert.equal((await say(await run('git push origin main'), 'allow', over)).ok, true);
+});
+
+// ── and the third ──
+test('13 keys and losses in further spellings; what only looks like one of them goes on as before', () => {
+  for (const command of ['env', 'env | grep TOKEN', 'set > all.txt', 'cmd /c set', 'python -c "import keyring; print(keyring.get_password(1,2))"', 'python -c "import os; print(os.environ)"', 'node -p process.env', 'kubectl get secret a -o yaml', 'gh api -X PUT repos/a/b/collaborators/c', 'wsl --unregister Ubuntu', 'psql prod -c "drop table users"; sqlite3 a.db .tables', 'git -c alias.x="push --force" x',
+    'Start-Process "mailto:a@example.com"', 'git commit -m "x" -m "$(cat .env)"', 'python -c "import sqlite3, psycopg2; c.execute(\'drop table users\')"']) assert.notEqual(own(command), '', command);
+  for (const command of ['env FOO=1 npm test', 'set -e; npm test', 'python -c "import os, subprocess; subprocess.run([1], env={**os.environ, \'A\': \'1\'})"', 'node -e "console.log(process.env.HOME)"', 'sed -i "s/mailto:a/mailto:b/" index.html', 'npm run send-mail:test', 'node --test unit/send-mail.test.js', "git commit -F - <<'EOF'\nKeep .env out\nEOF", 'git commit -m @"\nKeep .env out\n"@', 'git commit -m "x" -m "y .env"',
+    'gh api repos/a/b/collaborators', 'sqlite3 a.db "drop table cache"; npm test']) assert.equal(own(command), '', command);
+  assert.equal(s.stewardPersonsOwn('script_run', { language: 'python', code: 'import sqlite3\nc=sqlite3.connect("a.db")\nc.execute("delete from cache")' }, 'exec'), '');
+  for (const command of ['cd "$(git rev-parse --show-toplevel)" && rm -rf dist', 'cd %~dp0 & rd /s /q dist', 'cd $PSScriptRoot; Remove-Item dist -Recurse', 'cd "$(dirname "$0")" && rm -rf dist']) assert.equal(away(command), false, command);
+  for (const command of ['cd "$(git rev-parse --show-toplevel)/.." && rm -rf dist', 'rm -rf $PSScriptRoot/../x']) assert.equal(away(command), true, command);
+  const name = (tool, input = {}) => s.stewardPersonsOwn(tool, input, 'exec');
+  for (const [tool, input] of [['git__git_push', { force: true }], ['github__update_repository', { private: false }], ['github__add_member_to_team', {}]]) assert.notEqual(name(tool, input), '', tool);
+  for (const tool of ['git__git_checkout', 'figma__checkout_branch', 'svn__checkout', 'ai-computer-control__message_box', 'x__message_count', 'notion__update_user_page', 'game__create_user_profile']) assert.equal(name(tool, { branch: 'x' }), '', tool);
+});
+test('13 after something from outside: pushing, typing and fetching programs in further spellings ask; where the thread would not be asked at auto, fetching goes as at usual', () => {
+  const out = (command, like, tool = 'powershell_run') => s.stewardGoesOut(tool, typeof command === 'string' ? { command } : command, 'exec', like);
+  for (const command of ['git subtree push --prefix a origin b', 'git lfs push origin main', 'git send-pack origin main', 'git svn dcommit', 'npx semantic-release', 'npx gh-pages -d dist', 'docker compose push', 'poetry publish', 'cdk deploy', 'npm run release', 'npm run push']) assert.equal(out(command), true, command);
+  for (const command of ['git stash push -- a', 'git log --grep push', 'echo "push it"', 'npm run release:notes', 'cmake --build . --config Release', 'git checkout deploy', 'npm ci', 'npm install', 'npm install --no-audit', 'npx tsc', 'pip --version']) assert.equal(out(command), false, command);
+  for (const command of ['npm i a', 'npm install --save-dev a', 'uvx a', 'npx -y a', 'code --install-extension a', 'cargo install a']) assert.deepEqual([out(command), out(command, true)], [true, false], command);
+  assert.deepEqual([out({ keys: '^v{ENTER}' }, false, 'keyboard_send_keys'), out({ keys: '^v' }, true, 'keyboard_send_keys')], [true, false]);
 });
