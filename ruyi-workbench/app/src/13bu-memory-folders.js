@@ -45,10 +45,12 @@ function memoryTextAlso(text, other) {
   if (!head) return `---\n${more.join('\n')}\n---\n\n${text}`;
   return head[1] + [...head[2].split(/\r?\n/).filter(line => !/^\s*(?:alsoBorn|movedFrom)\s*:/i.test(line)), ...more].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
-// Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)? A day alone, written by hand, does not say so.
+// Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)? A day alone, written by hand, does not say so. Nor does the time
+// of writing if they say different things and neither is the later one: somebody has written into one of the files.
 function sameMemoryNote(a, b) {
   const left = parseFrontmatter(a), right = parseFrontmatter(b);
-  return (!!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat))) || (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b));
+  if (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b)) return true;
+  return !!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat)) && (left.updatedat || '') !== (right.updatedat || '');
 }
 async function writeMemoryNote(key, id, text) {
   memoryLibraryWriteGeneration++;
@@ -203,18 +205,20 @@ MemoryFolderHooks.sweep = async key => {
 };
 
 // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
+// Which notes those are, each in its version: whoever confirms that all of them go has seen these.
+const memoryProjectMark = (notes, ids) => crypto.createHash('sha256').update(JSON.stringify([notes.map(note => note.id + ' ' + note.memoryVersion).sort(), ids.slice().sort()])).digest('hex').slice(0, 16);
 async function listMemoryProjects() {
   const usage = (await readMemoryUsageState()).entries, used = new Map();
   for (const [name, entry] of Object.entries(usage)) { const key = /^project:([a-f0-9]{16}):/.exec(name)?.[1]; if (key && String(entry?.lastUsedAt || '') > (used.get(key) || '')) used.set(key, String(entry.lastUsedAt)); }
   const keys = (await memoryGroups()).filter(key => !memoryFolderRows().get(key)?.into);
   const out = (await Promise.all(keys.map(async key => {
-    const notes = await memoryNotesOf(key).catch(() => []), row = memoryFolderRows().get(key) || {};
-    const unread = (await memoryNoteIds(key)).length - notes.length + (await memoryNotesOnTheWay(key)).length;   // there, but in no list
+    const notes = await memoryNotesOf(key).catch(() => []), row = memoryFolderRows().get(key) || {}, all = (await memoryNoteIds(key)).concat(await memoryNotesOnTheWay(key));
+    const unread = all.length - notes.length;   // there, but in no list
     const folders = (await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }))).filter(Boolean);   // no disk is asked here: this runs at every change of thread
     if (!notes.length && !(unread > 0) && ((!row.name && folders.length < 2) || (row.virtual && !folders.length))) return null;
     // Named after its own folder; if that one has left, after one that is still there.
     const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders[0]?.path || await memoryGroupPath(key) || '';
-    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders,
+    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, mark: memoryProjectMark(notes, all), ...(unread > 0 ? { unread } : {}), folders,
       lastUsedAt: notes.reduce((last, note) => (note.updatedAt > last ? note.updatedAt : last), used.get(key) || '') };
   }))).filter(Boolean);
   // Two projects of the same name are told apart by the folder above, everywhere.
@@ -372,7 +376,8 @@ const memoryFolderActions = {
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const groups = [...new Set([project, ...[...memoryFolderRows().keys()].filter(own => memoryProjectOfGroup(own) === project)])];
     const notes = await Promise.all(groups.map(memoryNoteIds)), count = notes.flat().length;   // includes unread notes
-    if (body.expect !== count) return { ...memoryFolderRefusal('memory.project_changed', 'the number of notes has changed; look again before deleting', { count }), conflict: true };
+    const same = !body.mark || body.mark === memoryProjectMark(await memoryNotesOf(project).catch(() => []), (await memoryNoteIds(project)).concat(await memoryNotesOnTheWay(project)));   // as many can be others by now
+    if (body.expect !== count || !same) return { ...memoryFolderRefusal('memory.project_changed', 'the number of notes has changed; look again before deleting', { count }), conflict: true };
     await MemoryFolderHooks.forgetStewardProject?.(own => memoryProjectOfKey(own) === project);
     let left = 0;
     for (const [index, group] of groups.entries()) {

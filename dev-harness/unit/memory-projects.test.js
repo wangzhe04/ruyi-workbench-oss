@@ -118,6 +118,19 @@ test('two projects are put together: every note once, a taken id gets another on
   const back = await yes(side, 'separate', { take: true }); restart(); assert.deepEqual([back.moved, await ids(side), await ids(main)], [3, ['aus-3-3', other(side), 'n-alt'].sort(), ['gleich', 'h1']]); assert.deepEqual([await replaced(side), await used()], [['project:n-alt'], [`project:${key(side)}:${other(side)}`]]);
 });
 
+test('two copies of one note, and somebody has written into one of the files: nobody can say which is the later one, so both stay; of two saved by the app the later one stays', async () => {
+  const [main, side] = [folder('a'), folder('b')]; for (const id of ['von-hand', 'gleich', 'spaeter']) { await save(main, id); fs.mkdirSync(group(side), { recursive: true }); fs.copyFileSync(path.join(group(main), id + '.md'), path.join(group(side), id + '.md')); }
+  const at = (cwd, id) => path.join(group(cwd), id + '.md'), edit = (cwd, id, change) => fs.writeFileSync(at(cwd, id), change(fs.readFileSync(at(cwd, id), 'utf8'))); edit(side, 'von-hand', text => text + 'Von Hand dazu.\n'); edit(side, 'spaeter', text => text.replace(/updatedAt: .*/, 'updatedAt: 2099-01-01T00:00:00.000Z') + 'Neuer.\n'); restart();
+  await yes(side, 'merge', { project: key(main) }); restart(); assert.deepEqual(await ids(main), ['gleich', 'spaeter', 'von-hand', 'von-hand-' + key(side).slice(0, 6)].sort());
+  assert.deepEqual(['von-hand', 'von-hand-' + key(side).slice(0, 6), 'spaeter'].map(id => /Von Hand dazu|Neuer/.exec(fs.readFileSync(at(main, id), 'utf8'))?.[0]), [undefined, 'Von Hand dazu', 'Neuer']);
+});
+
+test('the question whether to delete all names the notes that were there: as many others by now, and nothing is deleted', async () => {
+  const main = folder('a'); await save(main, 'alt'); const ask = async () => { const { count, mark } = (await api.describeMemoryFolder(main)).project; return { projectKey: key(main), keepProject: true, expect: count, mark }; }, first = await ask(); assert.deepEqual(await ask(), first);
+  await api.deleteMemory('alt', 'project', main); await save(main, 'neu'); const refused = await say(main, 'delete', first); assert.deepEqual([refused.errorCode, refused.conflict, await ids(main)], ['memory.project_changed', true, ['neu']]);
+  const second = await ask(); fs.appendFileSync(path.join(group(main), 'neu.md'), 'Von Hand dazu.\n'); assert.equal((await say(main, 'delete', second)).errorCode, 'memory.project_changed'); assert.equal((await yes(main, 'delete', await ask())).deleted, 1); assert.deepEqual(await ids(main), []);
+});
+
 test('the power goes out in the middle of putting together, at every note: the next start finishes, nothing is lost or there twice', async () => {
   for (let stop = 0; stop < 4; stop++) {
     const { main, side } = await twoProjects(); let steps = 0; const usage = api.__eval('moveMemoryUsage');

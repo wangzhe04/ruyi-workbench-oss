@@ -1755,7 +1755,7 @@ async function decideIntervention(command = {}) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || (await runtimeEntry.before?.(), { ok: true });
+      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || (!/^(?:timeout|clear)_/.test(source) && await runtimeEntry.before?.(), { ok: true });   // an answer that nobody has given takes nothing along
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 210 | 6581 | 6806 | 1530 | 66 | 0 | 1 |
+| 210 | 6584 | 6806 | 1530 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -177,7 +177,7 @@
 | 159 | `13q-steward-runner-turn.js` | transport | 91 | 136 | 26 |
 | 160 | `13h-steward-runner.js` | transport | 7 | 63 | 17 |
 | 161 | `13br-thread-say.js` | unclassified | 5 | 29 | 8 |
-| 162 | `13bu-memory-folders.js` | unclassified | 37 | 68 | 10 |
+| 162 | `13bu-memory-folders.js` | unclassified | 38 | 68 | 10 |
 | 163 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 164 | `13bt-thread-folder.js` | unclassified | 22 | 57 | 13 |
 | 165 | `13bw-model-choice.js` | unclassified | 1 | 24 | 8 |
@@ -185,7 +185,7 @@
 | 167 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 168 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
 | 169 | `13k1-thread-memory.js` | unclassified | 48 | 87 | 19 |
-| 170 | `13k2-thread-memory-sending.js` | unclassified | 33 | 47 | 13 |
+| 170 | `13k2-thread-memory-sending.js` | unclassified | 35 | 47 | 13 |
 | 171 | `13r-event-stream.js` | transport | 29 | 26 | 10 |
 | 172 | `13s-scheduler.js` | transport | 98 | 67 | 13 |
 | 173 | `13t-steward-schedule.js` | transport | 43 | 86 | 14 |

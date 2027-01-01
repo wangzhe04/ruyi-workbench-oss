@@ -163,14 +163,14 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
       await refresh({ again: true });
     });
   }
-  // The number in the question goes along (expect): one memory more or less by now, and nothing is deleted.
+  // The number in the question goes along (expect), and which ones they were (mark): one memory more or less by now, or another one, and nothing is deleted.
   function clearProject(project, at) {
     const count = noteCount(project), name = project.label, body = el('div', 'memory-project-question');
     for (const text of [tCount('memory.project.confirm', count, { name }), project.unread && t('memory.project.confirmUnread', { count: project.unread }),
       project.folders.length > 1 && t('memory.project.confirmShared', { count: project.folders.length }), t('memory.project.confirmStays')]) if (text) body.append(el('p', '', text));
     const { go, close } = ask(t('memory.project.clearTitle', { name }), body, 'common.delete', 'danger', async () => {
       if (gone(at)) return;
-      const done = await act('delete', at, { expect: count, keepProject: true }, go);
+      const done = await act('delete', at, { expect: count, mark: project.mark, keepProject: true }, go);
       close();
       if (!done) return changed();   // the question no longer holds: show what is there now
       toast(t('memory.project.cleared', { name, count: done.deleted }), 'ok');

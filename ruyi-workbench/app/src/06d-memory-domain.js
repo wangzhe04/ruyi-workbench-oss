@@ -3629,8 +3629,8 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     touchMemoryUsage([...pinned, ...entries], cwd, 'relevant'),
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
-  // found: by the words of the message. Whoever selects again (13k2) keeps these, and counts those that came without a word in common (fills) in the same way.
-  library.fills = new Set([...fillKeys]); library.found = new Set(explicit ? [] : entries.map(memoryRetrievalKey));
+  // found: by the words of the message. Whoever selects again (13k2) keeps these, also through a time in which the thread may not have them, and counts those that came without a word in common (fills) in the same way.
+  library.fills = new Set([...fillKeys]); library.found = new Map(explicit ? [] : entries.map(entry => [memoryRetrievalKey(entry), entry]));
   return {
     entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries, library,
     status: {

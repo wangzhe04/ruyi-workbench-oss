@@ -219,7 +219,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     if (!changed && enabledMemoryEntries.length) changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
     if (!changed && memorySelectionNow() === memorySnapshotSelection) return;
     // What the thread has for sure is looked up again, and what was found for this message stays as far as it may (13k2). No new search by its words.
-    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, from: memorySnapshotLibrary, asked: memoryLibrary.asked, signal: ctrl?.signal || executionOwner?.signal });
+    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, from: memorySnapshotLibrary, asked: memoryLibrary.asked, signal: ctrl?.signal || executionOwner?.signal });
     if (!again) { memoryLibrary = ThreadMemoryHooks.libraryUnread(workingDir); return invalidateMemoryPromptScope(); }
     const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries, again.status, promptMemoryStatus);
     memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;

@@ -100,7 +100,7 @@ const threadMemorySealed = (row, lib) => lib.sealed.has(threadMemoryRowKey(threa
 // The notes a row means, the surest ones only. least: 1 to keep a note away, rather one too many; 3 to give one.
 function threadMemoryFind(row, lib, least = 1) {
   if (threadMemoryScope(row) === 'steward') return [];
-  let best = threadMemorySealed(row, lib) ? 3 : least, found = [];   // it stands there and cannot be read now: so none at another place is meant
+  let best = lib.sealed.has(threadMemoryRowKey(row)) ? 3 : least, found = [];   // it stands there and cannot be read now: so none at another place is meant
   for (const id of new Set([String(row.id || ''), ...ThreadMemoryHooks.idsSince(String(row.id || ''), row.projectKey || lib.folderKey)])) for (const note of lib.byId.get(id) || []) {
     const level = threadMemoryLevel(row, note, lib.folderKey);
     if (level > best) { best = level; found = [note]; } else if (level === best && !found.includes(note)) found.push(note);
