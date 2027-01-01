@@ -270,6 +270,7 @@ function timeoutFor(file) { return TIMEOUT_OVERRIDES[file] || TIMEOUT_MS; }
 //   - deepseek-tools:       真调 DeepSeek v4-pro function-calling,需 key(argv[2]);头部标 LIVE
 //   - desktop-bridge-live:  真起 Python MCP 子进程(ai-computer-control),CI 无 Python 环境
 //   - claude-binary-live:   第42b波 真身 claude.exe 冒烟(解析/直启/stream-json/权限桥;真实 API 小额消耗)
+//   - claude-read-only-live: 真身 claude.exe + 本机假端点(不花钱),逐种写法往只看的文件夹里写;结果跟着本机装的版本走,手工跑
 //   - claude-compact-probe-live: 第42c波 print 模式压缩行为探针(真实 API,大额 token;手工决策用)
 const SKIP = new Set([
   'deepseek-live.e2e.js',
@@ -277,6 +278,8 @@ const SKIP = new Set([
   'desktop-bridge-live.e2e.js',
   // 第42b波: 真身 claude 二进制冒烟(真实 API 调用,需本机已登录 CLI;手工 node 直跑)
   'claude-binary-live.e2e.js',
+  // 真身 claude.exe 对本机假端点;套件里的同一件事由假程序扮(claude-read-only.e2e.js)
+  'claude-read-only-live.e2e.js',
   // 第42c波: CLI print 模式压缩行为探针(真实 API,大额 token 消耗;手工 node 直跑)
   'claude-compact-probe-live.e2e.js',
   // 第45波45e: 压缩质量评测(真实 provider API,读真实 config 拿凭据;手工 node 直跑)

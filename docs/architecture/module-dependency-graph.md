@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 208 | 6414 | 6669 | 1497 | 66 | 0 | 1 |
+| 208 | 6434 | 6673 | 1498 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -48,7 +48,7 @@
 | 30 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
 | 31 | `02-session-store.js` | foundation | 562 | 121 | 22 |
 | 32 | `03a-attachment-text.js` | foundation | 3 | 0 | 0 |
-| 33 | `03-bridge-guard.js` | foundation | 161 | 53 | 11 |
+| 33 | `03-bridge-guard.js` | foundation | 172 | 55 | 12 |
 | 34 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
 | 35 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
 | 36 | `03ab-second-folder.js` | unclassified | 1 | 26 | 4 |
@@ -106,9 +106,9 @@
 | 88 | `04ka-motion-library.js` | unclassified | 1 | 8 | 7 |
 | 89 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
 | 90 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
-| 91 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
+| 91 | `05a-cli-live-rights.js` | engine | 13 | 0 | 0 |
 | 92 | `05b-cli-turn-prep.js` | engine | 9 | 9 | 3 |
-| 93 | `05-claude-engine.js` | engine | 96 | 163 | 33 |
+| 93 | `05-claude-engine.js` | engine | 96 | 164 | 33 |
 | 94 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 96 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
@@ -131,7 +131,7 @@
 | 113 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 114 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
 | 115 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
-| 116 | `07-autonomy.js` | orchestration | 193 | 193 | 32 |
+| 116 | `07-autonomy.js` | orchestration | 193 | 194 | 32 |
 | 117 | `08-agent-runs.js` | orchestration | 180 | 204 | 33 |
 | 118 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 119 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -289,12 +289,13 @@
 | `02d-session-overrides.js` | `01e-permission-modes.js` | backward | `AGENT_ROLE_MODE_RANK`, `PERMISSION_MODES`, `agentRoleParentMode`, `permissionModeFrom`, `resolvePermissionMode` |
 | `02e-session-engine-route.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `CLAUDE_THINKING_EFFORTS`, `agentCliRetired`, `normalizeAgentCliType` |
 | `03-bridge-guard.js` | `00-boot.js` | backward | `DataBackupHooks`, `MediaImageHooks`, `RuyiHyperLink`, `URL`, `WorkDataRootHooks`, `agentCliHomes`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeTextFileBytes`, `externalRoot`, `fs`, `fsp`, `isSourceCheckout`, `os`, `path`, `paths`, `samePathKey` |
+| `03-bridge-guard.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID` |
 | `03-bridge-guard.js` | `00c-program-start.js` | backward | `programToStart`, `spawnDetachedChecked` |
 | `03-bridge-guard.js` | `00d-this-computer.js` | backward | `UserFolders` |
 | `03-bridge-guard.js` | `01-config.js` | backward | `readConfig`, `spawnProbeAsync` |
 | `03-bridge-guard.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `launchOptions`, `startsBatchFile` |
 | `03-bridge-guard.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
-| `03-bridge-guard.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS`, `collectBridgedWriteTargets`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDir`, `journalPhysicalTarget`, `journalReadBefore`, `journalRecord`, `journalSessionCtx`, `kindForPath`, `reserveWorkspaceJournalFiles`, `sessionHeadIsWorkDataError`, `watchTurnFiles` |
+| `03-bridge-guard.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS`, `bridgedWriteRelativePathArg`, `collectBridgedWriteTargets`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDir`, `journalPhysicalTarget`, `journalReadBefore`, `journalRecord`, `journalSessionCtx`, `kindForPath`, `reserveWorkspaceJournalFiles`, `sessionHeadIsWorkDataError`, `watchTurnFiles` |
 | `03-bridge-guard.js` | `02f-turn-effect-kinds.js` | backward | `bridgedToolMayLeaveFiles`, `unprefixedBridgedName` |
 | `03-bridge-guard.js` | `03a-attachment-text.js` | backward | `transcriptFileOf` |
 | `03-bridge-guard.js` | `04-permission-runtime.js` | forward | `activeChildren`, `bundledComponentsDir`, `isEquivalentDesktopAccServer`, `logEvent`, `mcpDropInDirs`, `sanitizeServerId`, `scanToolboxComponents`, `toolboxComponentsDir` |
@@ -501,7 +502,7 @@
 | `05-claude-engine.js` | `02-session-store.js` | backward | `captureTurnFolders`, `cliWorksInSecond`, `saveSession`, `watchTurnFiles`, `wordsWereNotRead` |
 | `05-claude-engine.js` | `02c-turn-segments.js` | backward | `createToolGap`, `createTurnSegmentBuilder` |
 | `05-claude-engine.js` | `02d-session-overrides.js` | backward | `configAtCall`, `permissionModeNow`, `sessionDesktopToolsOf` |
-| `05-claude-engine.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cwdWarning`, `normalizeCwd`, `stewardAssignmentReceipt` |
+| `05-claude-engine.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cliWriteCheck`, `cwdWarning`, `normalizeCwd`, `stewardAssignmentReceipt` |
 | `05-claude-engine.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `05-claude-engine.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `appendLiveTail`, `assertSessionExecutionOwner`, `buildClaudeRecoveryHistory`, `claudeProviderTailSince`, `claudeResumeRouteKey`, `clearPendingPermissions`, `clearPendingQuestions`, `componentUpdateNote`, `formatQuestionGuidance`, `hasPendingPermissionForSession`, `hasPendingQuestionForSession`, `installActiveChildEventFanout`, `isClaudeResumeMissingError`, `killChildTree`, `lastAssistantEngine`, `lastSuccessfulClaudeModel`, `logEvent`, `nativeClaudeAgentResultInfo`, `parseClaudeEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `registerUserQuestion`, `revalidateSessionExecutionPermission`, `safeUrlForDisplay`, `sameClaudeResumeCwd`, `stopSession`, `turnSettlers` |
 | `05-claude-engine.js` | `04h-provider-http.js` | backward | `providerPostJsonOnce`, `providerScrubSecrets`, `providerServiceUrl`, `sendRecording` |
@@ -623,7 +624,7 @@
 | `07-autonomy.js` | `02d-session-overrides.js` | backward | `configAtCall`, `helperPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
 | `07-autonomy.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute` |
 | `07-autonomy.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `unprefixedBridgedName`, `unwrapToolInvokeCall` |
-| `07-autonomy.js` | `03-bridge-guard.js` | backward | `ASK_PATH_ARGS`, `SecondFolderHooks`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `privacyLocalIo`, `writeTargetsOfCall` |
+| `07-autonomy.js` | `03-bridge-guard.js` | backward | `ASK_PATH_ARGS`, `SecondFolderHooks`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cliWriteCheck`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `privacyLocalIo`, `writeTargetsOfCall` |
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `07-autonomy.js` | `03d-component-words.js` | backward | `ComponentWords` |
 | `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `clearPendingPlans`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |
