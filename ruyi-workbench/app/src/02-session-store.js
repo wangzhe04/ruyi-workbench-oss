@@ -3596,7 +3596,7 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
   if (['pause', 'stop', 'takeover'].includes(action)) {
     const settled = await settleTurnForMission(sessionId, action, given);
     if (settled === 'settled') session = await loadSession(sessionId) || session;
-    if (settled === 'replaced' || !same(session)) return replacedByNow();
+    if (settled === 'replaced') return replacedByNow();
     // 重读回来的那份又是磁盘上的 mission:null，在这里再补一次（下面整段直接解引用 mission）。
     ensureMissionLedger(session);
   }
