@@ -1206,6 +1206,7 @@ const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
   'list_monitors', 'get_dpi_info', 'ui_inspect', 'ui_find', 'wait_for_window', 'wait_for_window_idle', 'get_clipboard', 'get_clipboard_image',
+  'unreal_look',
 ]);
 // ACC 里【不碰桌面】的其余注册名:文件/Office/记忆/网络/进程/浏览器(浏览器另有 browser:<profile> 锁)/发声/诊断。
 const ACC_NON_DESKTOP_TOOLS = new Set([
@@ -1381,7 +1382,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
   }
   // 桌面锁(审计 A9):修前是一条名字正则 —— 漏掉 macro_run / batch_actions(回放鼠标键盘)、key_down/up、ui_invoke、act_and_verify、
   // launch_application、剪贴板写、message_box,两个 agent 可以交错点击;又把只读的 get_screen_info / list_windows 也当独占写锁。
-  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 109 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
+  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 110 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
   // 只看桌面的 → 共享读锁(读读可并发、与写互斥),其余 ACC 工具(文件/Office/记忆/网络/浏览器…)不占桌面。
   // 表外的名字(第三方 MCP)仍走旧正则兜底 —— 未知的保守当写。原生 keyboard_send_keys 修前完全没锁,一并补上。
   const deskMode = name === 'keyboard_send_keys' ? 'write'

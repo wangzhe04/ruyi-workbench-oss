@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 209(精确 184 / 前缀 13 / 正则 12),ROUTE_AUTH 198 条,生成于 2027-01-01T06:30:21.630Z。
+> 判定点 210(精确 185 / 前缀 13 / 正则 12),ROUTE_AUTH 199 条,生成于 2027-01-01T07:09:40.510Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -28,11 +28,12 @@
 | DELETE | `/api/media/images/` | prefix | token-browser | 13be-media-image-host.js · `MediaImageHost` | composer-session-races.browser.e2e.js, media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js 等 7 件 |
 | GET | `/api/media/images/` | prefix | token | 13be-media-image-host.js · `MediaImageHost` | composer-session-races.browser.e2e.js, media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js 等 7 件 |
 
-## 13by-desktop-hands.js(1)
+## 13by-desktop-hands.js(2)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
 | POST | `/api/desktop-hands/resume` | exact | token | 13by-desktop-hands.js · `DesktopHands` | desktop-stop-key.e2e.js |
+| POST | `/api/desktop-hands/give` | exact | token | 13by-desktop-hands.js · `DesktopHands` | desktop-sharing.test.js |
 
 ## agent-run(5)
 
@@ -71,7 +72,7 @@
 | POST | `/api/workspace/dedicated` | exact | token | 13-http-router.js · `handleApi` | onboarding-workspace.browser.e2e.js, onboarding.static.e2e.js, other-computer.e2e.js 等 5 件 |
 | POST | `/api/pick-file` | exact | token | 13-http-router.js · `handleApi` | overlay-update-gui.static.e2e.js, settings-wave1.browser.e2e.js |
 | GET | `/api/models` | exact | open | 13-http-router.js · `handleApi` | asr-config-ui.static.e2e.js, claude-models-cache.e2e.js, context-window.e2e.js 等 11 件 |
-| POST | `/api/config` | exact | token | 13-http-router.js · `handleApi` | activity-record.e2e.js, agent-coordination.e2e.js, agent-sub-workspaces.e2e.js 等 141 件 |
+| POST | `/api/config` | exact | token | 13-http-router.js · `handleApi` | activity-record.e2e.js, agent-coordination.e2e.js, agent-sub-workspaces.e2e.js 等 142 件 |
 | GET | `/api/agent-roles` | exact | token-browser | 13-http-router.js · `handleApi` | auth-deny-default.e2e.js, config-mutate-mcp-parity.e2e.js, frontend-domains.static.e2e.js 等 10 件 |
 | POST | `/api/agent-roles` | exact | token | 13-http-router.js · `handleApi` | auth-deny-default.e2e.js, config-mutate-mcp-parity.e2e.js, frontend-domains.static.e2e.js 等 10 件 |
 | GET | `/api/agent-workflows` | exact | token-browser | 13-http-router.js · `handleApi` | agent-workflow-audit-fixes.e2e.js, auth-deny-default.e2e.js, meta-guard.e2e.js 等 9 件 |

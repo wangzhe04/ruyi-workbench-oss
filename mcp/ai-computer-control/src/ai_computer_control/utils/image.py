@@ -7,6 +7,7 @@ import re
 from PIL import Image
 
 from ai_computer_control.utils import screens
+from ai_computer_control.utils.sharing import SHARE
 
 
 def pil_to_base64(image: Image.Image, format: str = "PNG", quality: int = 85) -> str:
@@ -153,7 +154,7 @@ def grab_screen(region=None, monitor=None):
         monitor: optional 'all' (whole virtual desktop) or a monitor index or id (see list_monitors).
             Ignored when `region` is given.
 
-    With neither argument the PRIMARY monitor is captured (keeps the default image size / token cost
+    With neither argument the screen that was lent to Ruyi is captured, or, without one, the PRIMARY monitor (keeps the default image size / token cost
     unchanged on multi-monitor rigs); info then says which other screens there are.
 
     info: {'origin': {'x','y'}} - virtual-screen coordinates of the image's top-left pixel; 'arrangement' - the
@@ -174,6 +175,10 @@ def grab_screen(region=None, monitor=None):
 
 def _wanted(here, region, monitor):
     """(region or None for the primary screen, info) for what grab_screen was asked."""
+    SHARE.refresh()
+    lent = screens.lent(here)
+    if region is None and lent and (monitor is None or str(monitor).strip().lower() in ("all", "virtual")):
+        return lent.rect, {"monitor": lent.number, "not_shown": "This is the screen that was lent to you. The others are the person's."}
     if region is not None or monitor is None:
         return region, {} if region is not None else screens.beside(here.main, here)
     name = str(monitor).strip().lower()
@@ -198,6 +203,7 @@ def _grab(here, region, monitor):
 
     region, info = _wanted(here, region, monitor)
     if region is None:
+        SHARE.sees(here.main.rect if here.main else (0, 0, 1, 1), here)
         img = ImageGrab.grab()
         info["origin"] = {"x": 0, "y": 0}
         return img, info
@@ -213,6 +219,7 @@ def _grab(here, region, monitor):
     if clipped != (x, y, w, h):
         info["clipped"] = True
         info["requested_region"] = {"x": x, "y": y, "width": w, "height": h}
+    SHARE.sees(clipped, here)
     cx, cy, cw, ch = clipped
     inside_primary = here.main is not None and here.main.primary and here.main.shared(clipped) == cw * ch
     # Only pay for the whole-desktop BitBlt when the region leaves the primary monitor.

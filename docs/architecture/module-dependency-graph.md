@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 208 | 6434 | 6673 | 1498 | 66 | 0 | 1 |
+| 208 | 6434 | 6681 | 1498 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -108,8 +108,8 @@
 | 90 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
 | 91 | `05a-cli-live-rights.js` | engine | 13 | 0 | 0 |
 | 92 | `05b-cli-turn-prep.js` | engine | 9 | 9 | 3 |
-| 93 | `05-claude-engine.js` | engine | 96 | 164 | 33 |
-| 94 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
+| 93 | `05-claude-engine.js` | engine | 96 | 165 | 33 |
+| 94 | `06-provider-engine.js` | engine | 187 | 98 | 21 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 96 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 97 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
@@ -131,7 +131,7 @@
 | 113 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 114 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
 | 115 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
-| 116 | `07-autonomy.js` | orchestration | 193 | 194 | 32 |
+| 116 | `07-autonomy.js` | orchestration | 193 | 195 | 32 |
 | 117 | `08-agent-runs.js` | orchestration | 180 | 204 | 33 |
 | 118 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 119 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -192,7 +192,7 @@
 | 174 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 175 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
 | 176 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 177 | `13by-desktop-hands.js` | unclassified | 1 | 28 | 8 |
+| 177 | `13by-desktop-hands.js` | unclassified | 1 | 33 | 8 |
 | 178 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 179 | `13ca-second-folder.js` | unclassified | 2 | 29 | 9 |
 | 180 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
@@ -489,7 +489,7 @@
 | `04kc-media-modules.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
 | `04kc-media-modules.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04kc-media-modules.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
-| `05-claude-engine.js` | `00-boot.js` | backward | `AwakeTime`, `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SemanticFailurePolicy`, `SessionExecutionHooks`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `appendUsageLedger`, `claudeLedgerSource`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
+| `05-claude-engine.js` | `00-boot.js` | backward | `AwakeTime`, `DesktopHandsHooks`, `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SemanticFailurePolicy`, `SessionExecutionHooks`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `appendUsageLedger`, `claudeLedgerSource`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
 | `05-claude-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `05-claude-engine.js` | `00c-program-start.js` | backward | `tooDeepToStart` |
 | `05-claude-engine.js` | `00e-thread-memory.js` | backward | `threadMemoryWithdrawn` |
@@ -525,7 +525,7 @@
 | `05b-cli-turn-prep.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `wordsWereNotRead`, `wordsWereRead` |
 | `05b-cli-turn-prep.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt` |
 | `05b-cli-turn-prep.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact` |
-| `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `VERSION`, `WorkDataMaintenanceHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
+| `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `DesktopHandsHooks`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `VERSION`, `WorkDataMaintenanceHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
 | `06-provider-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `06-provider-engine.js` | `00c-program-start.js` | backward | `programToStart` |
 | `06-provider-engine.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `desktopMcpDetectionPending`, `ensureDesktopMcpWarm`, `isStorageFailure`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `safeSessionId`, `storageFailure` |
@@ -611,7 +611,7 @@
 | `06x-tool-batch.js` | `04i-provider-wire.js` | backward | `providerWireContextExceeded`, `providerWireOutputLimited` |
 | `06y-tool-directory.js` | `02f-turn-effect-kinds.js` | backward | `toolInvokeInnerEnvelope` |
 | `06y-tool-directory.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `07-autonomy.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `AwakeTime`, `EventStreamHooks`, `InternalMcpHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `TOOL_TIER_RANK`, `URL`, `apiFailure`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `claudeLedgerSource`, `cp`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
+| `07-autonomy.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `AwakeTime`, `DesktopHandsHooks`, `EventStreamHooks`, `InternalMcpHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `TOOL_TIER_RANK`, `URL`, `apiFailure`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `claudeLedgerSource`, `cp`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
 | `07-autonomy.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID` |
 | `07-autonomy.js` | `00c-program-start.js` | backward | `programToStart` |
 | `07-autonomy.js` | `01-config.js` | backward | `atomicWriteJson`, `bootCliPathProbesPending`, `buildUserEnvelope`, `claudeFolderRules`, `decodeClaudeCliText`, `detectClaudePath`, `effectiveAnthropicEnv`, `generateAgentNodeMcpConfig`, `isStorageFailure`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `resolveClaudeLauncher`, `safeSessionId`, `waitForBootCliPathProbes` |
@@ -1251,13 +1251,13 @@
 | `13bx-kimi-leftovers.js` | `04-permission-runtime.js` | backward | `logEvent`, `resolveExternalMcpServers` |
 | `13bx-kimi-leftovers.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID` |
 | `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path`, `safeJsonParse` |
-| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
+| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `readJsonBody`, `send` |
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |
 | `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |
-| `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `invalidateMcpRuntime`, `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
+| `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `getMcpClient`, `invalidateMcpRuntime`, `isEquivalentDesktopAccServer`, `logEvent`, `requestSessionExecutionStop`, `resolveExternalMcpServers`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardExemptJsonArg` |
-| `13by-desktop-hands.js` | `07-autonomy.js` | backward | `activeAgentRuns` |
+| `13by-desktop-hands.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID`, `activeAgentRuns` |
 | `13bz-computer-awake.js` | `00-boot.js` | backward | `ComputerAwakeHooks`, `RUYI_EVENTS`, `cp`, `path` |
 | `13bz-computer-awake.js` | `00c-program-start.js` | backward | `programToStart` |
 | `13bz-computer-awake.js` | `01-config.js` | backward | `lastGoodConfig`, `readConfig` |

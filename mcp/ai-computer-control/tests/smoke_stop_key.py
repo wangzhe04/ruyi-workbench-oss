@@ -7,6 +7,7 @@ Run: python -X utf8 tests/smoke_stop_key.py [test_…]
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -583,7 +584,7 @@ def test_takeover():
     head = lambda kind: hands_win.struct.pack("<II", kind, 0) + bytes(hands_win._RAW_HEAD - 8)
     moved = lambda dx, dy, extra=0, buttons=0, flags=0: head(0) + hands_win.struct.pack("<HHHHIiiI", flags, 0, buttons, 0, 0, dx, dy, extra)
     pressed = lambda up, extra=0: head(1) + hands_win.struct.pack("<HHHHII", 30, up, 0, 0x41, 0x100, extra)
-    check(heard(moved(3, -4)) == [7] and heard(moved(0, 0, buttons=1)) == [1000] and heard(pressed(0)) == [1000], "an event without the signature is the person's")
+    check(heard(moved(3, -4)) == [7] and heard(moved(0, 0, buttons=1)) == [hands.BUTTON] and heard(pressed(0)) == [hands.KEY], "an event without the signature is the person's")
     check(heard(moved(300, 4, hands.SIGNATURE)) == heard(pressed(0, hands.SIGNATURE)) == [], "an event with the signature is Ruyi's")
     check(heard(moved(0, 0)) == heard(pressed(1)) == [], "a key that goes up, and a movement by nothing, say nothing")
 
@@ -599,13 +600,14 @@ def test_every_sender():
                 continue
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 text = f.read()
+            text = re.sub(r"^_REACHES = .*\n(?: +r\".*\n)*", "", text, flags=re.MULTILINE)      # the list of what a script may not use
             if any(word in text for word in ("keybd_event", ".mouse_event(", ".SendInput(", ".SetCursorPos(")):
                 direct.append(name)
             if any(f"pyautogui.{verb}(" in text for verb in ("click", "press", "hotkey", "typewrite", "moveTo", "drag", "scroll", "keyDown")) \
                     and "adopt_pyautogui(pyautogui)" not in text:
                 direct.append(name)
     check(direct == [], f"every module that acts sends through hands.py {direct}")
-    check(hands.ACTS | hands._LASTING <= {t.name for t in server.mcp._tool_manager.list_tools()}, "the lists of tools name tools that exist")
+    check((hands.ACTS | hands._LASTING) - {"unreal_do"} <= {t.name for t in server.mcp._tool_manager.list_tools()}, "the lists of tools name tools that exist (unreal_do only on a computer with Unreal: smoke_unreal)")
 
 
 if __name__ == "__main__":

@@ -2399,6 +2399,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
+  { m: 'POST', p: '/api/desktop-hands/give', auth: 'token' },     // 13by: the person hands a window, the desktop or a screen over, or takes it back
   { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13by: after the stop key, the button of the page that lets Ruyi use the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },
@@ -5319,6 +5320,8 @@ function defaultConfig() {
     allowDesktopTools: true,
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
+    desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -6128,9 +6131,10 @@ function settleRetiredDefaults(config, explicit) {
 
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
-  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
-  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
-  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
+  Object.assign(config, clean);
   return true;
 }
 
@@ -12311,8 +12315,9 @@ const TURN_SUMMARY_COMMAND_TOOLS = new Set(['powershell_run', 'script_run', 'she
 const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
   'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
+  'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
   'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
+  'unreal_do',   // 只在装了虚幻的电脑上有:在编辑器里做几步,不碰键鼠;停止键、演示和独占一样管它
 ]);
 
 // v0.9-S4: keys a bridged/creation tool result may use to report a file it produced (ACC document creation,
@@ -12372,9 +12377,9 @@ const IRREVERSIBLE_NATIVE_KIND = {
 };
 // 桥接(exec 默认)里的已知副作用族 → kind;未列出的桥接 exec 工具不记账(见上「不谎称账全」)。
 const IRREVERSIBLE_BRIDGED_KIND = {
-  run_command: 'exec', kill_process: 'exec', launch_application: 'exec',
+  run_command: 'exec', kill_process: 'exec', launch_application: 'exec', unreal_do: 'exec',
   mouse_click: 'desktop', mouse_move: 'desktop', mouse_drag: 'desktop', mouse_scroll: 'desktop', scroll_at: 'desktop',
-  type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop',
+  type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop', ui_steps: 'desktop',
   ui_invoke: 'desktop', ocr_click: 'desktop', vision_click: 'desktop', act_and_verify: 'desktop', batch_actions: 'desktop', macro_run: 'desktop',
   set_clipboard: 'desktop', set_clipboard_image: 'desktop', close_window: 'desktop', move_window: 'desktop',
   resize_window: 'desktop', minimize_window: 'desktop', maximize_window: 'desktop', set_window_topmost: 'desktop',
@@ -49210,6 +49215,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       }
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
+      await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
       const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       args.push(...(second?.args || []));
@@ -51961,6 +51967,7 @@ async function probeDesktopMcp(config) {
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
     if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
+    if (diag?.version) DesktopHandsHooks.knowsSharing = typeof diag.stop_key?.sharing === 'boolean';   // 13by: before 4.0 it does not ask whose a window is
     return out;
   } catch { return out; }
 }
@@ -54656,7 +54663,7 @@ const PROMPT_ZH = {
   // [操控规程层] - deskPresent && !identityOnly
   desktop: {
     vision: '桌面操控(视觉路径):按「截图 -> 观察元素 -> 操作(点击/输入) -> wait_for_window_idle -> 再截图验证结果」的循环推进,每一步都要用截图确认上一步真的生效了才继续。优先用 observe 一次拿到截图+可交互元素+OCR 文本,减少往返。坐标以返回的归一化/缩放比例为准。',
-    text: '桌面操控(文本路径):你没有视觉,不能依赖「看」截图。知道控件的名字时用 ui_step:找到、动手、等结果一次做完,只回变了什么;没有名字的才用坐标:用 ocr_find_text 或 ui_find 定位目标、拿到坐标 -> 用坐标执行操作 -> wait_for_window_idle -> 再用 ocr 复核结果文本,确认这一步生效了再进行下一步。一切以元素/OCR 文本为准,不要假设屏幕上有什么。',
+    text: '桌面操控(文本路径):你没有视觉,不能依赖「看」截图。知道控件的名字时用 ui_step:找到、动手、等结果一次做完,只回变了什么;接连几步用 ui_steps,步步核对;没有名字的才用坐标:用 ocr_find_text 或 ui_find 定位目标、拿到坐标 -> 用坐标执行操作 -> wait_for_window_idle -> 再用 ocr 复核结果文本,确认这一步生效了再进行下一步。一切以元素/OCR 文本为准,不要假设屏幕上有什么。',
     office: 'Office 产出规程：先按任务读取 office-automation 技能；需要数据分析/文档改写时再读 spreadsheet-analysis/document-workflow。先确定读者、用途、数据来源与版式，再生成可编辑文件。常规 Excel 用 write_excel → excel_beautify → excel_chart；PPT 用 write_pptx（数字用 stats、明细用 table、图表用 chart_image+image、每页一结论）；Word/PDF 用 write_document/write_pdf。用户模板、复杂图文、可编辑 PPT 图表或多表模型超出现成工具时，允许 script_run 调用本机已有 python-pptx/PptxGenJS、python-docx/docxtpl/docx、openpyxl/XlsxWriter/ExcelJS；先探测依赖，沿用统一字体配色，保存到新文件，不假装脚本受工具检查点保护。交付前重新读回并核对内容/公式/页数，有渲染器时逐页检查中文、溢出、对齐和图表单位；缺渲染器须说明未完成视觉校验。写入公式不代表已计算，不把生成成功等同于质量验收通过。',
   },
 
@@ -55081,7 +55088,7 @@ const PROMPT_EN = {
 
   desktop: {
     vision: 'Desktop control (vision path): advance by the loop "screenshot -> observe elements -> act (click/type) -> wait_for_window_idle -> screenshot again to verify". Use observe to get screenshot + interactive elements + OCR text in one round-trip to reduce back-and-forth. Coordinates follow the returned normalized/scale ratio.',
-    text: 'Desktop control (text path): you have no vision and cannot "see" screenshots. When you know the name of a control use ui_step: it finds it, acts, waits and returns only what changed, in one call. Use coordinates only for what has no name: ocr_find_text or ui_find to locate the target and get coordinates -> act by coordinates -> wait_for_window_idle -> re-check the result text with ocr, confirm the step took effect before proceeding. Rely on element/OCR text; do not assume what is on screen.',
+    text: 'Desktop control (text path): you have no vision and cannot "see" screenshots. When you know the name of a control use ui_step: it finds it, acts, waits and returns only what changed; ui_steps does a few, each checked. Use coordinates only for what has no name: ocr_find_text or ui_find to locate the target and get coordinates -> act by coordinates -> wait_for_window_idle -> re-check the result text with ocr, confirm the step took effect before proceeding. Rely on element/OCR text; do not assume what is on screen.',
     office: 'Office output: read office-automation first, and spreadsheet-analysis/document-workflow when relevant. Establish audience, purpose, sources and layout before creating editable files. Standard Excel: write_excel → excel_beautify → excel_chart; PPT: write_pptx (stats for metrics, table for details, chart_image+image for charts, one conclusion per slide); Word/PDF: write_document/write_pdf. For user templates, complex layouts, editable PPT charts or multi-sheet models, script_run may use installed python-pptx/PptxGenJS, python-docx/docxtpl/docx, openpyxl/XlsxWriter/ExcelJS. Probe dependencies first, retain consistent fonts/colors, save a new file, and do not claim script outputs have automatic checkpoints. Reopen outputs to verify content/formulas/page counts; render and inspect every page when a renderer is available. Disclose missing visual verification. Writing formulas is not calculating them, and a successful save is not quality acceptance.',
   },
 
@@ -57939,6 +57946,8 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /['"]\/[ck]['"]\s*,\s*['"](?:del|erase)\b/i,
     /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:unlink|unlinkSync|rm|rmSync)\s*\(/i, /\bos\.remove(?:all|dirs)?\s*\(/i,
     /\bfrom\s+(?:os|shutil)\s+import\b[^\n]*\b(?:remove|unlink|removedirs|rmtree)\b/i,
+    // 虚幻编辑器里删资产或整个内容文件夹(桌面组件的 unreal_do):盘上的文件跟着没了。Python 接口,和按全名叫的引擎工具(EditorToolset.AssetToolset.Delete)。
+    /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:delete_(?:loaded_)?(?:assets?|directory)|consolidate_assets)\s*\(/i, /\b\w*(?:Asset(?:Tools|Toolset|Subsystem|Library)|FileSystemToolset)\.Delete\w*\b/,
     /\[\s*(?:system\.)?io\.file\s*\]\s*::\s*delete\b/i, /::\s*delete(?:file|directory)\s*\(/i, /\.delete\s*\(\s*(?:\$?(?:true|false))?\s*\)/i,
     /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+clean\b(?=[^\n;&|]*\s(?:-[a-z]*f|--force\b))/i,
     // 走查(智能自动不问就丢工作):git 把还没提交的改动整份丢掉,盘上内容与删文件一样回不来。reset --hard、checkout / switch 的 -f、
@@ -60726,6 +60735,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
+  'desktopSharing', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -66952,6 +66962,7 @@ const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
   'list_monitors', 'get_dpi_info', 'ui_inspect', 'ui_find', 'wait_for_window', 'wait_for_window_idle', 'get_clipboard', 'get_clipboard_image',
+  'unreal_look',
 ]);
 // ACC 里【不碰桌面】的其余注册名:文件/Office/记忆/网络/进程/浏览器(浏览器另有 browser:<profile> 锁)/发声/诊断。
 const ACC_NON_DESKTOP_TOOLS = new Set([
@@ -67127,7 +67138,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
   }
   // 桌面锁(审计 A9):修前是一条名字正则 —— 漏掉 macro_run / batch_actions(回放鼠标键盘)、key_down/up、ui_invoke、act_and_verify、
   // launch_application、剪贴板写、message_box,两个 agent 可以交错点击;又把只读的 get_screen_info / list_windows 也当独占写锁。
-  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 109 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
+  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 110 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
   // 只看桌面的 → 共享读锁(读读可并发、与写互斥),其余 ACC 工具(文件/Office/记忆/网络/浏览器…)不占桌面。
   // 表外的名字(第三方 MCP)仍走旧正则兜底 —— 未知的保守当写。原生 keyboard_send_keys 修前完全没锁,一并补上。
   const deskMode = name === 'keyboard_send_keys' ? 'write'
@@ -69820,7 +69831,7 @@ function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
 //     · record 全族:record_start 装全局键鼠钩子录下用户的真实输入;macro_list 只列宏文件,但它唯一的用途是喂给 macro_run 回放,随宏族一起关。
 //     名单外的(文件、Office、浏览器自动化、提示音 / 通知弹窗、系统信息、诊断、记忆、fetch)不受影响。
 //   转调器(两个开关【任一】关掉都关):batch_actions / macro_run 按步骤名转调 ACC 实时注册表里的【任意】工具(batch.py
-//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。
+//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。unreal_do 同理。
 const DESKTOP_MCP_SERVER_ID = 'ai-computer-control';
 const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
   command: Object.freeze(['run_command', 'launch_application', 'kill_process']),
@@ -69831,7 +69842,7 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',                                                  // keyboard
     'list_windows', 'get_active_window', 'focus_window', 'resize_window', 'move_window',                       // window
     'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step',                                                           // uia / ui_step
+    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step', 'ui_steps',                                               // uia / ui_step / ui_steps
     'find_template', 'find_all_templates', 'vision_click', 'wait_for_image',                                   // vision
     'ocr_screen', 'ocr_click', 'ocr_find_text',                                                                // ocr(只收读屏的)
     'wait_for_pixel',                                                                                          // sync
@@ -69839,8 +69850,9 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'observe', 'act_and_verify',                                                                               // observe / act_and_verify
     'record_start', 'record_stop', 'macro_list',                                                               // record
     'get_clipboard', 'set_clipboard', 'get_clipboard_image', 'set_clipboard_image',                            // clipboard
+    'unreal_look',                                                                                             // unreal(只在装了虚幻的电脑上登记)
   ]),
-  dispatcher: Object.freeze(['batch_actions', 'macro_run']),
+  dispatcher: Object.freeze(['batch_actions', 'macro_run', 'unreal_do']),   // unreal_do 能在编辑器里跑 Python 和控制台命令,也能操作游戏
 });
 const ACC_COMMAND_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.command);
 const ACC_DESKTOP_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.desktop);
@@ -69874,7 +69886,7 @@ function claudeSwitchedOffTools(config, desktopOverride = null, { component = tr
   const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
   const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
   return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
-    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
+    ...(wanted ? [...new Set([...accPolicyHiddenToolNames(config, desktopOverride), ...(DesktopHandsHooks.denied?.() || [])])].map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
 }
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
@@ -70191,7 +70203,7 @@ const BRIDGED_READ_TOOLS = new Set([
   // 不弹窗)。它落回默认 'exec':read/edit 子代理拿不到,非 bypass 模式点击前弹窗。纯只读文本定位仍可用 ocr_screen/
   // ocr_image(返回全部词+坐标)或 find_on_screen/find_template(模板匹配,无 click、均无 audit → 仍是 read)。
   'find_template', 'find_all_templates', 'find_on_screen',
-  'ui_inspect', 'ui_find', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
+  'ui_inspect', 'ui_find', 'unreal_look', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
   'read_file', 'file_info', 'clipboard_get', 'clipboard_read', 'get_clipboard',
   // 审计 A10:ACC 里其余【纯读、不点不敲不写】的工具(逐个对过 tools/*.py 的签名)。修前它们落到默认 exec,default 模式下
   // 每次调用都弹窗 —— 而 screenshot 不弹,推荐的「一步感知」observe(截图+UIA+OCR)反而每次弹。
@@ -70480,6 +70492,7 @@ const BRIDGED_TOOL_NAME_TERMS = Object.freeze({
   sequential: ['逐步'], thinking: ['思考', '推理'], diagnostics: ['诊断', '自检'], audit: ['审计日志', '审计'],
   safety: ['安全'], version: ['版本'], ui: ['控件', '界面'],
   'ui step': ['操作控件', '点按钮', '按下按钮', '填输入框'],
+  unreal: ['虚幻', '虚幻引擎', '虚幻编辑器'], 'unreal do': ['虚幻试玩', '操作虚幻', '虚幻里按键'], 'unreal look': ['虚幻日志', '看虚幻', '虚幻画面'],
 });
 // 通用动词与修饰词:只跟上表的词拼成整句,自己撑不起别名(否则「删除」会成为 delete_file 的整句别名,任何带「删除」的查询都加分)。
 const BRIDGED_TOOL_NAME_MODIFIERS = Object.freeze({
@@ -72855,6 +72868,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (effort) args.push('--effort', effort);
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  await DesktopHandsHooks.ready?.(config);
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
@@ -100471,6 +100485,7 @@ function screenshotPlaces(result) {
 
 const DESKTOP_TOOL_HANDLERS = {
   desktop_screenshot: { paths: "conditional", guardNote: '', handler: async (args, ctx) => {
+      const elsewhere = DesktopHandsHooks.looks?.(); if (elsewhere) return elsewhere;   // 13by: the person has lent a screen, and Ruyi looks at that one only
       // outputPath 不是字符串(模型传了数字 / 对象)时 path.resolve 抛 TypeError 变成工具异常:明说参数不对。
       if (args.outputPath != null && typeof args.outputPath !== 'string') return { ok: false, code: 'invalid_args', error: 'outputPath 必须是字符串路径', hint: '省略 outputPath 则存到应用的 generated 目录' };
       // 模型给的 outputPath 与 file_write 同一条解析链(resolveFileToolPath:相对路径接在会话工作区下、~ / %USERPROFILE% 先展开);
@@ -100515,6 +100530,7 @@ const DESKTOP_TOOL_HANDLERS = {
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。
       if (!String(args.path == null ? '' : args.path).trim()) return { ok: false, code: 'invalid_args', error: 'path 不能为空', hint: '传入要打开的文档 / 图片 / 文件夹的完整路径' };
+      const presenting = DesktopHandsHooks.shows?.(); if (presenting) return presenting;   // 13by
       if (await openToolUncDenied(args.path, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
       // 相对路径按工作区解析(同文件工具);文件不在就直说 —— 修前 explorer 找不到也照回 opened。
       const target = await resolveFileToolPath(args.path, ctx);
@@ -100663,6 +100679,7 @@ const NETWORK_TOOL_HANDLERS = {
   browser_open: { paths: null, guardNote: "spawn 默认浏览器(buildBrowserOpenSpawn 无 shell);exec tier 门,不触文件路径", handler: async (args, ctx) => {
       let target = String(args.url || '').trim();
       if (!target) return { ok: false, error: 'url is required', hint: '传一个 http(s) 网址或本地 .html 文件路径' };
+      const presenting = DesktopHandsHooks.shows?.(); if (presenting) return presenting;   // 13by
       // 以 `-` 开头的值会被浏览器当成命令行开关(--renderer-cmd-prefix=… 这类),不是网址。
       if (target.startsWith('-')) return { ok: false, error: 'url 不能以 - 开头', target };
       if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR, target };
@@ -108674,7 +108691,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -136106,7 +136123,12 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 //   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
 //                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
 //   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }. And `allowed`: the `at` of the stop that
-//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away.
+//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away. Since 4.0 `sharing`
+//                        and `presenting`, too.
+//   hands-given.json     4.0: what the person has handed over: { desktop: { at } | null, windows: [{ handle, pid, born, title, process, at }],
+//                        screen: { id, arrangement, at } | null, asked: [arrangement] }. Written here, when the person clicks, and only read by the
+//                        component (utils/sharing.py), which refuses what it needs and was not given: { ok: false, held_back: 'window' | 'desktop' | … }.
+//   hands-back.json      4.0: { windows: [{ handle, pid, at }] }: windows that the person has taken back by using them, or that are gone. Written by the component.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
 // it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
@@ -136125,14 +136147,14 @@ const DesktopHands = (() => {
   const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
-  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
+  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json'), givenFile = () => path.join(folder(), 'hands-given.json'), backFile = () => path.join(folder(), 'hands-back.json');
   // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
   const read = file => {
     try { const row = JSON.parse(fs.readFileSync(file, 'utf8')); return row && typeof row === 'object' ? row : undefined; }
     catch (error) { return error.code === 'ENOENT' ? null : undefined; }
   };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
-  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ocr_click', 'vision_click']);
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'unreal_do']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
   let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
@@ -136177,8 +136199,8 @@ const DesktopHands = (() => {
     }
     return stopped;
   }
-  const status = () => ({ stopped: look() });
-  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
+  const status = () => ({ stopped: look(), share: shared() });
+  const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
     keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
@@ -136188,9 +136210,14 @@ const DesktopHands = (() => {
   }
   function pressed(row) {
     const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    if (why === 'key' && given.desktop) void back('desktop');
+    // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
+    // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
+    const idle = why === 'person' && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
     note = { ...row, why, at };
     stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
     if (!row.kept) keep();
+    if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
     const log = turns => logEvent({ kind: 'desktop_stop_key', why, key: stopped?.key || '', ...turns });
     if (why === 'key') ended = pause(LET_GO_MS).then(() => log(stopAll())).catch(error => log({ error: String(error?.message || error).slice(0, 200) }));
@@ -136212,11 +136239,16 @@ const DesktopHands = (() => {
     }
     return { turns, crews };
   }
-  function lifted() { stopped = note = null; lifts += 1; tell(); }
+  function lifted() {
+    stopped = note = null; lifts += 1;
+    if (held()) { users.clear(); void give(row => { if (row.desktop) row.desktop = mark(); }).catch(notGiven); }   // told to go on: what was handed over holds for the next turn
+    tell();
+  }
   async function lift() {
     await keeping;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
-    await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
+    if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
     silent = '';
@@ -136234,15 +136266,20 @@ const DesktopHands = (() => {
   let timer = null, slow = false, took = 0, until = 0, serving = false;
   function next() {
     clearTimeout(timer); timer = null;
-    const busy = !stopped && (now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop));
+    if (!stopped) over();
+    takenBack();
+    const busy = !stopped && (now() < until || held() || working().some(one => one?.usedDesktop));
     if (!busy && !stopped && !serving) return;
     slow = !busy;
     timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
     timer.unref?.();
   }
   function watch() { until = now() + AFTER_MS; if (!timer || slow) next(); }
-  // 13 at the start of the server.
-  function serve() { serving = true; look(); if (!timer) next(); }
+  // 13 at the start of the server. What was handed over before is taken back: nobody remembers it. A lent screen stays, it says itself when it is gone.
+  function serve() {
+    serving = true; look(); if (!timer) next();
+    give(row => { if (!theirs(row.desktop)) row.desktop = null; row.windows = row.windows.filter(theirs); }, true).catch(notGiven);
+  }
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
@@ -136255,7 +136292,7 @@ const DesktopHands = (() => {
   // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
   const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
   function use(sessionId, runId) {
-    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) one.usedDesktop = true;
+    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) { one.usedDesktop = true; if (given.desktop) users.add(one); }
     watch();
   }
   // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
@@ -136276,8 +136313,21 @@ const DesktopHands = (() => {
     if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
     await ended;
   }
+  // It does not go through the component: its keys carry no signature, so the component would take them for a touch of the person. Where the two share the
+  // desktop only the component types.
+  function kept() {
+    if (lastGoodConfig?.desktopPresenting === true) return { ok: false, held_back: 'presenting', error: '用户正在演示,别人可能看得到屏幕,所以没有按键。先做不用屏幕的事,或者等用户说演示完了。' };
+    return !sharing() ? null : { ok: false, held_back: 'desktop', error: '现在窗口、鼠标和键盘要用户交出来才能用,这个工具不会先问,所以没有按键。改用桌面控制的 ui_step、type_text 或 press_key:它们会说明要用户交出什么。' };
+  }
+  // 12, before a tool of our own shows something on the screen (office_open, browser_open), or looks at it (desktop_screenshot takes whole screens).
+  const shows = () => lastGoodConfig?.desktopPresenting !== true ? null
+    : { ok: false, held_back: 'presenting', error: '用户正在演示,别人可能看得到屏幕,所以没有打开。先做不用屏幕的事,或者等用户说演示完了。' };
+  const looks = () => !(sharing() && given.screen) ? null
+    : { ok: false, held_back: 'not_lent', error: '用户借出了一块屏幕,如意只看那一块,所以没有截图。改用桌面控制的 screenshot:它只截借出的那块。' };
   // 12 keyboard_send_keys, the one tool of our own that presses keys. Returns the refusal while the person has not allowed the desktop again.
   function begin(sessionId, runId) {
+    const mine = refusal() ? null : kept();
+    if (mine) return mine;
     const no = refusal();
     refused(sessionId, runId, DESKTOP, no);
     if (!no) use(sessionId, runId);
@@ -136310,8 +136360,12 @@ const DesktopHands = (() => {
   async function around(bridge, input, ctx, work) {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
-    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); return looked; }
-    void apply(ctx?.config);
+    // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
+    if (strict()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
+      error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
+    if (old) { wants(old, sessionId); return old; }
+    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); wants(looked, sessionId); return looked; }
     const no = refusal(), since = lifts;
     if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
@@ -136319,6 +136373,7 @@ const DesktopHands = (() => {
     saw(who, answer);
     if (answer?.stopped_by_person) { refused(sessionId, runId, DESKTOP, answer); await heard(answer, since, bridge.serverId); }
     else if (answer?.ok !== false) refused(sessionId, runId, DESKTOP, null);
+    wants(answer, sessionId);
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
@@ -136337,9 +136392,11 @@ const DesktopHands = (() => {
     const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
       if (!mine?.has(id)) return;
-      const { server, since, effect } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
+      const { server, since, effect, looked } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
       mine.delete(id);
       if (effect) effect.ok = ok;
+      wants(result, session.id);
+      if (looked) return;
       if (result?.stopped_by_person === true) {
         const answer = { person_took_over: result.person_took_over === true };
         refused(session.id, runId, server, answer); void heard(answer, since);
@@ -136349,7 +136406,11 @@ const DesktopHands = (() => {
     const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
     if (!name.startsWith('mcp__') && !(event.subagentId && isDesktopComponentTool(name, lastGoodConfig))) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
-    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) return;
+    const ours = isDesktopComponentTool(name, lastGoodConfig);
+    if (!(ours || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) {
+      if (ours && sharing() && who && event.id) calls.set(who, (mine || new Map()).set(id, { looked: true }));      // it may say that there is a screen to lend
+      return;
+    }
     if (who && event.id && !mine?.has(id)) {
       const row = { server: serverOf(name, lastGoodConfig), since: lifts };
       // A stop can leave a dispatched call without a result.
@@ -136362,16 +136423,157 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] };
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: config.desktopSharing === true, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+    // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
+    ...(config.desktopSharing === true || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
   const choose = change => (choosing = choosing.then(async () => {
-    if (!fs.existsSync(folder())) return;
+    if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
     for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
     const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
   }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
   const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
-  RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
+  RUYI_EVENTS.subscribe(name => {
+    if (name !== 'config.written') return;
+    void apply(lastGoodConfig);
+    if (!sharing() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
+    else if (told !== JSON.stringify(shared())) tell();
+  });
+
+  // ── What the person hands over (4.0) ──
+  let given = { desktop: null, windows: [], screen: null, asked: [] }, giving = Promise.resolve();
+  let ask = null, asks = 0;                // what Ruyi was refused last: { n, what: 'window' | 'desktop' | 'lost' | 'old', window, sessionId }. The page sends the number back
+  let offer = null;                        // { n, what: 'screen', screens, arrangement }: a second screen that nobody was asked about. It waits until nothing else is asked
+  let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
+  let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
+  const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
+  const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
+  const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
+  // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
+  const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);
+  const named = one => ({ title: clean(one?.title, 120), process: clean(one?.process, 60) });
+  const mark = () => ({ at: stamp(), by: process.pid });
+  const theirs = row => { if (!row?.by || row.by === process.pid) return false; try { process.kill(Number(row.by), 0); return true; } catch (error) { return error.code === 'EPERM'; } };   // given in another Ruyi that runs
+  const held = () => !!given.desktop && !theirs(given.desktop);
+  const notGiven = error => logEvent({ kind: 'desktop_not_given', error: String(error?.code || error).slice(0, 200) });
+  // One of the two rules is on. Then the component has to know them: one from before 4.0 acts without asking.
+  const SHOWS = new Set(['message_box', 'show_notification', 'notify_attention', 'beep', 'play_sound', 'browser_open']);
+  const strict = () => sharing() || lastGoodConfig?.desktopPresenting === true;
+  const unsure = () => {
+    if (!strict()) return false;
+    const row = read(choiceFile()), want = chosen(lastGoodConfig);
+    return DesktopHandsHooks.knowsSharing !== true || ['sharing', 'presenting'].some(key => (row?.[key] === true) !== want[key]);
+  };
+  let asking = null;
+  async function ready(config) {
+    if (!strict()) return;
+    await apply(lastGoodConfig);
+    if (DesktopHandsHooks.knowsSharing === true) return;
+    asking ||= (async () => {
+      const entry = resolveExternalMcpServers(config || lastGoodConfig).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
+      const said = client && await client.callTool('diagnostics', {});
+      if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
+    })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
+    await asking;
+  }
+  // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
+  const denied = () => unsure() ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
+  function shared() {
+    const presenting = lastGoodConfig?.desktopPresenting === true;
+    const asked = ask || offer;
+    const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
+      ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
+    return row;
+  }
+  // One change after the other. `quiet`: nobody has to hear of it. The component reads the file before each act and twice a second.
+  const give = (change, quiet) => (giving = giving.catch(() => {}).then(async () => {
+    if (!fs.existsSync(folder())) { if (quiet) return; throw Object.assign(new Error('the desktop component is not installed'), { code: 'no_component' }); }
+    const row = read(givenFile()), list = value => Array.isArray(value) ? value : [];
+    const next = { desktop: null, screen: null, ...row, windows: list(row?.windows), asked: list(row?.asked).slice(-20) };
+    change(next);
+    if (JSON.stringify(row) !== JSON.stringify(next)) await atomicWriteJson(givenFile(), next);
+    given = next;
+    if (!quiet) tell();
+  }));
+  async function back(part) {
+    if (part !== 'windows' && part !== 'screen') users.clear();
+    if (part === 'all') ask = offer = null;
+    if (part === 'screen' && ask?.what === 'lost') ask = null;
+    await give(row => {
+      if (part === 'desktop' || part === 'all') row.desktop = null;
+      if (part === 'windows' || part === 'all') row.windows = [];
+      if (part === 'screen' || part === 'all') row.screen = null;
+    });
+  }
+  // The person has used a window that they had handed over, or it is gone: the component noticed it.
+  let backs = null;
+  function takenBack() {
+    if (backs || !given.windows.length) return;
+    const rows = read(backFile())?.windows, gone = one => Array.isArray(rows) && rows.some(row => row?.handle === one.handle && row?.pid === one.pid && Number(row.at) >= Number(one.at));
+    if (given.windows.some(gone)) backs = give(row => { row.windows = row.windows.filter(one => !gone(one)); }).catch(notGiven).finally(() => { backs = null; });
+  }
+  // The desktop is handed over for one piece of work: it ends with the turns that used it, or when none has begun after ten minutes. A single window
+  // stays Ruyi's until the person uses it or takes it back.
+  function over() {
+    if (ask && now() - ask.at > 1800000) { ask = null; tell(); }
+    if (!held()) return;
+    const live = working();
+    if (users.size ? [...users].some(one => live.includes(one)) : stamp() - given.desktop.at <= 600) {
+      // Long work: a component that is started now goes by the time in the file.
+      if (users.size && stamp() - given.desktop.at > 300) { given.desktop.at = stamp(); give(row => { if (row.desktop) row.desktop = mark(); }, true).catch(notGiven); }
+      return;
+    }
+    if (users.size) overAt = now();
+    back('desktop').catch(notGiven);
+  }
+  // The answer of a call: what the component was refused, or that there is a second screen that nobody was asked about.
+  function wants(answer, sessionId) {
+    if (!strict() || !answer || typeof answer !== 'object') return;
+    const what = answer.held_back, spare = answer.screens_to_lend, window = answer.window;
+    let next = null;
+    if (sharing() && !given.screen && Array.isArray(spare?.screens) && Number.isInteger(spare.arrangement) && !given.asked.includes(spare.arrangement)) {
+      const screens = spare.screens.filter(one => typeof one?.id === 'string').slice(0, 3).map(({ id, width, height, x, y }) => ({ id: id.slice(0, 80), width: Number(width) || 0, height: Number(height) || 0, x: Number(x) || 0, y: Number(y) || 0 }));
+      if (screens.length) { offer = { n: ++asks, what: 'screen', screens, arrangement: spare.arrangement, sessionId, at: now() }; if (!ask) tell(); }
+    }
+    if (what === 'old_component') next = { what: 'old' };
+    else if (!sharing()) return;
+    else if ((what === 'window' || what === 'not_lent') && Number.isInteger(window?.handle) && Number.isInteger(window?.pid)) next = { what: 'window', window };
+    else if (what === 'desktop') next = { what };
+    else if (what === 'screen' && given.screen) next = { what: 'lost' };
+    if (!next) return;
+    // The same thing once more: the line that the person is looking at stays the same.
+    const same = ask?.what === next.what && ask.window?.handle === next.window?.handle && ask.window?.pid === next.window?.pid;
+    ask = { ...next, n: same ? ask.n : ++asks, sessionId, at: now() };
+    tell();
+  }
+  // What the person said. The window and the screen are those that Ruyi was refused; the page names none, but for the choice between several screens. The
+  // number is that of the question on the page: when another one has taken its place, the click was not meant for that.
+  async function answered(body) {
+    const what = String(body?.what || ''), asked = [ask, offer].find(one => one && one.n === body?.n);
+    if (what === 'back') await back(['desktop', 'windows', 'screen'].includes(body.part) ? body.part : 'all');
+    else if (!asked || what !== 'no' && (what !== asked.what || !sharing())) return false;
+    else {
+      const screen = what === 'screen' ? asked.screens.find(one => one.id === body.screen) : null;
+      if (what === 'screen' && !screen || !['no', 'window', 'desktop', 'screen'].includes(what)) return false;
+      const settle = value => { if (asked.what === 'screen') offer = value; else if (!ask || ask === asked) ask = value; };
+      settle(null);
+      try {
+        await give(row => {
+          if (what === 'no') { if (asked.what === 'screen') row.asked.push(asked.arrangement); }
+          else if (what === 'desktop') { users.clear(); row.desktop = mark(); }
+          else if (what === 'screen') row.screen = { id: screen.id, arrangement: asked.arrangement, at: stamp() };
+          else {
+            const { handle, pid, born } = asked.window;
+            row.windows = [...row.windows.filter(one => !(one?.handle === handle && one?.pid === pid)), { handle, pid, born: Number(born) || null, ...named(asked.window), ...mark() }].slice(-30);
+          }
+        });
+      } catch (error) { settle(asked); throw error; }      // nothing was handed over: the question stands, and the next click tries again
+      if (what === 'desktop') watch();
+    }
+    logEvent({ kind: 'desktop_given', what, part: String(body?.part || '').slice(0, 20) });
+    return true;
+  }
 
   // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only. This is no lock against a turn that may run commands: such
   // a turn can delete the file (look writes it again), and can do to it whatever the person can.
@@ -136381,10 +136583,17 @@ const DesktopHands = (() => {
       catch (error) { send(res, apiFailure('desktop.resume_failed', { code: String(error?.code || 'error') }, 'the note of the stop could not be removed', 500)); }
       return true;
     }
+    if (req.method === 'POST' && pathname === '/api/desktop-hands/give') {
+      try {
+        const done = await answered(await readJsonBody(req));
+        send(res, done ? json({ ok: true, ...status() }) : apiFailure('desktop.nothing_asked', {}, 'nothing was asked for, or it is over by now', 409));
+      } catch (error) { send(res, apiFailure('desktop.give_failed', { code: String(error?.code || 'error') }, 'what was handed over could not be written down', 500)); }
+      return true;
+    }
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.

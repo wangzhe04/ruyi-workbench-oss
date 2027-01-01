@@ -10,13 +10,13 @@ from ai_computer_control.utils import front, screens
 from ai_computer_control.utils.hands import ACTS, HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
-_NON_BATCHABLE = {"batch_actions", "macro_run"}
+_NON_BATCHABLE = {"batch_actions", "macro_run", "ui_steps", "unreal_do"}
 # After one of these steps another window may be in front because the step has brought it there or was waiting for it. All others type, look or
 # work elsewhere: the keys after them still belong to the window that got the letters.
 _BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_navigate", "browser_click", "browser_type", "browser_execute_js",
                    "browser_switch_tab", "browser_close"}) \
     - {"type_text", "press_key", "hotkey", "set_clipboard", "set_clipboard_image", "mouse_move", "mouse_scroll", "scroll_at", "move_window",
-       "resize_window", "set_window_topmost"}
+       "resize_window", "set_window_topmost"} - _NON_BATCHABLE
 
 
 def _verified_action(args):
@@ -161,7 +161,7 @@ def _astray(res, ok) -> str | None:
     """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, the right window was not in front when
     Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
     if not isinstance(res, dict) or not (res.get("needs_confirm") or res.get("code") == "file_exists"
-                                         or res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
+                                         or res.get("arrangement_changed") or res.get("held_back") or "window_changed" in res or res.get("clicked") is False
                                          or res.get("input_rejected") or not ok and res.get("reached") is False):
         return None
     return res.get("click_error") or res.get("error") or res.get("warning") or res.get("message") or "the step did not complete"
@@ -238,6 +238,9 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
                              "results": results})
     if astray:
         out["error"] = f"the batch ended at step {i} ({name}), and nothing after it was sent: {astray}"
+    last = results[-1].get("result") if results else None
+    if isinstance(last, dict) and last.get("held_back"):      # the workbench asks the person for it
+        out.update({key: last[key] for key in ("held_back", "window", "hint") if key in last})
     if results and isinstance(results[-1].get("result"), dict) and results[-1]["result"].get("stopped_by_person"):
         out.update(HANDS.answer(Stopped("person" if results[-1]["result"].get("person_took_over") else "key")))
     return out

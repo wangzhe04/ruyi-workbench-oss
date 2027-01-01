@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T06:30:21.630Z",
+  "generatedAt": "2027-01-01T07:09:40.510Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -26,10 +26,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 198,
-    "decisionPoints": 209,
+    "routeAuthEntries": 199,
+    "decisionPoints": 210,
     "byKind": {
-      "exact": 184,
+      "exact": 185,
       "prefix": 13,
       "regex": 12
     },
@@ -531,6 +531,12 @@
       "m": "POST",
       "p": "/api/stop",
       "auth": "token-browser",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/desktop-hands/give",
+      "auth": "token",
       "prefix": false
     },
     {
@@ -1812,6 +1818,7 @@
         "dev-harness\\unit\\claude-settings-bypass-sync.test.js",
         "dev-harness\\unit\\context-compact-trigger.test.js",
         "dev-harness\\unit\\credential-config-upgrade.test.js",
+        "dev-harness\\unit\\desktop-sharing.test.js",
         "dev-harness\\unit\\first-chat-provider-default.test.js",
         "dev-harness\\unit\\first-service.test.js",
         "dev-harness\\unit\\http-admission.test.js",
@@ -4772,6 +4779,22 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\desktop-stop-key.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/desktop-hands/give",
+      "file": "13by-desktop-hands.js",
+      "handler": "DesktopHands",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "13by-desktop-hands.js",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\desktop-sharing.test.js"
       ]
     },
     {

@@ -41,7 +41,7 @@ class Control:
     # as the accessibility interface shows it: what was read stays as it was, like the cached properties there
     def BuildUpdatedCache(self, _):  # noqa: N802
         self.program.looks += 1
-        if self not in self.program.all():
+        if not any(self in self.program.all(top) for top in (self.program.root, *(one for handle, one in self.program.others.items() if isinstance(one, Control) and self.program.desk.exists(handle)))):
             error = OSError("gone")
             error.hresult = -2147220991
             raise error

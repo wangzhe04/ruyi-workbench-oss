@@ -53,7 +53,7 @@ def _elsewhere(window: dict, rect) -> dict:
     r, here = window.get("rect"), screens.now()
     rect = rect or r and (r["left"], r["top"], r["width"], r["height"])
     screen = here.holding(rect) if rect else None
-    if not screen or screen is here.main:
+    if not screen or screen is here.main or screens.lent(here):
         return {}
     region = ",".join(map(str, screen.rect))
     return {"look_at": {"monitor": screen.number, "region": region,

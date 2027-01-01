@@ -5,7 +5,7 @@
   "summary": {
     "modules": 208,
     "providedSymbols": 6434,
-    "requiredSymbols": 6673,
+    "requiredSymbols": 6681,
     "edges": 1498,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -8156,6 +8156,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "EventStreamHooks",
           "kinds": [
             "read"
@@ -9497,6 +9504,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
           "kinds": [
             "read"
           ]
@@ -13344,6 +13358,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -45675,6 +45696,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -45731,7 +45759,21 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "getMcpClient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "invalidateMcpRuntime",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
           "kinds": [
             "call"
           ]
@@ -45746,6 +45788,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -45781,6 +45830,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
           ]
@@ -57795,6 +57851,7 @@
       "to": "00-boot.js",
       "symbols": [
         "AwakeTime",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "ObservationRecoveryHooks",
@@ -58222,6 +58279,7 @@
         "AGENT_LIMITS",
         "APP_NAME",
         "DEFAULT_PORT",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "OVERLAY_ID",
         "RUYI_EVENTS",
@@ -59174,6 +59232,7 @@
       "symbols": [
         "AGENT_LIMITS",
         "AwakeTime",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "RUYI_EVENTS",
@@ -66581,6 +66640,7 @@
       "symbols": [
         "atomicWriteJson",
         "lastGoodConfig",
+        "readJsonBody",
         "send"
       ],
       "direction": "backward"
@@ -66617,9 +66677,12 @@
       "from": "13by-desktop-hands.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "getMcpClient",
         "invalidateMcpRuntime",
+        "isEquivalentDesktopAccServer",
         "logEvent",
         "requestSessionExecutionStop",
+        "resolveExternalMcpServers",
         "sessionExecutionSnapshot",
         "turnSettlers"
       ],
@@ -66638,6 +66701,7 @@
       "from": "13by-desktop-hands.js",
       "to": "07-autonomy.js",
       "symbols": [
+        "DESKTOP_MCP_SERVER_ID",
         "activeAgentRuns"
       ],
       "direction": "backward"

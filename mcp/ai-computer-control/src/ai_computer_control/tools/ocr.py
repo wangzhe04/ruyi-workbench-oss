@@ -585,6 +585,9 @@ async def _ocr_screen_words(region: str | None, lang: str | None) -> dict:
         return _unavailable()
     bbox = None
     ox = oy = 0
+    lent = screens.lent(screens.now())
+    if not region and lent:
+        region = ",".join(map(str, lent.rect))
     if region:
         try:
             x, y, w, h = (int(v) for v in region.split(","))
