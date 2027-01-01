@@ -951,7 +951,7 @@ function stewardExemptStructuredClose(call) {
 // 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
 const STEWARD_FINAL_PRESS = (() => {
   const zh = (words, after = '') => `(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去)?并?(?:${words})(?:${after ? after + '|' : ''}并?(?:关闭|退出|离开|继续|返回)|了|吧)?`;
-  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue))){0,4}`;
+  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue))){0,9}`;
   const whole = (...ways) => new RegExp(`^(?:${ways.join('|')})$`, 'i');
   const THINGS = '(?:全部|所有)?(?:这|该|此|所选|选中|选定|已选)?的?(?:一|\\d+)?(?:个|项|条|行|列|封|张|份)?(?:文件夹?|项目?|行|列|条目|邮件|消息|记录|对话|会话|联系人|照片|图片|视频|表格?|页面?|内容|数据|草稿|评论|账号|程序|应用|软件|全部|所有)?';
   const THINGS_EN = '(?:the|this|these|that|it|all|selected|my|your|\\d+|files?|folders?|items?|rows?|columns?|messages?|e-?mails?|photos?|images?|records?|contacts?|comments?|drafts?|accounts?|apps?|programs?|from (?:list|library))';
@@ -983,7 +983,7 @@ function stewardPressedWords(call) {
 }
 // answers:「是」答的是什么。那是一句问话,不是按钮的名字,所以带着这些字就算。
 const STEWARD_FINAL_ASKED = Object.freeze({
-  always: Object.freeze({ delete_data: /不保存|放弃|永久|彻底|清空|抹掉|格式化|don.?t save|discard|empty|erase|wipe|permanent|forever|\bformat\b/i, spend_money: /付款|支付(?!宝)|购买|下单|结算|转账|汇款|充值|续费|退款|订单|\b(?:pay|buy|purchase|donate|check ?out|order|transfer|money|refund|renew|top up)\b/i }),
+  always: Object.freeze({ delete_data: /不保存|放弃|永久|彻底|清空|抹掉|格式化|don.?t save|discard|empty|erase|wipe|permanent|forever|\bformat\b/i, spend_money: /付款|支付(?!宝)|购买|下单|结算|转账|汇款|充值|续费|退款|订单|\b(?:pay|payment|buy|purchase|donate|check ?out|order|transfer|money|refund|renew|top up)\b/i }),
   spoken: Object.freeze({ delete_data: /删除|移除|卸载|覆盖|替换|注销|\b(?:deletes?|remove|uninstall|overwrite|replace)\b/i, outbound_send: /发送|发出|发布|发表|提交|\b(?:send|submit|publish|post)\b/i }),
 });
 function stewardPresses(call, column) {

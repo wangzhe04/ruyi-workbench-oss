@@ -17218,13 +17218,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "UNANSWERED_NOTE",
           "kinds": [
             "read"

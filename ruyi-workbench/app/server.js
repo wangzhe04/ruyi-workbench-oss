@@ -59567,7 +59567,7 @@ function stewardExemptStructuredClose(call) {
 // 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
 const STEWARD_FINAL_PRESS = (() => {
   const zh = (words, after = '') => `(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去)?并?(?:${words})(?:${after ? after + '|' : ''}并?(?:关闭|退出|离开|继续|返回)|了|吧)?`;
-  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue))){0,4}`;
+  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue))){0,9}`;
   const whole = (...ways) => new RegExp(`^(?:${ways.join('|')})$`, 'i');
   const THINGS = '(?:全部|所有)?(?:这|该|此|所选|选中|选定|已选)?的?(?:一|\\d+)?(?:个|项|条|行|列|封|张|份)?(?:文件夹?|项目?|行|列|条目|邮件|消息|记录|对话|会话|联系人|照片|图片|视频|表格?|页面?|内容|数据|草稿|评论|账号|程序|应用|软件|全部|所有)?';
   const THINGS_EN = '(?:the|this|these|that|it|all|selected|my|your|\\d+|files?|folders?|items?|rows?|columns?|messages?|e-?mails?|photos?|images?|records?|contacts?|comments?|drafts?|accounts?|apps?|programs?|from (?:list|library))';
@@ -59599,7 +59599,7 @@ function stewardPressedWords(call) {
 }
 // answers:「是」答的是什么。那是一句问话,不是按钮的名字,所以带着这些字就算。
 const STEWARD_FINAL_ASKED = Object.freeze({
-  always: Object.freeze({ delete_data: /不保存|放弃|永久|彻底|清空|抹掉|格式化|don.?t save|discard|empty|erase|wipe|permanent|forever|\bformat\b/i, spend_money: /付款|支付(?!宝)|购买|下单|结算|转账|汇款|充值|续费|退款|订单|\b(?:pay|buy|purchase|donate|check ?out|order|transfer|money|refund|renew|top up)\b/i }),
+  always: Object.freeze({ delete_data: /不保存|放弃|永久|彻底|清空|抹掉|格式化|don.?t save|discard|empty|erase|wipe|permanent|forever|\bformat\b/i, spend_money: /付款|支付(?!宝)|购买|下单|结算|转账|汇款|充值|续费|退款|订单|\b(?:pay|payment|buy|purchase|donate|check ?out|order|transfer|money|refund|renew|top up)\b/i }),
   spoken: Object.freeze({ delete_data: /删除|移除|卸载|覆盖|替换|注销|\b(?:deletes?|remove|uninstall|overwrite|replace)\b/i, outbound_send: /发送|发出|发布|发表|提交|\b(?:send|submit|publish|post)\b/i }),
 });
 function stewardPresses(call, column) {
@@ -79371,7 +79371,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 角色库/路由预检里的 await 期间线程可能被删除。复检与注册在同一同步段,删除必能看见并停止已注册的 run。
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0, runId };
   if (dispatch) dispatch.assert(dispatchFence);
-  runtime.spoken = turnSettlers.get(run.sessionId)?.spoken === true;      // 13by: what the person has said aloud counts for the helpers of that turn, too, also when it has ended
+  DesktopHandsHooks.joins?.(runtime);      // what the person has said aloud counts for the helpers of that turn, too
   activeAgentRuns.set(runId, runtime);
   // 已登记为运行中:launchPersistedAgentRun 等的就是这一刻(见那边的注释)。
   if (!retryPlan && typeof onRegistered === 'function') { try { onRegistered(); } catch { /* 回调失败不影响运行 */ } }
@@ -138206,7 +138206,7 @@ const DesktopHands = (() => {
       if (!row.kept) silent = '';
       if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; early = new WeakMap(); }   // ours was lifted elsewhere, this is the next one
       if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
-      else if (!row.kept || person !== (stopped.why === 'person')) keep();
+      else if (!row.kept || person !== (stopped.why === 'person') || other && Number(row.at) < note.at) keep();      // ours is the later one
       else note = row;   // as another Ruyi may have written it
     } else if (over && stopped) {
       const choice = read(choiceFile());
@@ -138243,11 +138243,11 @@ const DesktopHands = (() => {
     let answers = await seen(); if (lifting) { await soon(lifting); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
     const none = { letGo: false, lifts };
     if (again !== undefined && again !== lifts) return none;
-    if (stopped) {
+    if (stopped && !lifting) {
       if (stopped.why !== 'person' || stopped.said) return none;
       note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
       await soon(keeping); keep(); tell();
-    } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
+    } else if (!stopped && !inUse()) { for (const one of working()) early.set(one, now()); return none; } else {      // also while the disk still holds up the lifting of an earlier stop: this one is another
       const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
       if (answers) atOnce(row);
       pressed(row);
@@ -138257,6 +138257,12 @@ const DesktopHands = (() => {
     return { letGo: there, lifts, ...(there ? {} : { late: true }) };
   }
   const soon = work => Promise.race([Promise.resolve(work).catch(() => {}), pause(2000)]);      // the disk may hang
+  // 09: a helper begins. What was said aloud to its turn was said to it as well, also when it works on after the turn; and so was a "stop" that no act has met yet.
+  function joins(live) {
+    const turn = turnSettlers.get(live.run.sessionId), one = live.run.turnSeq <= turn?.turnSeqAtStart ? null : turn;      // an earlier one that is taken up again is none of this turn
+    live.spoken = one?.spoken === true;
+    if (early.has(one)) early.set(live, early.get(one));
+  }
   // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
   function follows(sessionId, from) {
     const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
@@ -138311,10 +138317,11 @@ const DesktopHands = (() => {
   async function lift() {
     const was = note, another = () => Boolean(note) && (note.at !== was?.at || Boolean(note.said) !== Boolean(was?.said));      // stopped once more while the disk was waited for: that was not allowed
     await keeping; if (another()) return;
-    if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
+    if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: was.at } : row);
     if (another()) return;
     const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
     if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    if (another()) { filed = 0; atOnce(note); keep(); tell(); return; }      // the file that went may have been the new one
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
     silent = '';
@@ -138573,6 +138580,7 @@ const DesktopHands = (() => {
     if (!ending) { ending = setInterval(mind, 300); ending.unref?.(); }
     await Promise.race([ready(lastGoodConfig), pause(3000)]);
     if (told !== JSON.stringify(shared())) tell();
+    if (turnSettlers.get(sessionId) !== one) await spoken(sessionId);      // another turn has begun meanwhile, and the words go to that one
   }
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
@@ -138725,7 +138733,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, joins, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.

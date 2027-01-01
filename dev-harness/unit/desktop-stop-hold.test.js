@@ -172,6 +172,18 @@ test('"stop" is said while an earlier stop is being lifted and the disk hangs: t
   await sleep(1000); assert.equal(hands.status().stopped?.said, true); assert.equal(file()?.said, true);
 });
 
+test('the same when the earlier one was said, too, or was the key, and when the file itself cannot be removed yet', async () => {
+  for (const first of [{ why: 'person', said: true }, { why: 'key' }]) for (const hangs of ['hands.json', 'hands-stopped.json']) {
+    const what = `${first.why}, ${hangs} hangs`, at = seconds() - 3; turnSettlers.clear(); turn(); await call({ ok: true }); put({ ...first, at, kept: true }); assert.ok(hands.status().stopped, what); let free;
+    const gate = new Promise(go => { free = go; }), remove = fs.promises.rm, undo = hangs === 'hands.json' ? api.__eval('gate => { const write = atomicWriteJson; atomicWriteJson = async (file, ...rest) => { if (/hands\\.json$/.test(file)) await gate; return write(file, ...rest); }; return () => { atomicWriteJson = write; }; }')(gate) : () => { fs.promises.rm = remove; };
+    if (hangs !== 'hands.json') fs.promises.rm = async (file, ...rest) => { if (file === FILE) await gate; return remove(file, ...rest); };
+    api.__eval('lastGoodConfig = { desktopStopKey: "ctrl-alt-esc" }');
+    try { const lifting = hands.resume(); await sleep(50); const out = await hands.quiet(); assert.ok(out.letGo || out.late, what); free(); const end = await lifting; assert.ok(end.stopped, 'the button was for the one before: ' + what); } finally { free(); undo(); }
+    turnSettlers.clear(); turn(); assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, what);
+    await sleep(700); assert.deepEqual([hands.status().stopped?.said, file()?.said, file()?.at > at], [true, true, true], what); await hands.resume(); assert.equal(file(), null, what);
+  }
+});
+
 test('a second press that is seen before the end of the first one counts as a press', async () => {
   const at = seconds(); put({ at, kept: true }); hands.status(); await sleep(120); turn().usedDesktop = true; stops.length = 0;
   fs.writeFileSync(CHOICE, JSON.stringify({ allowed: at })); put({ at: at + 5 }); hands.status();     // lifted elsewhere, pressed again, one look
@@ -218,6 +230,10 @@ test('"stop" is said before the first step: that step is not taken, and nothing 
     const does = (answer, id) => call(answer, 'mouse_click', 'ai-computer-control', id);
     quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('t1'); hands.follows('t1', 'steward');
     assert.equal((await does(() => assert.fail('the first step is not taken'), 't1')).stopped_by_person, true); assert.equal(hands.status().stopped.said, true);
+    // A helper in the background that begins after the word: said to its turn is said to it.
+    await hands.resume(); quietly(); turnSettlers.clear(); turn().turnSeqAtStart = 3; await hands.quiet(); const live = { run: { sessionId: 's', background: true, turnSeq: 4 } }, old = { run: { sessionId: 's', background: true, turnSeq: 3 } }; hands.joins(live); hands.joins(old);
+    activeAgentRuns.set('old', old); assert.equal((await hands.around({ serverId: 'ai-computer-control', toolName: 'mouse_click' }, {}, { sessionId: 's', runId: 'old', config: {} }, async () => ({ ok: true }))).ok, true, 'one of an earlier turn that is taken up again has not'); activeAgentRuns.clear(); quietly(); activeAgentRuns.set('later', live);
+    assert.equal((await hands.around({ serverId: 'ai-computer-control', toolName: 'mouse_click' }, {}, { sessionId: 's', runId: 'later', config: {} }, async () => assert.fail('never reaches the component'))).stopped_by_person, true); activeAgentRuns.delete('later');
     await hands.resume(); quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('steward'); turn('t2'); hands.follows('t2', 'steward'); assert.equal((await does({ ok: true }, 't2')).ok, true);
   } finally { performance.now = clock; }
 });

@@ -244,6 +244,13 @@ test('the first spoken words find out whether the component knows the rule, befo
   } finally { undo(); }
 });
 
+test('another turn takes the place of the one they were spoken into, while the rule is written: the words go to that one, and it counts as spoken', async () => {
+  settings(TALK); turnSettlers.clear(); turn('s'); await until(() => rule()[0] === false); let free, held = false; const gate = new Promise(go => { free = go; });
+  const undo = api.__eval('(gate, seen) => { const write = atomicWriteJson; atomicWriteJson = async (file, ...rest) => { if (/hands\\.json$/.test(file)) { seen(); await gate; } return write(file, ...rest); }; return () => { atomicWriteJson = write; }; }')(gate, () => { held = true; });
+  try { const done = hands.spoken('s'); assert.ok(await until(() => held)); const next = turn('s'); free(); await done; assert.equal(next.spoken, true); assert.equal(rule()[0], true, 'and the rule holds before it gets them'); } finally { undo(); }
+  turnSettlers.clear();
+});
+
 test('an answer to a question that was said counts as said, before the turn goes on with it', async () => {
   const log = [], undo = api.__eval(`log => { const was = [decideIntervention, stewardRelayChannelFor, DesktopHandsHooks.spoken]; decideIntervention = async () => { log.push('answered'); return { status: 200, body: { ok: true } }; };
     stewardRelayChannelFor = () => ({ channel: 'answer', questionId: 'q', questions: [{ question: 'which?' }] }); DesktopHandsHooks.spoken = async id => { log.push('spoken ' + id); };

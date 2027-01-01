@@ -78,7 +78,7 @@ const DesktopHands = (() => {
       if (!row.kept) silent = '';
       if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; early = new WeakMap(); }   // ours was lifted elsewhere, this is the next one
       if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
-      else if (!row.kept || person !== (stopped.why === 'person')) keep();
+      else if (!row.kept || person !== (stopped.why === 'person') || other && Number(row.at) < note.at) keep();      // ours is the later one
       else note = row;   // as another Ruyi may have written it
     } else if (over && stopped) {
       const choice = read(choiceFile());
@@ -115,11 +115,11 @@ const DesktopHands = (() => {
     let answers = await seen(); if (lifting) { await soon(lifting); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
     const none = { letGo: false, lifts };
     if (again !== undefined && again !== lifts) return none;
-    if (stopped) {
+    if (stopped && !lifting) {
       if (stopped.why !== 'person' || stopped.said) return none;
       note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
       await soon(keeping); keep(); tell();
-    } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
+    } else if (!stopped && !inUse()) { for (const one of working()) early.set(one, now()); return none; } else {      // also while the disk still holds up the lifting of an earlier stop: this one is another
       const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
       if (answers) atOnce(row);
       pressed(row);
@@ -129,6 +129,12 @@ const DesktopHands = (() => {
     return { letGo: there, lifts, ...(there ? {} : { late: true }) };
   }
   const soon = work => Promise.race([Promise.resolve(work).catch(() => {}), pause(2000)]);      // the disk may hang
+  // 09: a helper begins. What was said aloud to its turn was said to it as well, also when it works on after the turn; and so was a "stop" that no act has met yet.
+  function joins(live) {
+    const turn = turnSettlers.get(live.run.sessionId), one = live.run.turnSeq <= turn?.turnSeqAtStart ? null : turn;      // an earlier one that is taken up again is none of this turn
+    live.spoken = one?.spoken === true;
+    if (early.has(one)) early.set(live, early.get(one));
+  }
   // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
   function follows(sessionId, from) {
     const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
@@ -183,10 +189,11 @@ const DesktopHands = (() => {
   async function lift() {
     const was = note, another = () => Boolean(note) && (note.at !== was?.at || Boolean(note.said) !== Boolean(was?.said));      // stopped once more while the disk was waited for: that was not allowed
     await keeping; if (another()) return;
-    if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
+    if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: was.at } : row);
     if (another()) return;
     const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
     if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    if (another()) { filed = 0; atOnce(note); keep(); tell(); return; }      // the file that went may have been the new one
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
     silent = '';
@@ -445,6 +452,7 @@ const DesktopHands = (() => {
     if (!ending) { ending = setInterval(mind, 300); ending.unref?.(); }
     await Promise.race([ready(lastGoodConfig), pause(3000)]);
     if (told !== JSON.stringify(shared())) tell();
+    if (turnSettlers.get(sessionId) !== one) await spoken(sessionId);      // another turn has begun meanwhile, and the words go to that one
   }
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
@@ -597,5 +605,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, joins, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
