@@ -63,7 +63,6 @@ node dev-harness/<改动相关>.e2e.js             # 单件:末行 ... E2E: ALL 
 |---|---|---|
 | `docs/architecture/route-inventory.{json,md}` | `node dev-harness/route-inventory.js` | `route-inventory.static.e2e.js` |
 | `docs/architecture/module-dependency-graph.{json,md}`、`app/src/module-contracts.json` | `node dev-harness/module-dependency-graph.js --write` | `module-dependency-graph.static.e2e.js` |
-| `docs/architecture/privacy-egress-inventory.{json,md}`（新加往外连的调用，先在 `dev-harness/lib/egress-places.js` 写明谁收到什么） | `node dev-harness/egress-inventory.js` | `privacy-egress-inventory.static.e2e.js` |
 | `facts.json` | `node dev-harness/facts-generate.js` | `facts.static.e2e.js` |
 
 生成物**不记 `app/src` 行号**(锚是模块/符号/路由/所在顶层函数名),增删注释或空行不会让它们漂移,放心加注释;
