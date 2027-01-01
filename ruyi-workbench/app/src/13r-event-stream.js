@@ -220,7 +220,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────

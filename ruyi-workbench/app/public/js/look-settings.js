@@ -8,7 +8,8 @@ import { createMoves } from './look-moves.js';
 import { settingsLines } from './look-settings-lines.js';
 import { modelTable } from './model-table.js';
 import { rightsTable } from './steward-rights.js';
-import { findSettings } from './look-settings-search.js';
+import { findSettings, otherNames, rankOf } from './look-settings-search.js';
+import { moreDoors, openDoor, sizeNote } from './look-settings-doors.js';
 
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
@@ -67,7 +68,7 @@ function land(node) {
 
 // A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
 // Only immediate controls travel to a line. Restore them before looking up a field or navigating.
-export function openLookSettings(modal, state, switchTab, onWritten, refresh, save) {
+export function openLookSettings(modal, state, switchTab, onWritten, refresh, save, close) {
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
@@ -210,9 +211,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     list.hidden = Boolean(query); count.textContent = '';
     if (!query) return;
     for (const row of rows.values()) {
-      const titles = [row.name.textContent];
-      if (row.id === 'appearance') titles.push(t('look.settings.system'));
-      if (!titles.some(title => title.toLowerCase().includes(query.toLowerCase()))) continue;
+      if (rankOf(query, row.name.textContent, otherNames(t, 'line.' + row.id) + (row.id === 'appearance' ? ' ' + t('look.settings.system') : '')) < 0) continue;
       results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
     }
     for (const { name, tab, title, target } of findSettings(document, t, query)) {
@@ -224,7 +223,12 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
       if (name !== title) result.append(el('span', '', title));
       results.append(result);
     }
-    count.textContent = results.childElementCount ? tCount('look.settings.matches', results.childElementCount) : t('look.settings.none');
+    for (const { name, item } of moreDoors(document, t, query)) {
+      const result = button(name, () => openDoor(document, close, item));
+      result.append(el('span', '', t('common.more'))); results.append(result);
+    }
+    const note = sizeNote(t, query), hits = results.childElementCount;   // the note is no result: it stands with the number of them, where it is read out and the keys do not stop
+    count.textContent = [hits ? tCount('look.settings.matches', hits) : note ? '' : t('look.settings.none'), note].filter(Boolean).join(' · ');
   }
   function clear() { search.value = ''; find(); search.focus(); }
   listen(search, 'input', find);

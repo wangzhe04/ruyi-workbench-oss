@@ -43,7 +43,7 @@ import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { agentCliMeta, agentCliRetired, agentCliShown, agentCliState, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
-import { modelStateOf, noteFirstChoice, threadRouteOf, unroutedRoute } from './model-choice.js';
+import { modelStateOf, newTaskPatch, noteFirstChoice, threadRouteOf, unroutedRoute } from './model-choice.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
@@ -857,9 +857,9 @@ export function createQuickSwitchChips({
   async function setAsNewDefault(route) {
     const pid = route.engine === 'openai' ? String(route.providerId || '') : '';
     const model = String(route.model || '');
-    const patch = pid
+    const patch = quiet() && newTaskPatch(config(), route, true) || (pid
       ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } }
-      : { activeProvider: 'claude-cli', agentCliType: offeredAgentCli(route.agentCliType), model };
+      : { activeProvider: 'claude-cli', agentCliType: offeredAgentCli(route.agentCliType), model });
     try {
       const response = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
       if (!response || !response.config) {

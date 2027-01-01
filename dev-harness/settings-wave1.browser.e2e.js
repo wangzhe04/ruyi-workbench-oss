@@ -267,7 +267,8 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
 
     /* ═════════ W5 Agent 角色页:未保存修改不丢、范围切换要确认、保存不固化内置角色 ═════════ */
     await switchTab('agents');
-    ok(Boolean(await fx.waitForEval(`document.querySelectorAll('#agentRoleEditorList .agent-role-edit-card').length >= 3 ? 1 : null`, 150)), 'W5a 角色页列出了内置角色');
+    // The first look at the list of connectors seeks a Python for the desktop control, and the server answers nobody meanwhile: up to three times 4 s where it is not in memory yet.
+    ok(Boolean(await fx.waitForEval(`document.querySelectorAll('#agentRoleEditorList .agent-role-edit-card').length >= 3 ? 1 : null`)), 'W5a 角色页列出了内置角色');
     const cardCount = await ev(`document.querySelectorAll('#agentRoleEditorList .agent-role-edit-card').length`);
     // 摘要行不印原始枚举(Explorer · read · plan)
     const summary = await ev(`document.querySelector('#agentRoleEditorList .agent-role-edit-card summary').textContent`);

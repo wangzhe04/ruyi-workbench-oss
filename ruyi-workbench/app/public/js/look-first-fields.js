@@ -4,6 +4,7 @@ import { el, presetDisplayLabel } from './util.js';
 import { t } from './i18n.js';
 import { splitAddress } from './first-service.js';
 import { providerApiStyleMeta } from './provider-api-styles.js';
+import { nameFollowsAddress } from './service-names.js';
 
 function fold(key, ...parts) {
   const node = el('details');
@@ -43,10 +44,11 @@ function summaryRow(key, value, ...controls) {
   return row;
 }
 
-export function firstFields(p, create, changed, { local, presets, switchLocal, compact, simple }) {
+export function firstFields(p, create, changed, { local, presets, switchLocal, compact, simple, services }) {
   const host = el('div', 'first-fields');
   const { bi, ki, keyWrap, styleLbl, conn, urlNote, anthropicBox, labelIn, modelListB } = create(p, changed);
   labelIn.maxLength = 80;
+  nameFollowsAddress({ draft: p, name: labelIn, address: bi, services });
   const model = el('input'), list = el('datalist');
   list.id = 'first-models'; model.setAttribute('list', list.id);
   model.value = p.model; model.placeholder = t('look.first.findModel');

@@ -22,7 +22,7 @@ import { createOnboardingWizardDomain, registerOnboardingWizard, shouldShowOnboa
 import { createHelpViewerDomain, registerHelpViewer } from './help-viewer.js';
 // 118b: 体检项的人话映射(纯函数)。首跑卡的「体检摘要」与设置页的体检行读同一张表。
 import { healthSummaryText } from './health-i18n.js';
-import { providerDraftFromPreset } from './provider-settings.js';
+import { providerDraftFromPreset } from './provider-settings.js'; import { nameNewService } from './service-names.js';
 import { normalizeProviderDraftEndpoint, providerTestErrorText } from './provider-settings.js';
 import {
   activeTurnUserIsPersisted,
@@ -355,7 +355,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   apiErrText,
   getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
-  providerDraftFromPreset, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
+  providerDraftFromPreset, nameService: nameNewService, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
