@@ -35,7 +35,7 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 import { confirmDanger } from './confirm-panel.js';
 import { privacyFailure } from './privacy-failure.js';
 import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, looksLikeRawPayload, WITH_DETAIL } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
-import { namedProviderId, splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
+import { namedProviderId, splitTurnFailure, turnErrorView, turnSentence } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { isProviderApiStyle, providerApiStyleMeta } from './provider-api-styles.js';
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
@@ -1053,16 +1053,16 @@ function stewardFailureView(errorClass, raw, config, receipt) {
   const matches = label ? providers.filter(p => p && (p.id === label || p.label === label)) : [];
   const providerId = id || (last ? (matches.length === 1 ? matches[0].id : '') : namedProviderId(raw, providers)
     || (!split.provider ? cfg.stewardProviderId || cfg.activeProvider : '')) || '';
-  const provider = label || id || split.provider;
+  const provider = label || providers.find(p => p && p.id === id)?.label || id || split.provider;   // the name the person gave it, not its id
   return { ...view, providerId, provider, status, signature: JSON.stringify([view.kind, providerId || provider, status]) };
 }
 
 function failureSentence(view, t, dispatched) {
-  const params = { provider: receiptName(view.provider, t) || t('error.turn.thisProvider') };
+  const name = receiptName(view.provider, t);
   const next = dispatched ? 'stewardShell.chat.checkDispatch'
     : view.kind === 'rejected' ? 'stewardShell.chat.failedProviderNext' : view.nextKey;
   const code = view.status ? ' (HTTP ' + view.status + ')' : '';
-  return t(view.titleKey, params) + code + t('common.sentenceStop') + t(next, params);
+  return turnSentence(t, view.titleKey, name) + code + t('common.sentenceStop') + turnSentence(t, next, name);
 }
 
 function storedFailureView(message, config) {

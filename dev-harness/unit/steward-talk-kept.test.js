@@ -2055,3 +2055,13 @@ test('three thousand threads: a hundred rows are drawn, the rest when somebody s
   assert.deepEqual([options().length, markedRow()], [3001, 'thread 2999'], 'up from the first row leads to the last');
   type('@thread 2999'); await tick(); assert.equal(options().length, 1);
 });
+
+test('a failure of the steward names the service as the person calls it, and reads right without a name', async () => {
+  const shown = async failure => { await answered({ say: '', error: 'steward.turn_failed', errorClass: 'provider_no_credit', message: 'HTTP 402: no money', ...failure }); return page.feed.lastElementChild.querySelector('.steward-say').textContent; };
+  page.state.config.providers.push({ id: 'relay-1', label: '公司中转站' }, { id: 'or-1', label: 'OpenRouter' });
+  assert.match(await shown({ providerId: 'relay-1' }), /^公司中转站的余额用完了/);
+  assert.match(await shown({ providerId: 'or-1' }), /^OpenRouter 的余额用完了/);
+  assert.match(await shown({ providerId: 'gone-1' }), /^gone-1 的余额用完了/, 'removed since: its id is all there is');
+  assert.match(await shown({}), /^服务商的余额用完了/);
+  try { words = en; assert.match(await shown({}), /^The provider has no credit left/); assert.match(await shown({ providerId: 'relay-1' }), /^公司中转站 has no credit left/); } finally { words = zh; }
+});
