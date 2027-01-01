@@ -2274,6 +2274,7 @@
         "secondFolderName",
         "secondRows",
         "serializeSessionBody",
+        "sessionArchiveMarks",
         "sessionAssociatedSaveIsTombstoned",
         "sessionAutoSummary",
         "sessionAutoTitle",
@@ -2329,6 +2330,7 @@
         "sessionIndexRetireSeq",
         "sessionIndexStore",
         "sessionIndexWriteSeq",
+        "sessionIsArchived",
         "sessionJournalRecordCandidate",
         "sessionJournalStamp",
         "sessionJournalStamps",
@@ -2368,6 +2370,7 @@
         "sessionSeenHighWater",
         "sessionShortEnd",
         "sessionShortHistoryCursor",
+        "sessionStampArchive",
         "sessionStampSchedulerTurn",
         "sessionStampSeenRound",
         "sessionTextPrefix",
@@ -29360,6 +29363,7 @@
       "layer": "transport",
       "provides": [
         "BACKGROUND_RUN_DONE",
+        "MISSION_ARCHIVED_MAX",
         "MISSION_FAILURE_PARAM_KEYS",
         "MISSION_OLDER_MAX",
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
@@ -29393,11 +29397,16 @@
         "missionContainerFailure",
         "missionContainerHttpStatus",
         "missionHealthRuns",
+        "missionIsAway",
+        "missionNewestFirst",
         "missionOlderRows",
         "missionPendingCounts",
+        "missionPoolEntry",
+        "missionPoolRow",
         "missionRunDigest",
         "missionRunGraph",
         "missionSearchHitCardCache",
+        "missionsWithoutCard",
         "normalizeContractQuestionDecision",
         "overlayMissionAggregateFields",
         "pendingInterventionItem",
@@ -29990,6 +29999,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionHeadIsWorkDataError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionIsArchived",
           "kinds": [
             "call"
           ]
@@ -44988,6 +45004,191 @@
         {
           "provider": "13e-pretender-index.js",
           "symbol": "markPretenderIndexDirty",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13cg-thread-archive.js",
+      "layer": "unclassified",
+      "provides": [
+        "THREADS_ARCHIVED_AT_ONCE",
+        "threadArchive"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "changeSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "scheduleSessionIndexUpdate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionArchiveMarks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionIsArchived",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionStampArchive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionSnapshot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadStateFromCard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "getPretenderProjectionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "markPretenderIndexDirty",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "overlayMissionCard",
           "kinds": [
             "call"
           ]

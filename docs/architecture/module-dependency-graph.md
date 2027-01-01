@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 205 | 6264 | 6479 | 1466 | 66 | 0 | 1 |
+| 206 | 6275 | 6505 | 1472 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -45,7 +45,7 @@
 | 27 | `02f-turn-effect-kinds.js` | foundation | 27 | 0 | 0 |
 | 28 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 29 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 30 | `02-session-store.js` | foundation | 549 | 118 | 21 |
+| 30 | `02-session-store.js` | foundation | 552 | 118 | 21 |
 | 31 | `03a-attachment-text.js` | foundation | 3 | 0 | 0 |
 | 32 | `03-bridge-guard.js` | foundation | 160 | 53 | 11 |
 | 33 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -159,7 +159,7 @@
 | 141 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
 | 142 | `13b-api-domain-routes.js` | transport | 54 | 91 | 17 |
 | 143 | `13c-overlay-routes.js` | transport | 16 | 16 | 4 |
-| 144 | `13d-core-domain-routes.js` | transport | 52 | 176 | 17 |
+| 144 | `13d-core-domain-routes.js` | transport | 58 | 177 | 17 |
 | 145 | `13e-pretender-index.js` | transport | 59 | 45 | 9 |
 | 146 | `13i-steward-inbox.js` | transport | 97 | 44 | 13 |
 | 147 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
@@ -196,30 +196,31 @@
 | 178 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
 | 179 | `13cc-turn-pictures.js` | unclassified | 6 | 26 | 14 |
 | 180 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
-| 181 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
-| 182 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 183 | `13ae-cli-business-services.js` | unclassified | 9 | 86 | 15 |
-| 184 | `13af-internal-mcp-relay.js` | unclassified | 2 | 46 | 16 |
-| 185 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
-| 186 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
-| 187 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 14 |
-| 188 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
-| 189 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
-| 190 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
-| 191 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
-| 192 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 193 | `13be-media-image-host.js` | unclassified | 1 | 31 | 15 |
-| 194 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 195 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
-| 196 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
-| 197 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
-| 198 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 199 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
-| 200 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
-| 201 | `13bs-data-stop-page.js` | unclassified | 1 | 23 | 6 |
-| 202 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
-| 203 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
-| 204 | `14-main.js` | entrypoint | 12 | 627 | 60 |
+| 181 | `13cg-thread-archive.js` | unclassified | 2 | 25 | 6 |
+| 182 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
+| 183 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
+| 184 | `13ae-cli-business-services.js` | unclassified | 9 | 86 | 15 |
+| 185 | `13af-internal-mcp-relay.js` | unclassified | 2 | 46 | 16 |
+| 186 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
+| 187 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
+| 188 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 14 |
+| 189 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
+| 190 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
+| 191 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
+| 192 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
+| 193 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
+| 194 | `13be-media-image-host.js` | unclassified | 1 | 31 | 15 |
+| 195 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
+| 196 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
+| 197 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
+| 198 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
+| 199 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
+| 200 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
+| 201 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
+| 202 | `13bs-data-stop-page.js` | unclassified | 1 | 23 | 6 |
+| 203 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
+| 204 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
+| 205 | `14-main.js` | entrypoint | 12 | 627 | 60 |
 
 ## 模块边
 
@@ -1311,12 +1312,18 @@
 | `13cd-thread-seen.js` | `04-permission-runtime.js` | backward | `activeChildren`, `turnSettlers` |
 | `13cd-thread-seen.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13cd-thread-seen.js` | `13e-pretender-index.js` | backward | `markPretenderIndexDirty` |
+| `13cg-thread-archive.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `json`, `nowIso` |
+| `13cg-thread-archive.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
+| `13cg-thread-archive.js` | `02-session-store.js` | backward | `ThreadHooks`, `changeSessionHead`, `readSessionHeadResilient`, `scheduleSessionIndexUpdate`, `sessionArchiveMarks`, `sessionIsArchived`, `sessionMeta`, `sessionSaveIsTombstoned`, `sessionStampArchive` |
+| `13cg-thread-archive.js` | `04-permission-runtime.js` | backward | `activeChildren`, `sessionExecutionSnapshot`, `turnSettlers` |
+| `13cg-thread-archive.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardThreadStateFromCard` |
+| `13cg-thread-archive.js` | `13e-pretender-index.js` | backward | `getPretenderProjectionIndex`, `markPretenderIndexDirty`, `overlayMissionCard` |
 | `13d-core-domain-routes.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `ActivityHooks`, `CliBusinessHooks`, `DocumentReadingHooks`, `EventStreamHooks`, `MemorySemanticHooks`, `ProxyModelHooks`, `RUYI_EVENTS`, `SessionExecutionHooks`, `SessionFullTextHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `ThreadWorkspace`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `crypto`, `dataRoot`, `dataRootAliases`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeDecodeURIComponent`, `safeJsonParse` |
 | `13d-core-domain-routes.js` | `01-config.js` | backward | `DurableJsonStore`, `keepDamagedCopy`, `mutateConfig`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `sessionPath`, `tokenMatches`, `tokenOk` |
 | `13d-core-domain-routes.js` | `01c-runtime-flags.js` | backward | `sessionSearchIndexEnabled` |
 | `13d-core-domain-routes.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `PERMISSION_MODES_REQUIRING_CONFIRM`, `resolvePermissionMode` |
 | `13d-core-domain-routes.js` | `01f-agent-cli-types.js` | backward | `runnableAgentCli` |
-| `13d-core-domain-routes.js` | `02-session-store.js` | backward | `SESSION_HEAD_READ_RETRIES`, `SESSION_HEAD_TRANSIENT`, `SESSION_LOAD_OMIT_PROVIDER`, `ThreadBatchProposals`, `ThreadHooks`, `buildMissionAcceptanceProjection`, `bulkDeleteUnpinnedSessions`, `bumpMissionChangeSeq`, `choicesAt`, `compactInterventionJournal`, `createMissionContainer`, `deleteSession`, `detectDanglingTurn`, `foldTurnSummaries`, `journalReadIndex`, `lastEffortAt`, `listMissionContainers`, `listSessions`, `loadSession`, `missionAttachThread`, `missionContainerAcceptanceStamp`, `missionControlCommand`, `missionControlView`, `missionDetachThread`, `missionMergeInto`, `missionSplitThreads`, `openThread`, `patchMissionContainer`, `readInterventions`, `readMissionChangesWithMeta`, `readMissionContainer`, `readMissionSessionHead`, `readSessionHeadResilient`, `readSessionHeadText`, `readSessionRouteHead`, `sessionBodyPaths`, `sessionBriefOf`, `sessionDisplayTitle`, `sessionHeadIsWorkDataError`, `sessionKind`, `sessionMessagesDelta`, `sessionMessagesStamp`, `sessionMeta`, `sessionMissionId`, `sessionOmittedProviderHistory`, `sessionProviderHistoryLength`, `sessionSaveIsTombstoned`, `sessionTextPrefix`, `sessionTitleOverrides`, `threadWork`, `transitionInterventionState`, `updateSessionMeta`, `withLiveChoices`, `withSessionMutateLock` |
+| `13d-core-domain-routes.js` | `02-session-store.js` | backward | `SESSION_HEAD_READ_RETRIES`, `SESSION_HEAD_TRANSIENT`, `SESSION_LOAD_OMIT_PROVIDER`, `ThreadBatchProposals`, `ThreadHooks`, `buildMissionAcceptanceProjection`, `bulkDeleteUnpinnedSessions`, `bumpMissionChangeSeq`, `choicesAt`, `compactInterventionJournal`, `createMissionContainer`, `deleteSession`, `detectDanglingTurn`, `foldTurnSummaries`, `journalReadIndex`, `lastEffortAt`, `listMissionContainers`, `listSessions`, `loadSession`, `missionAttachThread`, `missionContainerAcceptanceStamp`, `missionControlCommand`, `missionControlView`, `missionDetachThread`, `missionMergeInto`, `missionSplitThreads`, `openThread`, `patchMissionContainer`, `readInterventions`, `readMissionChangesWithMeta`, `readMissionContainer`, `readMissionSessionHead`, `readSessionHeadResilient`, `readSessionHeadText`, `readSessionRouteHead`, `sessionBodyPaths`, `sessionBriefOf`, `sessionDisplayTitle`, `sessionHeadIsWorkDataError`, `sessionIsArchived`, `sessionKind`, `sessionMessagesDelta`, `sessionMessagesStamp`, `sessionMeta`, `sessionMissionId`, `sessionOmittedProviderHistory`, `sessionProviderHistoryLength`, `sessionSaveIsTombstoned`, `sessionTextPrefix`, `sessionTitleOverrides`, `threadWork`, `transitionInterventionState`, `updateSessionMeta`, `withLiveChoices`, `withSessionMutateLock` |
 | `13d-core-domain-routes.js` | `02d-session-overrides.js` | backward | `applySessionPermissionModeOverride`, `permissionModeStricter`, `sessionDesktopToolsOf`, `sessionDesktopToolsOverrides`, `sessionPermissionModeOverrides`, `settingsPermissionMode`, `threadConsentMark` |
 | `13d-core-domain-routes.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute`, `validThreadEffort` |
 | `13d-core-domain-routes.js` | `03-bridge-guard.js` | backward | `normalizeCwd`, `pathWithinRoot`, `resolveContainmentPath` |

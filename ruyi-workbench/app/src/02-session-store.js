@@ -1537,6 +1537,8 @@ function sessionMeta(o, config, options = {}) {
     ...(recentUserRequest ? { recentUserRequest } : {}),
     cwd: o.cwd,
     pinned: Boolean(o.pinned),
+    // 4.0: put away from the list, and no round since (sessionArchiveMarks). A head has the round, an entry of the index only the word.
+    ...((Number.isSafeInteger(o.archivedTurnSeq) ? (Number(o.turnSeq) || 0) <= o.archivedTurnSeq : o.archived === true) ? { archived: true } : {}),
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     messageCount: Number.isFinite(o.messageCount) ? o.messageCount : (o.messages?.length || 0),
@@ -2027,6 +2029,14 @@ function sessionStampSeenRound(session, owner) {
 // The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
+// 4.0: put away from the list. archivedTurnSeq is the round at which the person put the thread away (13cg); with its next round it stands in the list again by
+// itself (sessionMeta says which). The marks are for an older copy that is saved later, as with what was seen: a round, or null = back.
+const sessionArchiveMarks = new Map();
+const sessionIsArchived = head => sessionMeta(head, null, { committedOnly: true }).archived === true;
+function sessionStampArchive(session) {
+  const at = sessionArchiveMarks.get(session.id);
+  if (at === null) delete session.archivedTurnSeq; else if (at !== undefined) session.archivedTurnSeq = at;
+}
 function applySessionMetaPatch(session, patch, options = {}) {
   if (Object.hasOwn(patch, 'threadEffort') && (Object.hasOwn(patch, 'permissionMode') || Object.hasOwn(patch, 'desktopTools'))) {
     throw Object.assign(new Error('Save thinking effort separately from permissions.'), { code: 'session.effort_with_rights', apiCode: 'session.effort_with_rights', statusCode: 400 });
@@ -4882,6 +4892,7 @@ async function saveSession(session, opts) {
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
   let headEffort;
   const buildHeadPayload = () => {
+    sessionStampArchive(session);
     const head = { ...session };
     headEffort = head.threadEffort;
     const recentUserRequest = sessionRecentUserRequest(session);
@@ -5370,6 +5381,7 @@ function threadWork(w) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg).
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
 // ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
 const ThreadHooks = {};

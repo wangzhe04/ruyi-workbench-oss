@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T00:52:17.212Z",
+  "generatedAt": "2027-01-01T01:08:29.430Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -25,10 +25,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 194,
-    "decisionPoints": 205,
+    "routeAuthEntries": 195,
+    "decisionPoints": 206,
     "byKind": {
-      "exact": 180,
+      "exact": 181,
       "prefix": 13,
       "regex": 12
     },
@@ -415,6 +415,12 @@
     {
       "m": "POST",
       "p": "/api/session/seen",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/session/archive",
       "auth": "token",
       "prefix": false
     },
@@ -2515,6 +2521,7 @@
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js",
+        "dev-harness\\unit\\thread-archive.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
@@ -5689,6 +5696,22 @@
     },
     {
       "kind": "exact",
+      "path": "/api/session/archive",
+      "file": "13d-core-domain-routes.js",
+      "handler": "handleSessionApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "session",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\thread-archive.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/session/thread-batch",
       "file": "13d-core-domain-routes.js",
       "handler": "handleSessionApiRoutes",
@@ -6059,6 +6082,7 @@
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js",
+        "dev-harness\\unit\\thread-archive.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
@@ -6136,6 +6160,7 @@
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js",
+        "dev-harness\\unit\\thread-archive.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",

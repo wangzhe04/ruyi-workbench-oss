@@ -2213,6 +2213,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
   { m: 'POST', p: '/api/session/seen', auth: 'token' },   // 13cd
+  { m: 'POST', p: '/api/session/archive', auth: 'token' },   // 13cg
   { m: 'GET', p: '/api/session/branch', auth: 'token' },   // 13bt: which branch stands checked out in the folder of a thread
   { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
   { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
@@ -14185,6 +14186,8 @@ function sessionMeta(o, config, options = {}) {
     ...(recentUserRequest ? { recentUserRequest } : {}),
     cwd: o.cwd,
     pinned: Boolean(o.pinned),
+    // 4.0: put away from the list, and no round since (sessionArchiveMarks). A head has the round, an entry of the index only the word.
+    ...((Number.isSafeInteger(o.archivedTurnSeq) ? (Number(o.turnSeq) || 0) <= o.archivedTurnSeq : o.archived === true) ? { archived: true } : {}),
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     messageCount: Number.isFinite(o.messageCount) ? o.messageCount : (o.messages?.length || 0),
@@ -14675,6 +14678,14 @@ function sessionStampSeenRound(session, owner) {
 // The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
+// 4.0: put away from the list. archivedTurnSeq is the round at which the person put the thread away (13cg); with its next round it stands in the list again by
+// itself (sessionMeta says which). The marks are for an older copy that is saved later, as with what was seen: a round, or null = back.
+const sessionArchiveMarks = new Map();
+const sessionIsArchived = head => sessionMeta(head, null, { committedOnly: true }).archived === true;
+function sessionStampArchive(session) {
+  const at = sessionArchiveMarks.get(session.id);
+  if (at === null) delete session.archivedTurnSeq; else if (at !== undefined) session.archivedTurnSeq = at;
+}
 function applySessionMetaPatch(session, patch, options = {}) {
   if (Object.hasOwn(patch, 'threadEffort') && (Object.hasOwn(patch, 'permissionMode') || Object.hasOwn(patch, 'desktopTools'))) {
     throw Object.assign(new Error('Save thinking effort separately from permissions.'), { code: 'session.effort_with_rights', apiCode: 'session.effort_with_rights', statusCode: 400 });
@@ -17530,6 +17541,7 @@ async function saveSession(session, opts) {
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
   let headEffort;
   const buildHeadPayload = () => {
+    sessionStampArchive(session);
     const head = { ...session };
     headEffort = head.threadEffort;
     const recentUserRequest = sessionRecentUserRequest(session);
@@ -18018,6 +18030,7 @@ function threadWork(w) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg).
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
 // ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
 const ThreadHooks = {};
@@ -110967,6 +110980,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
   if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
   if (req.method === 'GET' && pathname === '/api/session/branch') return ThreadHooks.branch(req, res);
   if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
+  if (req.method === 'POST' && pathname === '/api/session/archive') return ThreadHooks.archive(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);
@@ -111453,6 +111467,7 @@ async function buildMissionCard(head, runs, opts = {}) {
     // 硬编码成 0,于是「跑过回合但头上没有 mission 账本」的管家线程永远落不进 done/stopped。
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
+    ...(sessionIsArchived(head) ? { archived: true } : {}),
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
       ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true,
         ...(head.stewardLastTurn.errorClass && head.stewardLastTurn.ok !== true ? { errorClass: String(head.stewardLastTurn.errorClass).slice(0, 60) } : {}) }
@@ -111627,7 +111642,7 @@ async function buildMissionAggregateRows(options = {}) {
       permissionMode: meta.permissionMode || null,
       // 150 号文 §4 P8 + P1/P6:先投影外线程代号(foreign),再按安全前缀截 120 字(不切开敏感值与代号)。
       lastAssistantText: sessionTextPrefix(stewardSanitizeText(meta.summary || '', true), 120),
-      updatedAt: String(meta.updatedAt || ''),
+      updatedAt: String(meta.updatedAt || ''), ...(meta.archived ? { archived: true } : {}),
       cwd: String(meta.cwd || ''),   // W7:这条线程开在哪个目录(事项的 workspace 从这里派生)
       workspace: workspaceOf(meta.cwd),
       // 116h(§8.10「排队可解释」):等待原因由 06i 的 waitReasonFor 单点判定,与 steward_thread_status /
@@ -111821,28 +111836,36 @@ async function missionCardForSearchHit(slice, overlayAt) {
 // The threads behind the page of the list: those without a card (outside the window of 13e) and those past the limit, the newest first. The list loads them part
 // by part (?older=N) and keeps the ones somebody opened by another way (?with=a,b). left: how many are still not there. Nothing is written back to the index.
 const MISSION_OLDER_MAX = 2000;   // in one answer
-async function missionOlderRows({ index, aggregate, missions, shown, asked, keep, overlayAt }) {
+async function missionOlderRows({ bare, missions, shown, asked, keep, overlayAt }) {
   const onPage = new Set(shown.map(row => String(row.sessionId || '')));
-  const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(row => ({ sid: String(row.sessionId || ''), at: String(row.updatedAt || ''), row }));
-  const slices = new Map(index.sessions.map(row => [String(row.sessionId || ''), row]));
+  const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(missionPoolEntry).concat(bare);
+  pool.sort(missionNewestFirst);
+  const chosen = pool.filter((one, at) => at < asked || keep.has(one.sid)), rows = [];
+  for (const one of chosen) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push({ ...row, older: true }); }
+  return { rows, left: pool.length - chosen.length };
+}
+const missionPoolEntry = row => ({ sid: String(row.sessionId || ''), at: String(row.updatedAt || ''), row });
+const missionNewestFirst = (a, b) => b.at.localeCompare(a.at) || a.sid.localeCompare(b.sid);
+// The threads that have no card in the index (they lie outside its window).
+function missionsWithoutCard(index, aggregate) {
+  const slices = new Map(index.sessions.map(row => [String(row.sessionId || ''), row])), bare = [];
   for (const [sid, group] of aggregate.rowBySessionId) {
     const slice = slices.get(sid);
     if (!slice || slice.card || sid === STEWARD_SESSION_ID || slice.kind === 'orphan') continue;
     const thread = group.threads.find(one => one.sessionId === sid);
-    pool.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group });
+    bare.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group, archived: thread?.archived === true });
   }
-  pool.sort((a, b) => b.at.localeCompare(a.at) || a.sid.localeCompare(b.sid));
-  const chosen = pool.filter((one, at) => at < asked || keep.has(one.sid)), rows = [];
-  for (const one of chosen) {
-    let row = one.row;
-    if (!row) {
-      const card = await missionCardForSearchHit(one.slice, overlayAt);
-      row = card && overlayMissionAggregateFields(card, one.group.derived ? undefined : one.group);
-    }
-    if (row) rows.push({ ...row, older: true });
-  }
-  return { rows, left: pool.length - chosen.length };
+  return bare;
 }
+async function missionPoolRow(one, overlayAt) {
+  if (one.row) return one.row;
+  const card = await missionCardForSearchHit(one.slice, overlayAt);
+  return card && overlayMissionAggregateFields(card, one.group.derived ? undefined : one.group);
+}
+// 4.0: what the person put away (13cg). ?archived=apart leaves it out and says how many there are, ?archived=only gives nothing else. Who does not ask (the
+// old look, the steward) gets all of them as ever. A thread that runs or asks for the person stands in the list whatever was put away.
+const MISSION_ARCHIVED_MAX = 500;
+const missionIsAway = row => row.archived === true && !['needs_you', 'running'].includes(stewardThreadStateFromCard(row).state);
 
 async function handleMissionsApiRoutes(req, res, pathname) {
   // 75c:列表走可删物化索引。冷读验证/重建权威源，热读只叠加 live overlay；cursor 携带 revision，
@@ -111912,25 +111935,32 @@ async function handleMissionsApiRoutes(req, res, pathname) {
       // 1B2:与主列表同一套显示还原(每行用自己会话的 scope)。
       return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(picked, row => row.sessionId), projectionRevision: index.missionsRevision }));
     }
-    const paged = paginatePretenderProjection(req, 'missions', index.missionsRevision, missions);
+    const params = new URL(req.url, 'http://x').searchParams, apart = ['apart', 'only'].includes(params.get('archived')) ? params.get('archived') : '';
+    const bare = missionsWithoutCard(index, aggregate), put = apart ? missions.filter(missionIsAway).map(missionPoolEntry).concat(bare.filter(one => one.archived)).sort(missionNewestFirst) : [];
+    if (apart === 'only') {
+      const rows = [];
+      for (const one of put.slice(0, MISSION_ARCHIVED_MAX)) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push(row); }
+      return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(rows, row => row.sessionId), archived: put.length, projectionRevision: index.missionsRevision }));
+    }
+    const listed = apart ? missions.filter(row => !missionIsAway(row)) : missions;
+    const paged = paginatePretenderProjection(req, 'missions', index.missionsRevision, listed);
     if (paged.response) return send(res, paged.response);
     // 150 P6:左栏行(名字/概括/末句)是显示副本,在各自会话的 scope 里还原。还原结果取决于映射,所以真还原过的
     // 一页把「映射戳」(内存修订号或映射文件戳 + 策略代数)拼进 ETag 的末段:映射一变标签就变,不变照旧 304;
     // 普通行(无代号)一个字节不变、标签也不变。
     const displayed = await PrivacyGateway.displayLabelsStamped(paged.items, row => row.sessionId);
     // 用量修订号挂在【最后】一段:前面三段(修订号 - 在场覆盖 - 行指纹)的段位有测试按位读(steward-thread-order ⑪)。
-    const params = new URL(req.url, 'http://x').searchParams;
     const keep = new Set(String(params.get('with') || '').split(',').map(id => safeSessionId(id.trim())).filter(Boolean).slice(0, 60));
-    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ index, aggregate, missions, shown: paged.items, asked: Math.min(MISSION_OLDER_MAX, Math.max(0, Math.floor(Number(params.get('older')) || 0))), keep, overlayAt });
+    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ bare: apart ? bare.filter(one => !one.archived) : bare, missions: listed, shown: paged.items, asked: Math.min(MISSION_OLDER_MAX, Math.max(0, Math.floor(Number(params.get('older')) || 0))), keep, overlayAt });
     if (older.rows.length) older.rows = await PrivacyGateway.displayLabels(older.rows, row => row.sessionId);
     const olderStamp = older.rows.length || older.left ? '-o' + older.left + '.' + (older.rows.length ? pretenderHash(older.rows.map(({ freshness, ...row }) => row)) : '') : '';
-    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp, paged.page);
+    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp + (apart ? '-w' + put.length : ''), paged.page);
     paged.items = displayed.rows.concat(older.rows);
     if (pretenderNotModified(req, etag)) return send(res, { status: 304, headers: { etag }, body: '' });
     return send(res, json({
       ok: true,
       missions: paged.items,
-      older: older.left,
+      older: older.left, ...(apart ? { archived: put.length } : {}),
       page: paged.page,
       nextCursor: paged.page.nextCursor,
       projectionRevision: index.missionsRevision,
@@ -135401,6 +135431,45 @@ ThreadHooks.seen = async function threadSeen(req, res) {
   const wrote = await changeSessionHead(id, now => { there = has(now); if (there) return false; now.seenTurnSeq = seen; });
   if (wrote) { markPretenderIndexDirty(id, 'source'); RUYI_EVENTS.emit('thread.state', { sessionId: id }); }   // the line of this thread on other pages
   return send(res, json({ ok: true, ...(wrote || there ? {} : { busy: true }) }));
+};
+
+// 13cg-thread-archive.js - 4.0: a thread is put away from the list on the left, and back.
+//
+//   POST /api/session/archive { sessionIds: [...], archived: true|false }   -> { ok, done: [id], left: [{ sessionId, reason }] }
+//
+// reason: live = it runs, stands in line or asks for the person (it is not put away in silence), gone = there is no such thread, busy = not written.
+// Nothing of the thread is moved or deleted: its head notes the round at which it was put away (archivedTurnSeq), search finds it, and with its next round it
+// stands in the list again (02 sessionIsArchived). It is no new activity, so its time stays. GET /api/missions?archived=apart|only (13d) tells the two apart.
+const THREADS_ARCHIVED_AT_ONCE = 500;
+ThreadHooks.archive = async function threadArchive(req, res) {
+  if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+  const body = await readJsonBody(req), away = body?.archived !== false;
+  const ids = [...new Set((Array.isArray(body?.sessionIds) ? body.sessionIds : []).map(id => safeSessionId(id)).filter(Boolean))].slice(0, THREADS_ARCHIVED_AT_ONCE);
+  if (!ids.length) return send(res, apiFailure('request.action_unknown', {}, 'sessionIds must name at least one thread', 400));
+  const slices = new Map((away ? (await getPretenderProjectionIndex()).sessions : []).map(row => [String(row.sessionId || ''), row])), at = nowIso(), done = [], left = [];
+  const isLive = id => {
+    if (activeChildren.has(id) || turnSettlers.has(id) || sessionExecutionSnapshot(id)) return true;
+    const card = slices.has(id) ? overlayMissionCard(slices.get(id), at) : null;
+    return Boolean(card) && ['needs_you', 'running'].includes(stewardThreadStateFromCard(card).state);
+  };
+  for (const id of ids) {
+    const head = await readSessionHeadResilient(id);
+    if (!head || head.id !== id || head.kind === 'steward' || id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) { left.push({ sessionId: id, reason: 'gone' }); continue; }
+    if (sessionIsArchived(head) === away) { done.push(id); continue; }
+    if (away && isLive(id)) { left.push({ sessionId: id, reason: 'live' }); continue; }
+    const before = sessionArchiveMarks.get(id);
+    let meta = null;
+    const wrote = await changeSessionHead(id, now => {
+      if (sessionSaveIsTombstoned(now) || away && activeChildren.has(id)) return false;
+      sessionArchiveMarks.set(id, away ? Math.max(0, Number(now.turnSeq) || 0) : null);
+      sessionStampArchive(now); meta = sessionMeta(now);
+    });
+    if (!wrote) { if (before === undefined) sessionArchiveMarks.delete(id); else sessionArchiveMarks.set(id, before); left.push({ sessionId: id, reason: 'busy' }); continue; }
+    scheduleSessionIndexUpdate(id, meta); markPretenderIndexDirty(id, 'source');
+    RUYI_EVENTS.emit('thread.state', { sessionId: id });
+    done.push(id);
+  }
+  return send(res, json({ ok: true, done, left }));
 };
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
