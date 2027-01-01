@@ -448,6 +448,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     if (!any && button.contains(globalThis.document?.activeElement)) byId(live.contains(button) ? 'appGearBtn' : 'railOpenBtn')?.focus();   // the word goes away: the keyboard stays beside it
     if (live.hidden !== !any) live.hidden = !any;
     if (button.hidden !== !any) button.hidden = !any;
+    byId('appFrame')?.classList.toggle('has-stop', any);   // css/looks/next.css makes room for it
     if (number.textContent !== text) number.textContent = button.title = text;
     button.disabled = stopping; if (!button.onclick) button.onclick = () => { void stopAll(); };
     return running;

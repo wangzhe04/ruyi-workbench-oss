@@ -518,7 +518,8 @@ async function openSession(id, opts = {}) {
       const h = $('composerHint'); if (h) { h.innerHTML = ''; h.style.display = 'none'; }
     }
     updateEngineDependentUI();
-    renderSessions();
+    // 换了线程，在场信号就要重连，服务端的回执（presence.ack）一到左栏自己会再取一次行。连着的时候这里只按手上的行画，不然每次切换都取两遍。
+    renderSessions({ refresh: !(switchedSession && eventStream?.isConnected?.()) });
     renderCurrentSession({ resetWindow: true });
     renderResumeBanner();
     syncStreamingUi();

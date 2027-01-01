@@ -818,31 +818,33 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .md-status[data-state="kept"] button { width: 100%; }
 .md-footer:has([data-state="kept"]) [data-go="keep"], .md-extra-note:empty, .md-numbers:empty, .md-status:empty { display: none; }
 
+/* .has-editor stands on everything above the editor while it is there (js/page-marks.js markAbove). It is no :has(): with one above a part that only :not() or * names, the browser
+   styles the whole page anew at every small change anywhere, also while this window is shut (45 ms each, 4.0). */
 /* Give the editor the width of the window and put take actions back in the normal flow. */
-.hl-backdrop .hl-dialog:has(.md-panel) { width: min(1640px, 100%); height: min(1120px, 96dvh); }
-.hl-dialog .hl-take:has(.md-panel) .hl-delivery { position: static; }
-.hl-take:has(.md-panel) { gap: var(--sp-2); }
-.hl-take:has(.md-panel) > .hl-head > :first-child { display: flex; align-items: center; flex-wrap: wrap; flex: 1; min-width: 0; gap: 0 var(--sp-3); }
-.hl-take:has(.md-panel) > .hl-head .hl-sub { margin: 0; }
-.hl-take:has(.md-panel) > .hl-head .hl-name-press { margin-inline: 0; padding-inline: 0; }
-.hl-split:has(.md-panel) .hl-pictured .hl-thumb { width: 60px; height: 45px; }
+.hl-backdrop .hl-dialog.has-editor { width: min(1640px, 100%); height: min(1120px, 96dvh); }
+.hl-dialog .hl-take.has-editor .hl-delivery { position: static; }
+.hl-take.has-editor { gap: var(--sp-2); }
+.hl-take.has-editor > .hl-head > .hl-take-says { display: flex; align-items: center; flex-wrap: wrap; flex: 1; min-width: 0; gap: 0 var(--sp-3); }
+.hl-take.has-editor > .hl-head .hl-sub { margin: 0; }
+.hl-take.has-editor > .hl-head .hl-name-press { margin-inline: 0; padding-inline: 0; }
+.hl-split.has-editor .hl-pictured .hl-thumb { width: 60px; height: 45px; }
 .hl-look-wait.md-wait { grid-auto-flow: row; align-content: center; gap: var(--sp-3); }
 .hl-pane .md-stage .ms:not(:fullscreen) > .ms-view { height: clamp(235px, 42dvh, 500px); }
 @media (min-width: 711px) and (max-width: 1280px) {
-  .hl-split:has(.md-panel) { grid-template-columns: 165px minmax(0,1fr); }
-  .hl-split:has(.md-panel) .hl-pictured .hl-id { display: none; }
-  .hl-split:has(.md-panel) .hl-pictured .hl-thumb { width: 44px; height: 33px; }
+  .hl-split.has-editor { grid-template-columns: 165px minmax(0,1fr); }
+  .hl-split.has-editor .hl-pictured .hl-id { display: none; }
+  .hl-split.has-editor .hl-pictured .hl-thumb { width: 44px; height: 33px; }
 }
 @media (min-width: 890px) {
-  .hl-split:has(.md-panel) { grid-template-columns: clamp(165px, 16%, 226px) minmax(0,1fr); }
-  .hl-work-body:has(.md-panel) { grid-template-columns: minmax(0,1fr) clamp(158px, 15%, 208px); }
-  .hl-work-body:has(.md-panel) .hl-story .hl-version { grid-template-columns: minmax(0,1fr); }
-  .hl-work-body:has(.md-panel) .hl-story .hl-thumb { width: 100%; height: auto; aspect-ratio: 4/3; }
+  .hl-split.has-editor { grid-template-columns: clamp(165px, 16%, 226px) minmax(0,1fr); }
+  .hl-work-body.has-editor { grid-template-columns: minmax(0,1fr) clamp(158px, 15%, 208px); }
+  .hl-work-body.has-editor .hl-story .hl-version { grid-template-columns: minmax(0,1fr); }
+  .hl-work-body.has-editor .hl-story .hl-thumb { width: 100%; height: auto; aspect-ratio: 4/3; }
 }
 @container (min-width: 760px) and (min-height: 440px) {
-  .hl-take:has(.md-panel) { min-height: 100%; }
-  .hl-dialog .hl-take:has(.md-panel) .hl-look { flex: 1 0 495px; }
-  .hl-dialog .hl-take .hl-look-stage:has(.md-panel) {
+  .hl-take.has-editor { min-height: 100%; }
+  .hl-dialog .hl-take.has-editor .hl-look { flex: 1 0 495px; }
+  .hl-dialog .hl-take .hl-look-stage.has-editor {
     display: grid; grid-template-columns: minmax(0,1fr) clamp(335px,31%,370px); grid-template-rows: minmax(0,1fr);
     gap: var(--sp-4); flex: 1 1 0; min-height: 495px;
   }
@@ -1051,13 +1053,13 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .hl-backdrop[data-window="min"] .hl-window-button:not([data-window-action="min"]) { display: none; }
 .hl-backdrop[data-window="dock"] { top: 0; width: var(--hl-dock-width,62vw); box-shadow: -2px 0 12px #0002; }
 .hl-window-divider { display: none; }
-body:has(> .hl-backdrop[data-window="dock"]) #appFrame { width: calc(100vw - var(--hl-dock-width,62vw)); }
-body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-body {
+body.has-hl-dock #appFrame { width: calc(100vw - var(--hl-dock-width,62vw)); }
+body.has-hl-dock #appFrame .app-body {
   --rail-w: 0px; --lane-x: 16px; --side-now: 0px; --look-lane: calc(100% - 32px); grid-template-columns: 0 minmax(0,1fr);
 }
-body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views { grid-column: 1 / -1; }
-body:has(> .hl-backdrop[data-window="dock"]) #appFrame :is(.task-rail,.look-rail,.look-open,.tool-pane,.right-resize-handle,.steward-side,#lookSides) { display: none; }
-body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-shell,.steward-shell) { grid-template-columns: minmax(0,1fr) 0; }
+body.has-hl-dock #appFrame .app-views { grid-column: 1 / -1; }
+body.has-hl-dock #appFrame :is(.task-rail,.look-rail,.look-open,.tool-pane,.right-resize-handle,.steward-side,#lookSides) { display: none; }
+body.has-hl-dock #appFrame .app-views > :is(.app-shell,.steward-shell) { grid-template-columns: minmax(0,1fr) 0; }
 @media (min-width: 1100px) {
   .hl-backdrop[data-window="dock"] .hl-window-divider {
     display: block; position: absolute; inset: 0 auto 0 0; width: 6px; border-inline-start: 2px solid var(--line);
@@ -1068,7 +1070,7 @@ body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-she
 @media (max-width: 1099px) {
   .hl-backdrop[data-window="dock"] { top: auto; width: 100%; }
   .hl-backdrop[data-window="dock"] .hl-dialog { height: 65dvh; }
-  body:has(> .hl-backdrop[data-window="dock"]) #appFrame { height: 35dvh; width: 100%; }
+  body.has-hl-dock #appFrame { height: 35dvh; width: 100%; }
 }
 @media (max-width: 550px) {
   .hl-backdrop .hl-dialog > .modal-head { padding-inline: 6px; }
@@ -1078,11 +1080,11 @@ body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-she
 /* The editor fills a maximized or docked review window. Returning to the player
    restores the review panes and navigation without losing the selected work. */
 @supports selector(&) {
-  .hl-backdrop:is([data-window="max"],[data-window="dock"]):has(.md-panel) {
+  .hl-backdrop:is([data-window="max"],[data-window="dock"]).has-editor {
     & .hl-project { height: 100%; min-width: 0; }
     & .hl-content { container: mdworkspace / inline-size; }
     & :is(.hl-nav,.hl-home,.hl-above,.hl-story),
-    & .hl-pane:has(.md-panel) > :not(.hl-take,.hl-error),
+    & .hl-pane.has-editor > :not(.hl-take,.hl-error),
     & .hl-take > :not(.hl-look,.hl-error) { display: none; }
 
     /* Keep the work switcher and current version above the stage. */
@@ -1093,13 +1095,13 @@ body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-she
       display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); flex: 1 1 0;
     }
     & .hl-split { display: grid; flex: 1 1 0; }
-    & .hl-pane:has(.md-panel) {
+    & .hl-pane.has-editor {
       container: mdwork / size; min-width: 0; min-height: 0; padding: 0; gap: 0;
       overflow: auto; scrollbar-gutter: auto;
     }
     & .hl-split .hl-pane { padding: 6px 10px; }
     & .hl-take, & .hl-take .hl-look { min-width: 0; min-height: 0; gap: 0; flex: 1 0 auto; }
-    & .hl-take .hl-look-stage:has(.md-panel) {
+    & .hl-take .hl-look-stage.has-editor {
       display: flex; flex-direction: column; min-height: 0; gap: 8px; flex: none;
     }
     & .md-stage .ms:not(:fullscreen) { gap: 4px; }
@@ -1125,7 +1127,7 @@ body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-she
        on very short windows, so none of the controls need to overlap the canvas. */
     @container mdwork (min-width: 760px) {
       & .hl-take, & .hl-take .hl-look { flex: 1 1 0; }
-      & .hl-take .hl-look-stage:has(.md-panel) {
+      & .hl-take .hl-look-stage.has-editor {
         display: grid; grid-template-columns: minmax(0,1fr) clamp(308px,30%,368px);
         grid-template-rows: minmax(0,1fr); flex: 1 1 0; gap: 10px;
       }
@@ -1139,7 +1141,7 @@ body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-she
 
     /* Let the graph use the space beside the playhead and keyframe ruler. */
     @container mdwork (min-width: 1020px) {
-      & .md-stage .ms:not(:fullscreen):has(.md-curves[open] .md-curve-body:not([hidden])) {
+      & .md-stage .ms:not(:fullscreen).has-curves {
         display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr);
         grid-template-rows: minmax(258px,1fr) auto auto; column-gap: 10px;
         & > * { grid-column: 1 / -1; }
@@ -1150,7 +1152,7 @@ body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-she
         & > .md-time { grid-area: 3 / 1; align-self: start; }
         & > .md-curves { grid-area: 2 / 2 / 4; }
         /* Keep the viewport and ruler together when the graph occupies the right column. */
-        &:has(> .md-curves[data-expanded=true]) {
+        &.has-large-curves {
           & > .ms-view { grid-column: 1; min-width: 0; }
           & .ms-top { overflow-x: auto; }
           & .ms-top .ms-word { min-width: 30px; padding-inline: 4px; }

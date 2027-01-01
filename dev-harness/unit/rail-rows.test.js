@@ -130,7 +130,7 @@ async function quietRail(t, { rows, next = true, calls = {}, visible = true, loo
   const { createQuietRail } = await load();
   const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
   for (const id of ['railLive', 'railLiveCount', 'railStopAllBtn', 'stewardBoardNote', 'appGearBtn', 'appFrame']) nodes[id] = node(id);
-  nodes.appFrame.classList = { contains: () => covered.sheet };
+  nodes.appFrame.classList = { contains: () => covered.sheet, toggle() {} };
   const before = globalThis.document, told = [], toasts = [], painted = [], covered = { modal: false, sheet: false };
   const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) }, querySelector: () => (covered.modal ? {} : null) };
   globalThis.document = page; t.after(() => { globalThis.document = before; });

@@ -186,19 +186,13 @@ ok(/\.steward-avatar\.is-nudged \{ animation: sa-still \.01s linear 1 !important
   'E5 reduced-motion 下 .is-nudged 仍有一段（什么都不改变的）动画，animationend 才回得来');
 ok(['sa-figure', 'sa-look', 'sa-eye', 'sa-sign'].every(part => reducedBlock.includes(`.steward-avatar .${part}`)),
   'E6 reduced-motion 下会动的四个部件都不动');
-// 动作少而短：一次性的不超过 600ms；循环的那几条，一轮里动的那一段不超过 600ms。
-const rounds = [...cssCode.matchAll(/(sa-[a-z-]+) ([\d.]+)s ease-in-out(?: [\d.]+s)? infinite/g)].map(m => {
-  const frames = cssCode.slice(cssCode.indexOf(`@keyframes ${m[1]} `)).split('\n')[0];
-  const at = [...frames.matchAll(/([\d.]+)%/g)].map(x => Number(x[1])).filter(x => x < 100).sort((x, y) => x - y);
-  const middle = [...frames.matchAll(/\} ([\d.]+)% \{/g)].map(x => Number(x[1]))[0];
-  const before = Math.max(...at.filter(x => x < middle)), after = Math.min(...at.filter(x => x > middle));
-  return { name: m[1], moving: (after - before) / 100 * Number(m[2]) };
-});
+// 动作少而短：一次性的不超过 600ms；会重复的那几条，动的那一段也不超过 600ms，两轮之间没有动画在跑（4.0：写成 infinite 时，空闲的页面每一帧都重算样式）。
+const rounds = [...cssCode.matchAll(/(sa-[a-z-]+) ([\d.]+)s ease-in-out(?: ([\d.]+)s)? 1; --sa-every: (\d+);/g)].map(m => ({ name: m[1], moving: Number(m[2]), wait: Number(m[3] || 0), every: Number(m[4]) }));
 const single = [...cssCode.matchAll(/(sa-[a-z-]+) ([\d.]+)s (?:var\(--ease-out\)|linear) 1\b/g)].map(m => ({ name: m[1], moving: Number(m[2]) }));
 ok(new Set(single.map(r => r.name)).size === 5 && single.every(r => r.moving <= 0.6), `E6a 一次性动作不超过 600ms（实测 ${single.map(r => `${r.name} ${r.moving * 1000}ms`).join('、')}）`);
 ok(['idle', 'listening', 'thinking', 'working', 'waiting_you'].every(state => new RegExp(`\\.steward-avatar\\[data-state="${state}"\\] \\.sa-[a-z]+ \\{ animation: `).test(cssCode))
   && /\.steward-avatar\[data-state="sleeping"\] \.sa-eye \{ fill: var\(--muted\);/.test(cssCode), 'E6c 在动的五态各有自己的动作，休息是灰的');
-ok(rounds.length >= 7 && rounds.every(r => r.moving <= 0.601), `E6b 循环动作每次不超过 600ms（实测 ${rounds.map(r => `${r.name} ${Math.round(r.moving * 1000)}ms`).join('、')}）`);
+ok(rounds.length >= 7 && rounds.every(r => r.moving <= 0.6 && r.every >= 4800) && !/\binfinite\b/.test(cssCode), `E6b 会重复的动作每次不超过 600ms，两轮之间至少隔 4.8 秒，没有一条是 infinite（实测 ${rounds.map(r => `${r.name} ${Math.round(r.moving * 1000)}ms/${r.every / 1000}s`).join('、')}）`);
 // 触发点唯一性：nudge 只在壳层轮询判定 trigger==='inbox' 的那一分支里发一次。
 ok(/!firstSeen && lastReply\.trigger === 'inbox'\) \{ nudgeAvatar\(\);/.test(stewardShell)
   && (stewardShell.match(/nudgeAvatar\(\)/g) || []).length === 2,
@@ -216,6 +210,22 @@ const avatarMod = await import(`data:text/javascript;base64,${Buffer.from(avatar
   end('sa-nod');
   ok(kept && classes.size === 0 && ends.length === 1 && (stewardShell.match(/setTimeout\(/g) || []).length === 0,
     'E8 nudge 零计时器：每个一次性的类只由自己那段动画的结束来摘，监听只装一次（steward-shell.js 仍然零 setTimeout）');
+}
+// 重复的排法真的跑一遍：播完从「一轮减去这一段」之前重新走起；一次性的、没写 --sa-every 的、已经换掉的图都不管。
+{
+  const starts = [], host = { offsetWidth: 0, dataset: {}, classList: { add() {}, remove() {} }, replaceChildren() {}, addEventListener: (type, run) => { if (type === 'animationstart') starts.push(run); } };
+  const had = { doc: globalThis.document, style: globalThis.getComputedStyle }, part = () => ({ setAttribute() {}, append() {} });
+  globalThis.document = { createElementNS: part }; globalThis.getComputedStyle = target => ({ getPropertyValue: () => target.every });
+  const animation = name => { const it = { animationName: name, ends: [], plays: 0, currentTime: null, effect: { getComputedTiming: () => ({ endTime: 4992 }) }, addEventListener: (type, run) => it.ends.push(run), play: () => { it.plays += 1; it.currentTime = 0; } }; return it; };
+  try {
+    avatarMod.showStewardFigure(host, 'idle'); avatarMod.showStewardFigure(host, 'thinking');
+    const blink = animation('sa-blink'), eye = { every: ' 9600', isConnected: true, getAnimations: () => [blink] }, once = animation('sa-arrive'), plain = animation('sa-read');
+    for (let i = 0; i < 2; i++) starts[0]({ target: eye, animationName: 'sa-blink' });
+    starts[0]({ target: { every: ' 9600', isConnected: true, getAnimations: () => [once] }, animationName: 'sa-arrive' }); starts[0]({ target: { every: '', isConnected: true, getAnimations: () => [plain] }, animationName: 'sa-read' });
+    blink.ends.forEach(run => run());
+    const again = blink.plays === 1 && blink.currentTime === 4992 - 9600; eye.isConnected = false; blink.ends.forEach(run => run());
+    ok(starts.length === 1 && blink.ends.length === 1 && again && blink.plays === 1 && !once.ends.length && !plain.ends.length, 'E8a 播完的眨眼隔够一整轮才再来一次，监听各装一次，图换掉以后不再排');
+  } finally { globalThis.document = had.doc; globalThis.getComputedStyle = had.style; }
 }
 ok(!/nudge/.test(stewardPresenceSrc),
   'E9 nudge 一个字都没进 steward-presence.js —— 那是零 DOM 的纯投影，不该长出「播过没有」这种记忆');
