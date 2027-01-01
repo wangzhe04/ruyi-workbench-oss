@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T02:29:55.654Z",
+  "generatedAt": "2027-01-01T02:39:37.288Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -3839,7 +3839,8 @@
       "coveredBy": [
         "dev-harness\\hyperlink-playback.browser.e2e.js",
         "dev-harness\\hyperlink-work-names.e2e.js",
-        "dev-harness\\unit\\hyperlink-window.test.js"
+        "dev-harness\\unit\\hyperlink-window.test.js",
+        "dev-harness\\unit\\next-look-side.test.js"
       ]
     },
     {
@@ -4979,6 +4980,7 @@
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-restore.browser.e2e.js",
         "dev-harness\\next-look-side.browser.e2e.js",
+        "dev-harness\\next-look-steward.browser.e2e.js",
         "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
@@ -5398,6 +5400,7 @@
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-restore.browser.e2e.js",
         "dev-harness\\next-look-side.browser.e2e.js",
+        "dev-harness\\next-look-steward.browser.e2e.js",
         "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
@@ -7471,6 +7474,7 @@
         "dev-harness\\event-stream.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-steward.browser.e2e.js",
         "dev-harness\\protocol-cache-prefix.e2e.js",
         "dev-harness\\session-scratchpad.e2e.js",
         "dev-harness\\steward-agreements.e2e.js",

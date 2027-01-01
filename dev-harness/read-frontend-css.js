@@ -194,7 +194,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 4.0 卡顿复核：layout.css 的「页面本身不滚」只说有外框的那一页（html.is-app、body.is-app），改动对比的独立窗口又能往下滚。其余层未动；替回 HEAD 复现前值 0f715370…。
 // 4.0 卡顿复核：views/steward-avatar.css 会重复的动作加 forwards（播完没被画出来时脚本还找得到它，接着排下一轮）。其余层未动；替回 HEAD 复现前值 05eda447…。
 // 4.0 folders: the line of folders under the box (.folder-row) in views/workspace.css. Restoring HEAD reproduces 66590dfa… .
-const LEGACY_STYLES_SHA256 = 'bd0316ed8766e7180871a4f52eace6355f9efa321f31246efffe7bf72cb52048';
+// 4.0 走查：管家输入框「@」列表的行改成 36px、两栏，问句行 .steward-act-ask；续钉（前值 43d5c197…，替回 HEAD 已复现）：「有新的话」小药丸 .steward-new-below，列表里文件夹先让（都在 css/views/steward-conversation.css）。
+const LEGACY_STYLES_SHA256 = '6e664e7b15fec6f677b4079f9fb6e9f9eaab3329555f1259d9b3cef2cf12883c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

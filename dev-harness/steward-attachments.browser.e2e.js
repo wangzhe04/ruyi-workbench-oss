@@ -101,7 +101,7 @@ let fx;
       return count === 2 && !tray.childElementCount && !window.state.attachments.length && !window.state.uploading;
     })()`), '管家附件没有串入工作台托盘');
     await select();
-    ok(await fx.evaluate("document.getElementById('stewardTargetPicker').textContent.includes('最近的任务')"), '手选面板说明列出最近任务');
+    ok(await fx.evaluate("document.querySelectorAll('#stewardTargetPicker .steward-target-name').length > 0"), '手选面板按标题列出线程');
     const first = await upload('新表.csv');
     ok(first && first.id, '真实附件控件完成上传');
     await fx.evaluate('window.__dropAttachmentReply = true; true');

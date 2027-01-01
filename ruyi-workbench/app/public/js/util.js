@@ -293,6 +293,37 @@ export function stewardShortTitle(title, max = STEWARD_TITLE_MAX) {
   return [...text].length > limit ? [...text].slice(0, limit).join('') + '…' : text;
 }
 
+// 模型写的一句短话当纯文字显示时（管家页的行、敲门条），把 Markdown 的记号拿掉、折成一行。只给模型写的话用：要你点头的那几句里
+// 是文件名、命令和路径，人照着它拿主意，一个字都不改。话里夹着的也一样：反引号里的原样留着，__init__.py、*重要*.txt、**kwargs、
+// x**2、src/**/*.js 这种认不准是不是记号的都不动；宁可留下一个星号，也不改名字。话可能从中间截断过，中文前头落单的 ** 也拿掉。
+// 每一段都限了长：一长行横线、一长串星号不会把页面算到停住。
+const MARKS = Object.freeze({
+  fence: /^[ \t]*```[^\n]*\n([\s\S]*?)(?:^[ \t]*```[ \t]*$|(?![\s\S]))/gm,
+  code: /(?<!`)(`{1,2})([^`\n]+)\1(?!`)/g,
+  link: /(?<![\w\])])!?\[([^\]\n]{0,200})\]\((?=[^)\n]{0,200}[/.#:])[^)\n]{0,2000}\)(?!\.?\w)/g,
+  bold: /(?<![\w*~/\\.)\]])(\*{2,3}|~~)(?=[^\s*~/\\.])((?:(?!\*\*|~~)[^\n]){0,400}?[^\s*~/\\])\1(?![\w*~/\\]|\.\w)/g,
+  under: /(?<=^|[\s，。；：、！？（])__(?=[^\s_])((?:(?!__)[^\n]){0,400}?[^\s_])__(?=$|[\s，。；：、！？）,;!?]|\.(?!\w))/gm,
+  slant: /(?<![\w*/\\.)\]])\*(?=[^\s*/\\.])([^*\n]{0,400}?[^\s*/\\])\*(?![\w*/\\]|\.\w)/g,
+  cut: /(?<![\w*/\\.)\]])\*\*(?=[^\s\w*/\\.])(?![^\n]*?\*\*)/g,
+});
+export function plainMarks(text) {
+  const kept = [], keep = words => '\0' + (kept.push(words) - 1) + '\0';
+  return String(text == null ? '' : text).replace(/\0/g, '')
+    .replace(MARKS.fence, (_, words) => keep(words.trim().replace(/\s*\n\s*/g, ' ')) + '\n')
+    .replace(/^[ \t]*```.*$/gm, ' ')
+    .replace(MARKS.code, (_, tick, words) => keep(words))
+    .replace(/^[ \t:|-]+$/gm, line => (line.includes('---') ? ' ' : line))
+    .replace(/^[ \t]*(?:#{1,6}|>+|[-*+])[ \t]+/gm, '')
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells) => cells.split('|').map(cell => cell.trim()).join(' '))
+    .replace(MARKS.link, '$1')
+    .replace(MARKS.bold, '$2')
+    .replace(MARKS.under, (all, words) => (/^[!-~]+$/.test(words) ? all : words))   // __init__、__dirname 是名字
+    .replace(MARKS.slant, '$1')
+    .replace(MARKS.cut, '')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/\0(\d+)\0/g, (_, at) => kept[at]);
+}
+
 // toast 停留时长。普通提示 3.2 s;err 类常带一整句服务端原因(几十到上百字),3.2 s 读不完且 #toastTray 点不到(pointer-events:none,
 // 走查 U13:提示条不能挡下面的按钮,所以没有「悬停暂停」),按字数延长:3200 + 80 ms/字,夹在 [6 s, 15 s]。
 export function toastDurationMs(msg, kind = '') {

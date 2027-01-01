@@ -676,7 +676,7 @@ ok(renderHeadBody.length > 0
   && /import \{ missionStateIcon, icon \} from '\.\/icons\.js';/.test(drawer)
   && count(drawerCode, /missionStateIcon\(/g) === 1
   && count(renderHeadBody, /stateLabel\(/g) === 1
-  && /stateNode\.appendChild\(doc\(\)\.createTextNode\(stateLabel\(stateValue\)\)\);/.test(renderHeadBody)
+  && /stateNode\.appendChild\(doc\(\)\.createTextNode\(stateLabel\(stateValue, facts\)\)\);/.test(renderHeadBody)
   && /const stateValue = threadStateOf\(facts\);/.test(renderHeadBody) && /const facts = missionRow && pendingForThread \?/.test(renderHeadBody),
   'L5 状态药丸 = 一枚派生字形 ＋ 原来那句 stateLabel（药丸里恰好一处文案来源，不是两处），五态仍然只由 threadStateOf → mission-state.js 判一次');
 ok(/\.steward-drawer-state \{[\s\S]{0,200}?gap: var\(--sp-1\);/.test(cssCode)

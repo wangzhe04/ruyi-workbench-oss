@@ -416,7 +416,7 @@ export function createPollLifecycle({ shouldRun, arm, disarm, onStart = null }) 
 // isSubmitEnter 是那条纯判据；bindEnterToSubmit 是它的「整框接线」形态（抽屉两次用）。composer 的
 // keydown 还兼管 Esc 与 Tab，所以它读判据、不换监听器 —— 判据仍然只有一份。
 export function isSubmitEnter(event) {
-  return Boolean(event) && event.key === 'Enter' && !event.shiftKey && !event.isComposing;
+  return Boolean(event) && event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
 }
 
 export function bindEnterToSubmit(node, handler) {

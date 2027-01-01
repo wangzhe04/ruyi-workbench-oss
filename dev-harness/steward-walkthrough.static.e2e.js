@@ -116,9 +116,9 @@ const ok = (condition, label) => {
     ok(/export function stewardCandidateRows/.test(composer) && !/const titles = new Set\(\);/.test(composer)
       && /counts\.get\(row\.title\) < 2/.test(composer) && /row\.title \+ ' · ' \+/.test(composer),
       'B3 候选按 sessionId 保留身份（62 号 E04：同名不再折叠，重名行带可分辨后缀）');
-    ok(/if \(event\.key === 'Escape'\) \{ closePicker\(\); return; \}/.test(composer),
+    ok(/if \(event\.key === 'Escape'\) \{ closePicker\(true\); return; \}/.test(composer),
       'B4 Esc 收起');
-    ok(composer.includes('closePicker();\n    try {'), 'B5 发送前先收起');
+    ok(composer.includes('closePicker(); targetList.clear();\n    try {'), 'B5 发送前先收起');
   }
 
   /* ── C：W2-3 头像跟着话走 ───────────────────────────────────────────────────── */
