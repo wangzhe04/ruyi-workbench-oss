@@ -153,7 +153,7 @@ ok(/const active = Boolean\(target\);/.test(composerCode)
   'D10 手选目标可取消');
 const cancelTargetCode = functionBlock(composerCode, 'cancelTarget');
 ok(/if \(event\.target === clear\) \{\s*cancelTarget\(\);/.test(composerCode)
-  && cancelTargetCode.includes('picked = null;') && cancelTargetCode.includes('targetGeneration += 1;'), '取消目标会撤掉选择并使迟到回执失效');
+  && cancelTargetCode.includes('picked = null;'), '取消目标会撤掉选择');
 
 // ─── E 撤回：10 秒窄窗 + 单次受保护请求 ───────────────────────────────────────────
 ok(mod.STEWARD_UNDO_WINDOW_MS === 10000 && /export const STEWARD_UNDO_WINDOW_MS = 10000;/.test(conversation),

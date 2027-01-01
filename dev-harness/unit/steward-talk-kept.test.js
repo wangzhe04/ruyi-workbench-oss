@@ -297,6 +297,31 @@ test('they stand before what is in the box already, and never slip into a draft 
   assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
 });
 
+test('a thread chosen with "@" is meant for one message: what is written while it is on its way goes to the steward, and the receiver does not change under the writing', async () => {
+  let arrive; page.act = () => new Promise(done => { arrive = () => done({ ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn' } }); });
+  await pick('Weekly'); type('shorten paragraph 2'); void page.composer.submit();
+  const receiver = page.target(); assert.equal(receiver, t('stewardShell.compose.targetSteward'), 'at once, not with the receipt');
+  await tick(); type('and how is the budget?'); await pick('Budget'); arrive(); await tick();
+  assert.match(page.target(), /Budget/, 'the receipt of the first does not take the receiver of the second');
+  document.getElementById('stewardTarget').click(); await tick(); document.getElementById('stewardTargetPicker').children[0].click();
+  void page.composer.submit(); await tick();
+  assert.deepEqual(page.posts.map(body => body.message), ['and how is the budget?']);
+  assert.deepEqual(page.calls.filter(([route, body]) => route === '/api/steward/act' && !body.checkAttempt).map(([, body]) => body.act.args.sessionId), ['sess_T']);
+});
+
+test('what the steward brings beside him carries the number of the choice it left with, in the new look also a receipt', async context => {
+  const { personChose, chosenSoFar } = await load('beside.js'), heard = [], listen = ({ detail }) => heard.push(detail);
+  document.addEventListener('steward:focus-thread', listen); context.after(() => document.removeEventListener('steward:focus-thread', listen));
+  let arrive; page.act = () => new Promise(done => { arrive = () => done({ ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn' } }); });
+  await pick('Weekly'); await say('in the look of today'); arrive(); await tick(); assert.deepEqual([heard.length, heard[0].auto], [1, false], 'there it opens as before');
+  document.documentElement.setAttribute('data-look', 'next'); context.after(() => document.documentElement.removeAttribute('data-look'));
+  await pick('Weekly'); const then = chosenSoFar(); await say('shorten it'); personChose(); arrive(); await tick();
+  assert.deepEqual([heard[1].sessionId, heard[1].auto, heard[1].since], ['sess_T', true, then]); assert.notEqual(then, chosenSoFar());
+  const now = chosenSoFar(); await say('start something'); personChose();
+  page.streams.at(-1).reply({ actions: [{ tool: 'steward_thread_new', result: { ok: true, sessionId: 'sess_N' } }] }); await tick();
+  assert.deepEqual(heard.slice(2).map(({ sessionId, auto, since }) => [sessionId, auto, since]), [['sess_N', true, now]]);
+});
+
 test('a look at the workbench keeps the draft whole: words, thread and files, also a file on its way', async () => {
   await pick('Weekly');
   await attach('numbers.xlsx');

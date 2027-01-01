@@ -13,11 +13,11 @@ let asked, closed, moved, state, opening, steward, one;
 function build() {
   page.document.body.replaceChildren(); page.fromIndex(); page.width = 1440; page.add('button', 'threadNameBtn', '', page.document.querySelector('.app-shell')).tabIndex = 0;   // js/look-talk.js makes it
   html().setAttribute('data-look', 'next'); html().setAttribute('data-shell-mode', 'steward'); html().removeAttribute('data-beside');
-  asked = []; closed = []; moved = []; opening = new Map(); steward = true; state = { currentSession: { id: 'a', turnSeq: 1 } };
+  asked = []; closed = []; moved = []; opening = Object.assign([], { get: id => opening.findLast(one => one.id === id) }); steward = true; state = { currentSession: { id: 'a', turnSeq: 1 } };
   const drawer = Object.fromEntries(['openThread', 'closeDrawer', 'isOpen', 'currentSessionId', 'setMount', 'addFiles', 'focusAsk'].map(name => [name, (...given) => { asked.push([name, ...given]); return name === 'currentSessionId' ? 'of the drawer' : false; }]));
   Object.assign(drawer, { worksThread: id => ({ id, attach: () => 'attached', draft: () => 'drawer' }), setOnClosed: told => { drawer.shut = told; }, setOpenGate: open => { drawer.gate = open; }, connectThread: () => {} });
   one = domain.createThreadBeside({ drawer, state, isStewardMode: () => steward,
-    openSession: id => new Promise((done, fail) => opening.set(id, { done: () => { state.currentSession = { id, turnSeq: 1 }; done(); }, fail })) });
+    openSession: id => new Promise((done, fail) => opening.push({ id, done: () => { state.currentSession = { id, turnSeq: 1 }; done(); }, stale: done, fail })) });   // stale: the workbench throws it away, another one was pressed since
   const gone = moved; one.setOnClosed(mount => closed.push(mount)); one.setMoved(id => gone.push(id)); one.setOpenGate(() => true);   // those of the tests before hear the same page
   return drawer;
 }
@@ -41,6 +41,26 @@ test('two threads asked for one after the other: the last one stands there, what
   opening.get('b').fail(new Error('late')); assert.equal(await first, false);
   assert.deepEqual([one.currentSessionId(), $('messages').style.opacity], ['c', '']);
   assert.deepEqual(asked, [], 'the drawer has heard nothing of it');
+});
+
+test('b, c and b again: the first b that comes back late is not the last one, whether it is thrown away or cannot be read', async () => {
+  for (const how of ['stale', 'fail']) {
+    build(); await one.openThread('a'); const told = moved.length;
+    void one.openThread('b'); void one.openThread('c'); const last = one.openThread('b'); await settle();
+    const [first, , third] = opening; assert.deepEqual(opening.map(({ id }) => id), ['b', 'c', 'b']);
+    first[how](new Error('late')); await settle();
+    assert.deepEqual([one.isOpen(), one.currentSessionId(), moved.length], [true, 'b', told], how + ': it is still waited for');
+    third.done(); assert.equal(await last, true); assert.deepEqual([one.currentSessionId(), moved.length], ['b', told]);
+  }
+});
+
+test('the person has chosen another thread since: what was done before does not change it, also when nobody writes', async () => {
+  const at = beside.chosenSoFar; await one.openThread('a'); const then = at();
+  assert.equal(one.yields({ auto: true, since: then }), false, 'nothing chosen since: what he has begun comes');
+  const next = one.openThread('b'); await settle(); opening.get('b').done(); await next;
+  assert.equal(one.yields({ auto: true, since: then }), true); assert.equal(one.yields({ auto: true }), false); assert.equal(one.yields({ auto: false, since: then }), false, 'a press of the person always does');
+  const now = at(); void one.openThread('c', { focus: false }); assert.equal(at(), now, 'put there by him: no choice of the person');
+  steward = false; html().setAttribute('data-shell-mode', 'classic'); state.openingThread = { id: 'd' }; page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'd' } })); assert.ok(at() > now, 'chosen in the workbench counts as well');
 });
 
 test('a thread that cannot be read: nothing stands there, or the one of before', async () => {
@@ -116,11 +136,11 @@ test('without room for both nothing comes to lie over his talk by itself', async
 });
 
 test('one that took too long is given up; who then presses the one that stands there keeps it', async () => {
-  await one.openThread('a'); await one.openThread('a'); assert.equal(opening.size, 0, 'the one that stands there is not read again');
+  await one.openThread('a'); await one.openThread('a'); assert.equal(opening.length, 0, 'the one that stands there is not read again');
   void one.openThread('b'); await settle(); state.openingThread = { id: 'b' };
   page.document.dispatchEvent(new CustomEvent('ruyi:thread-slow', { cancelable: true, detail: { id: 'b' } })); page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'a' } })); state.openingThread = null; tell('ruyi:thread-not-created');
-  await one.openThread('a', { focus: false }); await settle(); assert.deepEqual([...opening.keys()], ['b'], 'nobody has pressed anything');
-  await one.openThread('a'); await settle(); assert.deepEqual([...opening.keys()], ['b', 'a'], 'asked for again: what was asked for before counts no more');
+  await one.openThread('a', { focus: false }); await settle(); assert.deepEqual(opening.map(({ id }) => id), ['b'], 'nobody has pressed anything');
+  await one.openThread('a'); await settle(); assert.deepEqual(opening.map(({ id }) => id), ['b', 'a'], 'asked for again: what was asked for before counts no more');
   void one.openThread('c'); await settle(); const read = opening.get('c'); const twice = one.openThread('c'); await settle(); assert.equal(opening.get('c'), read, 'the next one, pressed twice, is read once');
   read.done(); await twice; await settle(); assert.deepEqual([one.currentSessionId(), moved.includes('')], ['c', false]);
 });

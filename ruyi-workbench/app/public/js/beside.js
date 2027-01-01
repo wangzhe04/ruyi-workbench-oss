@@ -11,6 +11,11 @@ export const workbenchInSight = (html = root()) => !steward(html) || threadBesid
 // Without room for both the thread lies over his talk (css/looks/next.css): then the person is in the workbench, whatever the view is called.
 export const tight = globalThis.matchMedia?.('(max-width: 1180px)');
 export const stewardInSight = (html = root()) => steward(html) && !(tight?.matches && threadBeside(html));
+// How often the person has chosen a thread to look at. What is done for the person takes the number along: when the answer comes and there is a newer one, the person has gone on, and what
+// stands beside the steward stays (js/thread-beside.js yields).
+let chosen = 0;
+export const chosenSoFar = () => chosen;
+export const personChose = () => { chosen += 1; };
 // Runs when the person has gone to the other view, or a thread has come beside him or gone. Gives back how to leave off.
 export function onSight(run, html = root()) {
   if (!html || !globalThis.MutationObserver) return () => {};

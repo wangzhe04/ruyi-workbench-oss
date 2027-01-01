@@ -256,7 +256,6 @@ export function createStewardComposer({
   }
   let routeKind = 'steward';
   let picked = null;             // { sessionId, title } —— 用户手选的目标
-  let targetGeneration = 0;     // 显式换目标后，上一句的迟到回执不能清掉下一份草稿的目标。
   let newTarget = false;       // 只有用户明选的新建目标才保持到发送/取消。
   let newMission = '';         // 「＋ 线程」按在哪个任务上；「另起一件」是空的
   let begunAt = 0;             // 框里这句话什么时候动的笔（thread-say.js questions.shown）
@@ -268,7 +267,6 @@ export function createStewardComposer({
   function creatingNew() { return newTarget; }
   function cancelTarget() {
     closePicker();
-    targetGeneration += 1;
     newTarget = false;
     picked = null; routeKind = 'steward';
     const input = byId('stewardComposerInput');
@@ -278,7 +276,7 @@ export function createStewardComposer({
   function selectTarget(target) {
     const input = byId('stewardComposerInput');
     targetList.dropMention();
-    closePicker(); targetGeneration += 1;
+    closePicker();
     if (creatingNew()) { routeKind = 'steward'; }
     newTarget = false; picked = target;
     if (input) { input.placeholder = t('stewardShell.compose.placeholder'); input.focus(); }
@@ -328,7 +326,7 @@ export function createStewardComposer({
     input.value = [...back.map(words => words.text), String(input.value || '')].filter(Boolean).join('\n');
     attachments.unshift(...back.flatMap(words => words.attachments || []));
     autoGrow(input); renderTray(); note(back.at(-1).note);
-    if (startNew) { targetGeneration += 1; newTarget = true; newMission = startNew.missionId; routeKind = newMission ? 'missionNew' : 'new'; renderChip(); }
+    if (startNew) { newTarget = true; newMission = startNew.missionId; routeKind = newMission ? 'missionNew' : 'new'; renderChip(); }
   }
   // ── 候选列表（点 chip／输入 @／Tab 循环共用同一份候选）────────────────────────
   // 117j W2-2 曾按标题去重（「同一件事开过好几条线程，三四行一模一样的字」）。62 号第三轮 E04 推翻了
@@ -446,7 +444,6 @@ export function createStewardComposer({
     if (attachments.length > STEWARD_ATTACH_MAX) { note(t('stewardShell.compose.attachMax', { n: STEWARD_ATTACH_MAX })); return; }   // 回来的附件加在一起可能超过
     const target = currentTarget();
     const startNew = newTarget && !target ? { missionId: newMission } : null;
-    const submittedGeneration = targetGeneration;
     // 受保护图片必须在接收线程内准备，管家的接收目标尚未绑定。保留原话和附件，允许移除图片后继续。
     if ((state?.config?.privacyModeV1 || 'off') !== 'off' && attachments.some(isProtectedImage)) {
       note(t('stewardShell.compose.imagePrivacy'));
@@ -467,20 +464,15 @@ export function createStewardComposer({
     input.value = ''; begunAt = 0;
     input.style.height = '';                                   // 133e：发完收回一行高
     input.placeholder = t('stewardShell.compose.placeholder');
-    if (startNew) { newTarget = false; routeKind = 'steward'; renderChip(); }   // 只管这一句：管家回话的这会儿写的下一句不再另起
+    // 手选的收信人、「另起一件」都只管这一句（§8.12 第 4 条），随这一句一起拿走：等回执的这会儿写的下一句是给如意的，
+    // 收信人也不在人写到一半时换掉。递话失败要找回的那一份在 prepared 里。
+    if (target || startNew) { picked = null; newTarget = false; routeKind = 'steward'; renderChip(); }
     closePicker(); targetList.clear();
     try {
       if (target) await conversation.handOff({ sessionId: target.sessionId, title: target.title, message: text, attachments: files, prepared, ...(target.deliverySource ? { deliverySource: { ...target.deliverySource } } : {}) })
         .then(said => { if (said && said.waits) questions.look(); });   // 它在等的那道题，这一页可能还没摆出来
       else await conversation.sendToSteward(text, files.length || startNew ? { ...(files.length ? { attachments: files } : {}), ...(startNew ? { startNew } : {}) } : {});
     } finally {
-      // 手选只管这一次发送，之后自动回到「→ 如意」（§8.12 第 4 条）。
-      // 等回执期间手选了别的目标,那是下一份草稿,迟到响应不能把它清掉。
-      if (picked === target && targetGeneration === submittedGeneration) {
-        newTarget = false;
-        picked = null;
-        routeKind = 'steward';
-      }
       renderChip();
     }
   }
@@ -553,7 +545,6 @@ export function createStewardComposer({
     if (String(input.value || '').length || attachments.length || pendingUploads || picked || creatingNew() || ['starting', 'warming', 'recording', 'transcribing'].includes(voice.phase())) return { ok: false, reason: 'draftBusy' };
     if (!source || !source.sessionId || !(source.turnSeq > 0)) return { ok: false };
     closePicker();
-    targetGeneration += 1;
     newTarget = false;
     picked = { sessionId: source.sessionId, title: source.title, deliverySource: { turnSeq: source.turnSeq, latestTurnSeq: source.latestTurnSeq, sourceStamp: source.sourceStamp, fileStamp: source.fileStamp } };
     routeKind = 'steward';
@@ -565,7 +556,6 @@ export function createStewardComposer({
     const input = byId('stewardComposerInput');
     if (!input || !isStewardMode() || input.value || attachments.length || pendingUploads || picked || creatingNew() || ['starting', 'warming', 'recording', 'transcribing'].includes(voice.phase())) return { ok: false };
     closePicker();
-    targetGeneration += 1;
     newTarget = false;
     // asked：写这句话时看过的题，和退回来时说给他听的那一道。取回来的还是那句话，照样算数 —— 不然每发一次都被退一次。
     picked = { sessionId: attempt.sessionId, title: attempt.title, asked: attempt.asked || [], ...(attempt.deliverySource ? { deliverySource: { ...attempt.deliverySource } } : {}) };
@@ -737,7 +727,6 @@ export function createStewardComposer({
     voice.cancel();   // 127-⑦：离开管家壳时还在录的那一段直接丢弃（不转写、不回填）
     closePicker();
     if (hasDraft()) return;
-    targetGeneration += 1;
     newTarget = false;
     picked = null;
     routeKind = 'steward';
@@ -768,7 +757,7 @@ export function createStewardComposer({
         byId('stewardComposerInput')?.focus();
         return null;
       }
-      closePicker(); targetGeneration += 1;
+      closePicker();
       newTarget = true;
       newMission = String(missionId || '');
       picked = null;
