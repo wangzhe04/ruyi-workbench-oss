@@ -231,8 +231,9 @@ test('"stop" is said before the first step: that step is not taken, and nothing 
     quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('t1'); hands.follows('t1', 'steward');
     assert.equal((await does(() => assert.fail('the first step is not taken'), 't1')).stopped_by_person, true); assert.equal(hands.status().stopped.said, true);
     // A helper in the background that begins after the word: said to its turn is said to it.
-    await hands.resume(); quietly(); turnSettlers.clear(); turn(); await hands.quiet(); const live = { run: { sessionId: 's', background: true, turnSeq: 1 } }; hands.joins(live); activeAgentRuns.set('later', live);
-    assert.equal((await api.DesktopHandsHooks.around({ serverId: 'ai-computer-control', toolName: 'mouse_click' }, {}, { sessionId: 's', runId: 'later', config: {} }, async () => assert.fail('never reaches the component'))).stopped_by_person, true); activeAgentRuns.delete('later');
+    await hands.resume(); quietly(); turnSettlers.clear(); turn().turnSeqAtStart = 3; await hands.quiet(); const live = { run: { sessionId: 's', background: true, turnSeq: 4 } }, old = { run: { sessionId: 's', background: true, turnSeq: 3 } }; hands.joins(live); hands.joins(old);
+    activeAgentRuns.set('old', old); assert.equal((await hands.around({ serverId: 'ai-computer-control', toolName: 'mouse_click' }, {}, { sessionId: 's', runId: 'old', config: {} }, async () => ({ ok: true }))).ok, true, 'one of an earlier turn that is taken up again has not'); activeAgentRuns.clear(); quietly(); activeAgentRuns.set('later', live);
+    assert.equal((await hands.around({ serverId: 'ai-computer-control', toolName: 'mouse_click' }, {}, { sessionId: 's', runId: 'later', config: {} }, async () => assert.fail('never reaches the component'))).stopped_by_person, true); activeAgentRuns.delete('later');
     await hands.resume(); quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('steward'); turn('t2'); hands.follows('t2', 'steward'); assert.equal((await does({ ok: true }, 't2')).ok, true);
   } finally { performance.now = clock; }
 });

@@ -138259,7 +138259,8 @@ const DesktopHands = (() => {
   const soon = work => Promise.race([Promise.resolve(work).catch(() => {}), pause(2000)]);      // the disk may hang
   // 09: a helper begins. What was said aloud to its turn was said to it as well, also when it works on after the turn; and so was a "stop" that no act has met yet.
   function joins(live) {
-    const one = turnSettlers.get(live.run.sessionId); live.spoken = one?.spoken === true;
+    const turn = turnSettlers.get(live.run.sessionId), one = live.run.turnSeq <= turn?.turnSeqAtStart ? null : turn;      // an earlier one that is taken up again is none of this turn
+    live.spoken = one?.spoken === true;
     if (early.has(one)) early.set(live, early.get(one));
   }
   // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.

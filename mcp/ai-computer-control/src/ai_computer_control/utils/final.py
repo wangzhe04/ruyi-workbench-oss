@@ -45,6 +45,10 @@ def _plain(words):
     return re.sub(r"\(\s*&?\w\s*\)|[\W_]+", "", str(words or "")).casefold()      # 删除(&D)... is 删除
 
 
+def _still(words):
+    return _plain(re.sub(r"\d+\s*(?:秒|s(?:ec(?:ond)?s?)?\b)", "", str(words or ""), flags=re.IGNORECASE))      # 29 seconds left: the next reading says 28
+
+
 def unsaid(label, given):
     """The refusal when `label` is such a button and the call did not give its whole name. None."""
     found = WORDS.search(label or "")
@@ -70,6 +74,6 @@ def answers(label):
 def unsaid_answer(row, sheet, given):
     """The same for a Yes or No under such a question."""
     about = asked(row, sheet)
-    if not about or _plain(about) in _plain(given):
+    if not about or _still(about) in _still(given):
         return None
     return {"error": f"this answers a question about '{about}'. Nothing was pressed. If that is what the person wants, call again with answers='{about}'.", "why": "say_which", "answers": about}

@@ -328,6 +328,10 @@ def test_final():
             out = step(pc, press)
             check(out["ok"] is not bool(about) and out.get("answers", "") == about, f"'{press}' under '{words}': {out.get('error', 'pressed')}")
             check(not about or one.pressed == 0 and step(pc, press, answers=about)["ok"] and one.pressed == 1, "it is pressed when the call says what it answers")
+        for given, goes in (("Confirm payment? 30 seconds left", True), ("Confirm order? 30 seconds left", False)):
+            one = Control(pc, "Button", "Yes", press=pc.saved)
+            pc.root.kids[:] = [Control(pc, "Text", "Confirm payment? 29 seconds left"), one, pc.idle]
+            check(step(pc, "Yes", answers=given)["ok"] is goes and one.pressed == goes, f"a clock runs in the question, and the call said '{given}'")
 
 
 def test_expected():
