@@ -29,6 +29,14 @@ const unfinished = [
   '.subagent-card:not(.sa-ok):not([data-outcome="repeated"])',
 ].join(', ');
 let serial = 0;
+// The line over an answer stays at the top while one reads below it. Only there has it a lower edge: the answer runs under it.
+let edges = null;
+function edged(line, moves = null) {
+  if (typeof IntersectionObserver !== 'function' || !box) return line;
+  edges ||= new IntersectionObserver(seen => { for (const { target, boundingClientRect: at, rootBounds: top, intersectionRatio: whole } of seen) target.classList.toggle('is-held', whole < 1 && Boolean(top) && at.top < top.top); }, { root: box, rootMargin: '-1px 0px 0px 0px', threshold: [1] });
+  edges.observe(line); moves?.later(() => edges?.unobserve(line));
+  return line;
+}
 
 // One short complete sentence. Include the next sentence after a brief opening.
 export function openingWords(text) {
@@ -98,7 +106,7 @@ function stepOf(node, key) {
 function processLine(main, moves, interrupted) {
   const row = main.parentElement;
   if (row.hasAttribute('data-live')) {
-    const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
+    const line = edged(moves.add(el('div', 'look-progress'), main, main.firstChild), moves);
     line.append(mark('run'), t('status.running'));
     return;
   }
@@ -113,7 +121,7 @@ function processLine(main, moves, interrupted) {
   else if (main.querySelector(stopped)) words = n ? tCount('look.answer.stopped', n) : words + ' · ' + t('status.stopped');
   else if (failed) words += ' · ' + tCount('chat.processDone.failed', failed);
   else if (main.querySelector(crewFailed)) words += ' · ' + t('workflow.node.failed');
-  const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
+  const line = edged(moves.add(el('div', 'look-progress'), main, main.firstChild), moves);
   const button = el('button', 'look-word', words);
   button.type = 'button';
   button.title = t('look.side.process');
@@ -449,11 +457,13 @@ export function placeActivity(bar, main, snapshot, view) {
     go.append(text, icon('caret', 12));
   }
   if (!active) {
+    edges?.unobserve(bar); bar.classList.remove('is-held');
     dot.classList.remove('rail-mark'); delete dot.dataset.mark;
     bar.removeAttribute('title');
     delete bar.querySelector('.ta-parts').dataset.elapsed;
     return;
   }
+  if (!dot.matches('.rail-mark')) edged(bar);
   dot.classList.add('rail-mark');
   dot.dataset.mark = snapshot.phase === 'waiting_you' ? 'wait' : 'run';
   const step = snapshot.workIndex ?? snapshot.stepIndex;
@@ -567,6 +577,6 @@ export function furnishAnswers(moves) {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
     for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); for (const node of row.querySelectorAll('.look-tries, .look-sign')) node.remove(); }
-    box = null;
+    box = null; edges?.disconnect(); edges = null;
   });
 }

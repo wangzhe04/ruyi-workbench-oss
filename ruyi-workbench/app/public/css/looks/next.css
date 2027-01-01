@@ -277,7 +277,9 @@
 /* A message that was tried again and failed in the same way stands there once (look-answers.js stackFailures). */
 :root[data-look="next"] .messages > .message.look-again { display: none; }
 :root[data-look="next"] .look-tries { margin-left: auto; color: var(--muted); font-size: var(--look-fs-note); font-weight: 400; white-space: nowrap; }
-:root[data-look="next"] .messages .look-progress::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
+/* Held at the top the line has a solid ground, as wide as the rows of the steps, and a fine lower edge (is-held: look-answers.js). */
+:root[data-look="next"] .messages :is(.look-progress, .turn-activity).is-held { box-shadow: -8px 0 var(--bg), 8px 0 var(--bg); }
+:root[data-look="next"] .messages :is(.look-progress, .turn-activity).is-held::after { content: ""; position: absolute; inset: auto -8px 0; height: 1px; background: var(--line); pointer-events: none; }
 :root[data-look="next"] .messages .look-lead { display: block; color: var(--look-full); font-size: var(--look-fs-lead); line-height: 32px; }
 :root[data-look="next"] .messages .look-lead:not(:last-child) { margin-bottom: 4px; }
 :root[data-look="next"] .messages .md > p:has(.look-lead) + p { margin-top: 4px; }

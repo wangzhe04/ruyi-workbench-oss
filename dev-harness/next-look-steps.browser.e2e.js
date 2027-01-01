@@ -6,6 +6,7 @@ require('./lib/self-isolate-home.js');
 //   B the same rows at the right, while the turn runs and after it, and what is open there stays open
 //   C a very long output: the press does not hold up the page
 //   P the progress: one quiet line among the steps, while the turn runs and after it; no card and no step of its own
+//   H the line over an answer, held at the top while one reads: solid, with an edge, only there
 //   S the grey line under an answer: when, how long, who; seen without a pointer, one for each answer
 //   D Escape, one layer after the other; the page of today gets its cards back as they were
 // RUYI_SHOT_DIR=<folder>: pictures of it.
@@ -148,9 +149,16 @@ async function provider(ctx) {
     ok(await on(`return document.getElementById('toolPane').textContent.split(${q(JOBS[0])}).length <= 3`), 'P7 and the list of what is planned stands there once');
     await press(STEPS + ' > .look-step', 5); ok(await on(`return all('${STEPS}')[5].querySelectorAll('.tool-card[open]').length === 2`), 'P8 a press on it: what was written'); await shots('progress-done'); await press('#lookShutBtn');
 
+    /* ═════ H the line held at the top ═════ */
+    const held = () => on(`const box = $('messages'), line = all('#messages .look-progress').at(-1), r = line.getBoundingClientRect(), edge = getComputedStyle(line, '::after'), under = [0, 0.5, 1].map(part => document.elementFromPoint(r.left + r.width * part + (part === 1 ? -2 : 2), r.bottom - 2)); return { on: line.classList.contains('is-held'), gap: Math.round(r.top - box.getBoundingClientRect().top), edge: edge.content !== 'none' && edge.backgroundImage === 'none' ? edge.height : '', ground: getComputedStyle(line).backgroundColor, page: getComputedStyle(box.closest('.chat-pane') || box).backgroundColor, covered: under.every(node => line.contains(node)) }`);
+    await open(LONG); await press(LINE); await on(`$('messages').scrollTop = 0; return 1`); await sleep(400); let line = await held(); ok(!line.on && !line.edge && line.gap > 0, `H1 in its place it has no edge (${q(line)})`);
+    await on(`const box = $('messages'), row = all('${STEPS}')[6]; box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 15; return 1`); await sleep(400); line = await held();
+    ok(line.on && line.edge === '1px' && line.gap === 0 && line.covered && !/, 0\)$/.test(line.ground), `H2 held at the top: solid, with a fine edge, and the rows run under it (${q(line)})`); await shots('line-held');
+    await on(`$('messages').scrollTop = 0; return 1`); await sleep(400); ok(!(await held()).on, 'H3 and none when it is back'); await press(LINE); await open(PLAN);
+
     /* ═════ S the grey line ═════ */
     const sign = () => on(`const nodes = all('#messages .look-sign').filter(seen), r = nodes[0]?.getBoundingClientRect(), more = all('#messages .message.assistant .look-more').at(-1).getBoundingClientRect(); return { words: nodes.map(node => node.textContent), high: r?.height, beside: r && Math.abs(r.top - more.top) < 2, ink: r && getComputedStyle(nodes[0]).color, bare: nodes[0]?.closest('.msg-actions') && getComputedStyle(nodes[0].closest('.msg-actions')).opacity }`);
-    let line = await sign();
+    line = await sign();
     ok(line.words.length === 1 && /^\d{1,2}:\d\d · \d+ (秒|分) · Fake$/.test(line.words[0]) && line.high === 32 && line.beside && line.bare === '1' && contrast(line.ink, '#fff', {}, '#fff') >= 4.5, `S1 when it was there, how long it took, which model; the service is not named, there is only one (${q(line)})`);
     await open(LONG); line = await sign(); ok(line.words.length === 1 && !line.beside && line.high === 32, `S2 an answer with files has it below them (${q(line)})`); await shots('files-and-line');
     const was = line.words[0]; await fx.cdp.send('Page.reload'); await sleep(1500); await until(`return Boolean(document.querySelector('#railList li[data-session-id="${ids[LONG]}"]'))`); await open(LONG); await until(`return all('#messages .look-sign').some(seen)`); ok((await sign()).words.join() === was, `S3 the same when it is read again from what is stored (${q(await sign())})`);
