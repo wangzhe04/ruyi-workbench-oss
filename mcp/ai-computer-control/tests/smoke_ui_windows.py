@@ -75,13 +75,13 @@ def check(cond, msg):
 
 
 class Window:
-    def __init__(self, extra=90, delay=0, wpf=False, lines=False):
+    def __init__(self, extra=90, delay=0, wpf=False, lines=False, fields=False):
         self.title, self.wpf = f"Ruyi smoke {os.getpid()} {time.time_ns() % 100000}", wpf
         if wpf:
             script = _WPF.replace("TITLE", self.title).replace("DELAY", str(max(1, delay))).replace("LIST\n", _LIST if lines else "\n")
             cmd = ["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()]
         else:
-            cmd = [sys.executable, "-X", "utf8", os.path.join(_ROOT, "tests", "ui_window.py"), self.title, str(extra), str(delay)]
+            cmd = [sys.executable, "-X", "utf8", os.path.join(_ROOT, "tests", "ui_window.py"), self.title, str(extra), str(delay), *(["fields"] if fields else [])]
         self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         self.handle = int(self.process.stdout.readline())
         time.sleep(1.5 if wpf else 0.3)
@@ -144,6 +144,18 @@ def test_plain():
         finally:
             uia_rows._BROWSERS = old
         check(some.cut or len(some.rows) == len(fresh.rows), f"read level by level it is the same, too ({len(some.rows)} controls)")
+
+
+def test_told():
+    print("fields that say nothing when they are filled from outside: the program is told, as when a person does it")
+    with Window(extra=0, fields=True) as w:
+        told = lambda: [m["name"] for m in uia.ui_find(name="heard ", window_title=w.title).get("matches", [])]
+        out = step(w, "Notes", control_type="Edit", action="set_value", text="tomorrow at three")
+        check(out["ok"] and out.get("confirmed") is True and "401:300" in str(told()), f"a field of several lines {out.get('error', '')} {told()}")
+        out = step(w, "Place", control_type="ComboBox", action="set_value", text="Rome")
+        check(out["ok"] and out.get("confirmed") is True and "402:9 402:1" in str(told()), f"a list that folds out {out.get('error', '')} {told()}")
+        out = step(w, "Place", control_type="ComboBox", action="set_value", text="Nowhere")
+        check(out["ok"] is False and str(told()).count("402:1") == 1, f"what is not in the list is refused, and the program hears nothing {out.get('error', '')} {told()}")
 
 
 def test_labels():
@@ -250,7 +262,7 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
+    tests = {test.__name__: test for test in (test_plain, test_told, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
     for name in sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))

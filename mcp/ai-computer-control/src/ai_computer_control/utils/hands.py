@@ -596,8 +596,11 @@ class Hands:
         if _TERM.get() and any(term.over or time.monotonic() >= term.deadline for term in _TERM.get().chain()):
             raise Late
 
-    def act(self):
-        """Right before each change. After give_up() has returned, nothing gets past this place."""
+    def act(self, look=False):
+        """Right before each change. After give_up() has returned, nothing gets past this place. `look`: at the file as well. Keys and the mouse have done so
+        already; for a control that is pressed through the accessibility interface the last look may be a tenth of a second old, on a busy computer much more."""
+        if look:
+            self._look()
         with self._lock:
             self.wanted()
             for term in _TERM.get().chain() if _TERM.get() else ():

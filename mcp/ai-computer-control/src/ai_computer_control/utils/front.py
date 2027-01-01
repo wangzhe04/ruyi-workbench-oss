@@ -68,6 +68,7 @@ class Windows:
         u.GetGUIThreadInfo.argtypes = [w.DWORD, ctypes.POINTER(GuiThread)]
         u.IsChild.argtypes = [w.HWND, w.HWND]
         u.GetClassNameW.argtypes = u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        u.SendNotifyMessageW.argtypes, u.GetDlgCtrlID.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM], [w.HWND]
         u.FindWindowExW.argtypes, u.FindWindowExW.restype = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR], w.HWND
         k.OpenProcess.argtypes, k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
         k.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
@@ -170,6 +171,11 @@ class Windows:
         text = ctypes.create_unicode_buffer(256)
         self._u.GetClassNameW(handle, text, 256)
         return text.value
+
+    def tell(self, handle, what):
+        """What a plain Windows control says to the window around it when a person has used it (WM_COMMAND). It is not waited for: the program may open a box."""
+        above = self._u.GetAncestor(handle, 1)
+        return bool(above and self._u.SendNotifyMessageW(above, 0x0111, self._u.GetDlgCtrlID(handle) & 0xFFFF | what << 16, handle))
 
     def title(self, handle):
         text = ctypes.create_unicode_buffer(512)

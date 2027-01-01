@@ -548,10 +548,12 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     if kind in _NO_FIELD:      # the old interface would write over the words of a label, and keys would go into whatever field has the keyboard
         raise Refused("these are only words and no field; nothing was written" if kind == "Text" else f"this is a {kind} and no field; nothing was written")
     if _given(_read(lambda: ctrl.GetValuePattern()), text, (_CANNOT,), sure):
+        _read(partial(_told_of, ctrl, kind, text))
         return "value_pattern"
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
     if _given(_read(lambda: ctrl.GetLegacyIAccessiblePattern()), text, _CANNOT_OLD, sure):
+        _read(partial(_told_of, ctrl, kind, text))
         return "legacy_accessible"
     window = _window_of(ctrl) if kind in _TYPED else 0
     if not window:
@@ -575,6 +577,20 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
         for char in _norm_text(text):
             _type_character(char, 0)      # literal text, never parsed as SendKeys commands
     return "sendkeys"
+
+
+def _told_of(ctrl, kind, text):
+    """Two plain Windows controls keep quiet when they are filled from outside: a field of several lines, and a list that folds out. The text stands there, but
+    the program goes by the old one: it does not ask to save, and uses what was chosen before. So it is told what it hears when a person does it."""
+    handle = kind in ("Edit", "Document", "ComboBox") and _read(lambda: ctrl.NativeWindowHandle)
+    if not handle:
+        return
+    name, style = front.WINDOWS.class_name(handle).upper(), front.WINDOWS.styles(handle)[0]
+    if (name == "EDIT" or ".EDIT." in name) and style & 0x0004:      # ES_MULTILINE -> EN_CHANGE
+        front.WINDOWS.tell(handle, 0x0300)
+    elif (name == "COMBOBOX" or ".COMBOBOX." in name) and style & 0x0003 == 0x0003 and _confirm_set_value(ctrl, text)["confirmed"]:      # CBS_DROPDOWNLIST -> CBN_SELENDOK, CBN_SELCHANGE
+        front.WINDOWS.tell(handle, 9)
+        front.WINDOWS.tell(handle, 1)
 
 
 _CLICK_AND_TYPE = "Click into the field, look whether the keyboard is there, and use type_text."
@@ -737,7 +753,7 @@ def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
 def _do(how, sure):
     """The act itself. Right before it the last look at the control, and then whether somebody still waits for it."""
     sure()
-    HANDS.act()
+    HANDS.act(look=True)
     return how()
 
 

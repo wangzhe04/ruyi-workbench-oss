@@ -1,7 +1,8 @@
 """A small window of plain Windows controls, to be looked at and pressed by smoke_ui_windows.py. It never takes the keyboard (WS_EX_NOACTIVATE, shown
 without being activated) and stays at the bottom of the pile. Not a test itself.
 
-  python ui_window.py <title> <number of further buttons> <milliseconds until it answers>
+  python ui_window.py <title> <number of further buttons> <milliseconds until it answers> [fields]
+fields: two fields more, one of several lines and a list that folds out, and the window writes down what it is told of them.
 Its handle is the first line it prints. It ends when stdin is closed.
 """
 
@@ -29,7 +30,7 @@ class Class(C.Structure):
                 ("brush", W.HANDLE), ("menu", W.LPCWSTR), ("name", W.LPCWSTR)]
 
 
-saved, here, second = 0, {}, None
+saved, here, second, heard = 0, {}, None, []
 
 
 def child(parent, kind, text, at, number, style=0):
@@ -75,6 +76,10 @@ def pressed(number, top):
 
 @PROC
 def proc(handle, message, wp, lp):
+    if message == 0x0111 and wp & 0xFFFF in (401, 402):
+        heard.append(f"{wp & 0xFFFF}:{wp >> 16:x}")
+        u.SetWindowTextW(here["heard"], "heard " + " ".join(heard[-4:]))
+        return 0
     if message == 0x0111:
         pressed(wp, handle)
         return 0
@@ -104,6 +109,17 @@ child(top, "BUTTON", "Continue", (420, 40, 80), 107, 0x00010000)
 here["status"] = child(top, "STATIC", "not saved", (10, 44, 300), 301)
 for at in range(extra):
     child(top, "BUTTON", f"Item {at + 1}", (10 + at % 8 * 108, 76 + at // 8 * 26, 104), 1000 + at, 0x00010000)
+if sys.argv[4:] == ["fields"]:
+    child(top, "STATIC", "Notes", (10, 80, 60), 2)
+    child(top, "EDIT", "#401", (80, 80, 180), 401, 0x00810004)
+    child(top, "STATIC", "Place", (280, 80, 60), 3)
+    place = child(top, "COMBOBOX", "#402", (350, 80, 120), 402, 0x00210003)
+    u.SetWindowPos(place, None, 0, 0, 120, 200, 0x0006)
+    u.SendMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPCWSTR]
+    for city in ("Oslo", "Paris", "Rome"):
+        u.SendMessageW(place, 0x0143, 0, city)
+    here["heard"] = child(top, "STATIC", "heard nothing", (480, 84, 300), 302)
+    heard.clear()
 print(top, flush=True)
 threading.Thread(target=lambda: (sys.stdin.read(), u.PostMessageW(top, 0x0010, 0, 0)), daemon=True).start()
 message = W.MSG()
