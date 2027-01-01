@@ -42,13 +42,14 @@ export function quiet(node) {
 }
 
 // The steps of a turn that runs, in `host`. A stretch goes on as long as nothing stands behind its last step. Steps that work side by
-// side are put together when the last of them is done: until then each of them stays in its place. `moving` is called before.
-export function createLiveSteps(host, { el, label, moving = () => {} }) {
+// side are put together when the last of them is done: until then each of them stays in its place. `moving` is called before. apart(card): it goes into no fold
+// and no record, and parts the others.
+export function createLiveSteps(host, { el, label, moving = () => {}, apart = () => false }) {
   const all = [], byId = new Map(); let stretch = [];
   const last = node => { for (let at = node; at !== host; at = at.parentNode) if (!at || at.nextElementSibling) return false; return true; };
   function add(id, card, facts = {}) {
     if (!stretch.length || !last(stretch.at(-1).card)) stretch = [];
-    const step = { ...facts, card, status: 'running', stretch, fold: null };
+    const step = { ...facts, card, status: 'running', stretch, fold: null, apart: card.apart = apart(card) };
     card.dataset.step = String(id); host.append(card); stretch.push(step); stretch.running = (stretch.running || 0) + 1;
     all.push(step); byId.set(String(id), step);
     return step;
@@ -72,7 +73,7 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
     fold.add(fresh);
     for (const step of fresh) step.fold = fold;
   }
-  function renew(id, card) { const step = byId.get(String(id)); if (step) step.card = card; }   // drawn anew, in the same place
+  function renew(id, card) { const step = byId.get(String(id)); if (step) { card.apart = step.card.apart; step.card = card; } }   // drawn anew, in the same place
   // A snapshot only carries the tail. Release cards and unfinished steps that have left it.
   function prune() {
     let kept = 0;
@@ -91,7 +92,7 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
 // The record around a longer stretch of thoughts and steps: one line in the row, everything of the stretch in it.
 export function createStretchRecords({ el, t, tCount, icon }) {
   function isNarrativeProcessNode(node) {
-    return Boolean(node && node.nodeType === 1 && (
+    return Boolean(node && node.nodeType === 1 && !node.apart && (
       node.classList.contains('thinking')
       || node.classList.contains('tool-card')
       || node.classList.contains('tool-group')
