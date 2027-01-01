@@ -95,10 +95,12 @@ function threadMemoryLibrary(registry, folderKey) {
   for (const entry of list) for (const id of new Set([entry.id, ...(entry.movedFrom || []).map(from => from.id)])) { const row = byId.get(id); if (row) row.push(entry); else byId.set(id, [entry]); }   // by the ids it had before as well
   return { folderKey, byId, byKey, sealed: new Set((registry && registry.sealed) || []), ...(registry?.unread ? { unread: true } : {}) };   // unread: a folder of it cannot be read at this moment, so nothing of it is given (threadMemoryGate)
 }
+// Its note is there and cannot be read at this moment, under the id that it has by now.
+const threadMemorySealed = (row, lib) => lib.sealed.has(threadMemoryRowKey(threadMemoryScope(row) === 'project' ? { ...row, id: ThreadMemoryHooks.idsSince(String(row.id || ''), row.projectKey || lib.folderKey).at(-1) } : row));
 // The notes a row means, the surest ones only. least: 1 to keep a note away, rather one too many; 3 to give one.
 function threadMemoryFind(row, lib, least = 1) {
   if (threadMemoryScope(row) === 'steward') return [];
-  let best = lib.sealed.has(threadMemoryRowKey(row)) ? 3 : least, found = [];   // it stands there and cannot be read now: so none at another place is meant
+  let best = threadMemorySealed(row, lib) ? 3 : least, found = [];   // it stands there and cannot be read now: so none at another place is meant
   for (const id of new Set([String(row.id || ''), ...ThreadMemoryHooks.idsSince(String(row.id || ''), row.projectKey || lib.folderKey)])) for (const note of lib.byId.get(id) || []) {
     const level = threadMemoryLevel(row, note, lib.folderKey);
     if (level > best) { best = level; found = [note]; } else if (level === best && !found.includes(note)) found.push(note);
@@ -124,12 +126,12 @@ function threadMemoryAway(session, lib) {
   }
   return away;
 }
-// The pins that count now, each with the note it means (null for one of the steward's).
+// The pins that count now, each with the note it means (null for one of the steward's). Two can mean one note since two projects were put together: then the person's counts.
 function threadMemoryGiven(session, lib, away = threadMemoryAway(session, lib)) {
   const mode = threadMemoryMode(session);
   if (mode === 'off') return [];
   return (Array.isArray(session?.memoryPins) ? session.memoryPins : []).filter(pin => pin && pin.id && (mode === 'auto' || pin.by === 'person'))
-    .map(pin => ({ pin, note: threadMemoryOne(pin, lib) })).filter(({ pin, note }) => (pin.scope === 'steward' ? !away.has(threadMemoryRowKey(pin)) : note && !away.has(note.scope + ':' + note.id)));
+    .map(pin => ({ pin, note: threadMemoryOne(pin, lib) })).filter(({ pin, note }, _, all) => (pin.scope === 'steward' ? !away.has(threadMemoryRowKey(pin)) : note && !away.has(note.scope + ':' + note.id) && (pin.by === 'person' || !all.some(other => other.pin.by === 'person' && other.note === note))));
 }
 // May these still stand in what is sent for the thread? Asked again right before each request, also of what went out with an older one.
 // Gives a function: entry - a row of a prompt (06d), or what a memory tool gave back (13k1) - to true or false.

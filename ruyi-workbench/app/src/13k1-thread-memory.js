@@ -42,7 +42,7 @@ async function threadMemoryView(session, config, withChoices = false) {
     const own = pin.scope === 'steward' ? lent.find(row => row.pin.id === pin.id) : null, note = own ? null : threadMemoryOne(pin, library), here = pin.scope !== 'project' || !pin.projectKey || memoryStoredFor(pin.projectKey, folderKey), key = note ? keyOf(note) : here ? threadMemoryRowKey(pin) : threadMemoryOwnKey(pin);   // another project can have a note of the same id
     const mine = own || note ? key : threadMemoryOwnKey(pin);   // what is not there hides nothing: another note can stand at its place
     if (away.has(key) || shown.has(mine)) continue;
-    const state = library.unread ? 'sealed' : own ? own.state : note ? memoryIsExpired(note) ? 'expired' : 'given' : library.sealed.has(key) && here ? 'sealed' : here ? 'gone' : 'other_project', counts = mode !== 'off' && given.has(pin), hidden = ['other_project', 'sensitive', 'steward_off'].includes(state) || own && state === 'gone';   // whose it is cannot be said: not a word of it, nor of the reason
+    const state = library.unread ? 'sealed' : own ? own.state : note ? memoryIsExpired(note) ? 'expired' : 'given' : here && threadMemorySealed(pin, library) ? 'sealed' : here ? 'gone' : 'other_project', counts = mode !== 'off' && given.has(pin), hidden = ['other_project', 'sensitive', 'steward_off'].includes(state) || own && state === 'gone';   // whose it is cannot be said: not a word of it, nor of the reason
     if (mine === key && !counts && goes.has(key)) continue;   // his own rests, the thread has it all the same: by the person's list, or as a core memory
     shown.add(mine); rows.push({ ...(own ? { id: pin.id, scope: 'steward', title: own.text, text: '' } : note ? says(note) : { id: pin.id, scope: pin.scope, ...(pin.born ? { born: pin.born } : {}), title: hidden ? '' : pin.id, text: '' }), ...(!note && pin.projectKey ? { projectKey: pin.projectKey } : {}),
       by: pin.by, why: hidden ? '' : pin.why, at: pin.at, state: state !== 'given' ? state : !counts ? 'resting' : goes.has(key) && !left.has(key) ? 'given' : note && readsItself(note) ? 'by_itself' : 'no_room' });
@@ -399,7 +399,7 @@ async function threadMemoryListRoute(req, res) {
     const key = threadMemoryRowKey(named), own = threadMemoryOwnKey(named), note = named.scope === 'steward' ? null : threadMemoryOne(named, library);
     if (seen.has(own)) continue;
     seen.add(own);
-    if (note) rows.push(threadMemoryRowOf(note, cwd)); else if (library.sealed.has(key) && threadMemoryIsHere(named, library) || auto && named.scope === 'steward' && SKILL_ID_RE.test(named.id)) rows.push(named);   // one that cannot be read now stays chosen
+    if (note) rows.push(threadMemoryRowOf(note, cwd)); else if (threadMemorySealed(named, library) && threadMemoryIsHere(named, library) || auto && named.scope === 'steward' && SKILL_ID_RE.test(named.id)) rows.push(named.scope === 'project' ? { ...named, ...memorySelectionEntry(named, projectKeyForCwd(cwd)) } : named);   // one that cannot be read now stays chosen
     else leftOut.push({ id: named.id, scope: named.scope, reason: 'not_found' });
   }
   if (!auto && !rows.length && leftOut.length) return send(res, apiFailure('memory.not_for_thread', {}, 'none of these memories is in the library', 404));

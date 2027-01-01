@@ -288,7 +288,7 @@ async function removeMemoryRelationFile(key) {
   });
 }
 // What the person sees of two that are alike, and sends back with what is to go: if one of the two is another one by then, or gone, nothing is put together.
-const MEMORY_PAIR_SHOWS = Object.freeze(['id', 'name', 'description', 'createdAt', 'updatedAt']);
+const MEMORY_PAIR_SHOWS = Object.freeze(['id', 'name', 'description', 'createdAt', 'updatedAt', 'memoryVersion']);   // memoryVersion: its file, for who writes into it by hand
 async function similarMemoryNotes(from, to) {
   const there = await memoryNotesOf(to), show = note => Object.fromEntries(MEMORY_PAIR_SHOWS.map(key => [key, note[key]]));
   return (await memoryNotesOf(from)).flatMap(here => { const like = findMemoryProposalDuplicate(here, there, null)?.existing; return like ? [{ here: show(here), there: show(like) }] : []; });

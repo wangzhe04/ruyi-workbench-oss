@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 210,
-    "providedSymbols": 6580,
-    "requiredSymbols": 6804,
+    "providedSymbols": 6581,
+    "requiredSymbols": 6806,
     "edges": 1530,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -369,6 +369,7 @@
         "threadMemoryRowKey",
         "threadMemorySameRow",
         "threadMemoryScope",
+        "threadMemorySealed",
         "threadMemoryTaken",
         "threadMemoryWhy",
         "threadMemoryWithdrawn"
@@ -43094,6 +43095,13 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "threadMemorySealed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryTaken",
           "kinds": [
             "call"
@@ -43666,6 +43674,13 @@
           "symbol": "threadMemoryScope",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemorySealed",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -70279,6 +70294,7 @@
         "threadMemoryRowKey",
         "threadMemorySameRow",
         "threadMemoryScope",
+        "threadMemorySealed",
         "threadMemoryTaken"
       ],
       "direction": "backward"
@@ -70488,6 +70504,7 @@
         "threadMemoryOwnKey",
         "threadMemoryRowKey",
         "threadMemoryScope",
+        "threadMemorySealed",
         "threadMemoryTaken",
         "threadMemoryWithdrawn"
       ],

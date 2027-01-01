@@ -349,6 +349,7 @@
         "threadMemoryRowKey",
         "threadMemorySameRow",
         "threadMemoryScope",
+        "threadMemorySealed",
         "threadMemoryTaken",
         "threadMemoryWhy",
         "threadMemoryWithdrawn"
@@ -42744,6 +42745,13 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "threadMemorySealed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryTaken",
           "kinds": [
             "call"
@@ -43314,6 +43322,13 @@
           "symbol": "threadMemoryScope",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemorySealed",
+          "kinds": [
+            "call"
           ]
         },
         {

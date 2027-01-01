@@ -330,6 +330,7 @@ test('a section of an imported file that only gets another heading stays the sam
   const code = (head, line) => `# ${head}\n\n\`\`\`cpp\n# include <${line}>\n\`\`\`\n`; await wait(); await write(code('Build', 'vector')); const [build] = await born(); await wait(); await write(code('Compile', 'vector')); assert.deepEqual(await born(), [build]); await wait(); await write(code('Mathematics', 'cmath')); assert.notEqual((await born())[0], build);
   // Short ones stand in one entry, each with its own heading.
   const both = (one, other) => `# ${one}\n\nShort sentences.\n\n# ${other}\n\nUse digits.\n`; await wait(); await write(both('Style', 'Numbers')); const [pair, ...more] = await born(); assert.equal(more.length, 0); await wait(); await write(both('Writing', 'Formatting')); assert.deepEqual(await born(), [pair]); await wait(); await write(both('Talk', 'Money').replace('digits', 'words')); assert.notEqual((await born())[0], pair);
+  const inset = (head, line) => `# ${head}\n\nExample:\n\n    # include <${line}>\n`; await wait(); await write(inset('Build', 'vector')); const [further] = await born(); await wait(); await write(inset('Maths', 'cmath')); assert.notEqual((await born())[0], further, 'code that is set in is no heading');
   for (const row of (await app.loadMemoryRegistry(root)).filter(one => one.id.startsWith('agentmd-'))) await app.deleteMemory(row.id, 'global', root);
 });
 
@@ -340,6 +341,20 @@ test('two projects are put together and one of two that are alike is to go: if o
   const other = await made(); await app.deleteMemory('right', 'project', other.b); await wait(); await save(other.b, 'right', { description: 'something else entirely' }); let no = await go(other); assert.deepEqual([no.status, no.error?.code], [409, 'memory.note_changed']); assert.deepEqual([await ids(other.a), await ids(other.b)], [['left'], ['right']]);
   const gone = await made(); await app.deleteMemory('left', 'project', gone.a); no = await go(gone); assert.deepEqual([no.status, no.error?.code], [409, 'memory.note_changed']); assert.deepEqual([await ids(gone.a), await ids(gone.b)], [[], ['right']]);
   const edited = await made(); await wait(); await save(edited.b, 'right', { name: 'How we write', description: 'long ones, by now' }); assert.equal((await go(edited)).status, 409); assert.deepEqual(await ids(edited.b), ['right']);
+  // Written into by hand, the lines at its top as they were.
+  const byHand = await made(), file = (await app.loadMemoryRegistry(byHand.b)).find(row => row.id === 'right').file; await wait(); fs.appendFileSync(file, 'And one more line.\n'); assert.equal((await go(byHand)).status, 409); assert.match(fs.readFileSync(file, 'utf8'), /one more line/);
+});
+
+test('notes of another project are taken over from a list that is not the newest: another one that stands there by now stays', async () => {
+  const [here, far] = [folder(), folder()]; for (const id of ['stays', 'goes']) await save(far, id); const list = (await app.__eval('listMemoryProjectGroups')(app.projectKeyForCwd(here))).find(row => row.projectKey === app.projectKeyForCwd(far)).items, shown = id => { const row = list.find(one => one.id === id); return { createdAt: row.createdAt, name: row.name }; }, take = id => ask('/api/memory/migrate', { id, fromKey: app.projectKeyForCwd(far), cwd: here, shown: shown(id) });
+  await app.deleteMemory('stays', 'project', far); await new Promise(done => setTimeout(done, 5)); await save(far, 'stays', { description: 'quite another one' }); const no = await take('stays'); assert.deepEqual([no.status, no.error?.code || no.errorCode], [409, 'memory.note_changed'], JSON.stringify(no)); assert.equal((await take('goes')).ok, true);
+  const ids = async cwd => (await app.loadMemoryRegistry(cwd)).filter(row => row.scope === 'project').map(row => row.id); assert.deepEqual([await ids(here), await ids(far)], [['goes'], ['stays']]);
+});
+
+test('the steward and the person each gave one, and the two are one now: it is the one of the person', async () => {
+  const [a, b] = [folder(), folder()], made = (await app.createSession({ title: 'both', cwd: a })).id, key = app.projectKeyForCwd; for (const cwd of [a, b]) await save(cwd, 'same', { name: 'The same', description: 'word for word', body: 'word for word' }); const at = async cwd => { const row = (await app.loadMemoryRegistry(cwd)).find(one => one.id === 'same'); return { id: 'same', scope: 'project', projectKey: key(cwd), born: row.createdAt }; };
+  assert.equal(await store(made, { act: 'give', entry: await at(a), by: 'steward', why: 'his' }, a), 'ok'); assert.equal(await store(made, { act: 'give', entry: await at(b), by: 'person' }, b), 'ok'); const merged = await app.changeMemoryFolder(a, { action: 'merge', project: key(b) }); assert.equal(merged.ok, true, JSON.stringify(merged));
+  const session = await app.loadSession(made), view = await app.threadMemoryView(session, CONFIG), got = await next(session, a); assert.deepEqual([session.memoryPins.length, view.rows.map(row => [row.id, row.by, row.state]), got.entries.map(row => row.pinned?.by)], [2, [['same', 'person', 'given']], ['person']]);
 });
 
 test('a list chosen by hand is sent back as it is: each row still means its note, also one that went to all projects before its project was put together with another one', async () => {

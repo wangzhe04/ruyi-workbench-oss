@@ -360,7 +360,7 @@ async function listMemoryProjectGroups(excludeKey) {
     const entries = [...(await readMemoryDir(path.join(base, d.name), 'project')).values()];
     if (!entries.length) continue;
     const meta = await readMemoryProjectMeta(path.join(base, d.name)).catch(async error => { if (await sealedFileOnly(error)) return null; throw error; });   // 密文的说明只少个名字,记忆照列
-    out.push({ projectKey: d.name, path: (meta && meta.path) || '', label: (meta && meta.label) || d.name, count: entries.length, items: entries.map(e => ({ id: e.id, name: e.name })) });
+    out.push({ projectKey: d.name, path: (meta && meta.path) || '', label: (meta && meta.label) || d.name, count: entries.length, items: entries.map(e => ({ id: e.id, name: e.name, createdAt: e.createdAt })) });
   }
   return out;
 }
@@ -872,10 +872,10 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   return ids.size;
 }
 
-// What stands in an entry without the headings of its sections; what stands between code fences is no heading.
+// What stands in an entry without the headings of its sections, as they are cut (splitAgentInstructionText): what stands between code fences or further in is no heading.
 function agentInstructionBelow(text) {
   let fence = false;
-  return String(text || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').split('\n').filter(line => { if (/^\s*(```|~~~)/.test(line)) fence = !fence; return fence || !/^\s*#{1,3}\s+\S/.test(line); }).join(' ').replace(/\s+/g, ' ').trim();
+  return String(text || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').trim().split('\n').filter(line => { if (/^\s*(```|~~~)/.test(line)) fence = !fence; return fence || !/^#{1,3}\s+\S/.test(line); }).join(' ').replace(/\s+/g, ' ').trim();
 }
 async function writeAgentInstructionEntries(src, read, displayPath, written = () => {}) {
   const importedAt = nowIso();
@@ -1821,11 +1821,12 @@ async function dropMemoryRelations(source, rows) {
 }
 
 // 迁移一条项目记忆到当前 cwd 的项目组(C1:项目移动/改名后 projectKey 变,旧组记忆搬到新组)。移动文件。
-async function migrateMemory(id, fromKey, targetCwd) {
+// shown: the note that the list named (deleteMemory); another one that stands there by now stays.
+async function migrateMemory(id, fromKey, targetCwd, shown = null) {
   await settleMemoryFolder(targetCwd);
-  return runKeyedChain(memoryItemWriteChains, String(id || ''), () => migrateMemoryUnlocked(id, fromKey, targetCwd));
+  return runKeyedChain(memoryItemWriteChains, String(id || ''), () => migrateMemoryUnlocked(id, fromKey, targetCwd, shown));
 }
-async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
+async function migrateMemoryUnlocked(id, fromKey, targetCwd, shown) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (!/^[a-f0-9]{16}$/.test(String(fromKey || ''))) return { ok: false, error: 'invalid source project key' };
@@ -1835,6 +1836,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
   const srcFile = path.join(paths.memory, 'project', fromKey, safe + '.md');
   const content = await readForUpdate(srcFile, () => memoryBodyStore(path.dirname(srcFile), safe).read());
   if (content === undefined) return { ok: false, error: 'source memory not found' };
+  if (shown && !memoryIsAsShown(parseFrontmatter(content), safe, shown)) return { ...MEMORY_NOTE_CHANGED };
   const destDir = memoryProjectDir(targetCwd);
   const dest = path.join(destDir, safe + '.md');
   // P2-4: 目标项目组已存在同名记忆 → 拒绝迁移(不覆盖、不删源),让用户先重命名或删除。探测在建目录前做,避免为

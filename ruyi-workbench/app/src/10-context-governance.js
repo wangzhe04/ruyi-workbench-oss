@@ -3332,10 +3332,10 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', assertRequest, beforeRequest: memory?.ready };
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
-  if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
   const kept = async () => (!memory || await memory.current()) && await prepared.stays?.() !== false;   // what the conversation quotes, and what stood in front of it
   const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = !await kept();
-  if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };
+  if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };   // also if its request was held back for that: it is no reason against the next one
+  if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
   const done = summaryEntityCheckEnabled(config) ? await applySummaryEntityCheck(summaryTranscript(memory ? memory.view(sealed) : sealed), sc, { config, auxCtx }) : sc;
   return await kept() ? done : { ...done, ...SUMMARY_MEMORY_TAKEN };
 }

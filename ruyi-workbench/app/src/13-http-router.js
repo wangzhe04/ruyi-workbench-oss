@@ -885,9 +885,9 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const { cwd, allowed, moved } = await memoryRequestFolder(body);
     if (!allowed || moved) return send(res, allowed ? memoryFolderMoved() : json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // the question named the project it goes to
-    const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
+    const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd, memoryShownIn(body));
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
-    return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
+    return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // POST /api/memory/metadata —— 工具箱里的核心/重要性快捷操作。先读原条目再完整保存，正文不丢失；
   // LRU 只据这些元数据调整核心席位，不会在此路由删除或替换任何记忆。

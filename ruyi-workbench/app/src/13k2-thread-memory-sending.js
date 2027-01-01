@@ -27,7 +27,7 @@ const memoryAnswerParsed = text => { try { const value = JSON.parse(text); retur
 function memoryAnswersIn(rows) {
   const calls = new Map(), out = new Map();
   rows.forEach((row, i) => {
-    if (row?.role === 'assistant') for (const call of row.tool_calls || []) calls.set(String(call?.id || ''), memoryToolOf(call?.function) || (historyToolName(call?.function) === 'observation_recall' ? { recall: true } : null));
+    if (row?.role === 'assistant') for (const call of row.tool_calls || []) calls.set(String(call?.id || ''), memoryToolOf(call?.function) || (historyToolName(call?.function) === 'observation_recall' ? { recall: true } : null));   // null: another tool
     const call = row?.role === 'tool' && typeof row.content === 'string' && calls.get(String(row.tool_call_id || ''));
     if (call) out.set(i, { call, row });
   });
@@ -65,7 +65,9 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
   const answer = (call, text, shown) => {
     const value = memoryAnswerParsed(text), read = /_(?:read|list)$/.test(call.name || ''), main = value?.memory?.id;   // it also names the notes that it is linked with
     if (call.recall) {
-      const before = value && calls.get(String(value.toolCallId || '')), named = memoryIdsIn(text).filter(id => library.byId.has(id) || said.has(id));
+      // A message of the conversation, or what another tool said, holds none, whatever ids stand in it.
+      const other = part => Boolean(part.messageRef) || Boolean(part.toolCallId) && calls.get(String(part.toolCallId)) === null, parts = !value ? text : JSON.stringify((Array.isArray(value.candidates) ? value.candidates : [value]).filter(part => part && !other(part)));
+      const before = value && calls.get(String(value.toolCallId || '')), named = memoryIdsIn(parts).filter(id => library.byId.has(id) || said.has(id));
       return (before && !before.recall ? answer(before, '', '') : '') === MEMORY_ANSWER_WITHHELD || named.some(id => !may({ id }, true)) ? MEMORY_ANSWER_WITHHELD : shown;
     }
     if (Array.isArray(value?.memories)) {   // a list loses what it may not have any more, the rest of it stays
@@ -187,7 +189,8 @@ function memoryTold(rows, keep = () => {}) {
     for (const key of told.keys()) { if (told.size <= MEMORY_TOLD_MAX) break; told.delete(key); }
     keep([...told.values()]);
   };
-  return { rows: () => [...told.values()], add, read: entries => add(entries, true) };
+  // notes: as they stand in the library; whoever sends looks whether their files are still the same.
+  return { rows: () => [...told.values()], notes: library => [...told.values()].map(row => threadMemoryOne(row, library)).filter(Boolean), add, read: entries => add(entries, true) };
 }
 // Which of these may the thread not have any more? given: the keys of what it is given now; knowsHis: of the steward's sentences as well. What cannot be read at this moment is not gone.
 function memoriesGone(rows, session, library, given, knowsHis = true) {
@@ -196,7 +199,7 @@ function memoriesGone(rows, session, library, given, knowsHis = true) {
   return rows.filter(row => {
     if (row.scope === 'steward') return knowsHis && !given.has(threadMemoryRowKey(row));
     const note = threadMemoryOne(row, library);
-    return note && counts(note) ? row.lent === true && !given.has(memoryRetrievalKey(note)) : !library.sealed.has(threadMemoryRowKey(row));
+    return note && counts(note) ? row.lent === true && !given.has(memoryRetrievalKey(note)) : !threadMemorySealed(row, library);
   });
 }
 const memoryLinksText = map => JSON.stringify([map, map?.supersededBy], (_, value) => (value instanceof Map || value instanceof Set ? [...value] : value));
@@ -217,7 +220,7 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
   const look = () => found.filter(memoryCounts(thread, library));
   let given = look(), text = null, looked = threadMemoryMode(thread) + Boolean(library.unread);
   const refresh = async (rows = [], without = false) => {
-    library = without ? memoryLibraryUnread(cwd) : await memoryLibraryNow(library, cwd, rows, found); if (library.unread) return;
+    library = without ? memoryLibraryUnread(cwd) : await memoryLibraryNow(library, cwd, rows, [...found, ...had.notes(library)]); if (library.unread) return;
     if (library === made && library.fields === threadMemoryStored.get(thread.id) && !found.some(note => memoryIsExpired(note)) && await memoryLentNow(thread, library, cwd) === lent) return;   // one has run out: another core memory can have its place now
     const again = await memorySelectedAgain({ session: thread, cwd, config, was: found, from: made, asked: library.asked, cliType, signal, beside: true }); if (!again) { library = memoryLibraryUnread(cwd); return; }
     const next = filterMemoryForNativeCli([...again.coreEntries, ...(words ? again.entries : [])], cliType), links = next.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
@@ -268,7 +271,7 @@ const SLASH_NOTICE_ROOM = 1600;
 async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
   const pack = getPromptPack(config && config.locale), off = () => threadMemoryMode(applyThreadMemory(session)) === 'off';
   let now = { library: preflight.library || (preflight.status.checked ? memoryLibraryFor([], cwd) : memoryLibraryUnread(cwd)), coreEntries: preflight.coreEntries || [], entries: preflight.entries || [], status: preflight.status }, library = now.library, conflicts = null;
-  const mine = () => filterMemoryForNativeCli([...now.coreEntries, ...now.entries], 'claude'), learn = async () => { conflicts = mine().length ? await buildMemoryConflictMap(cwd).catch(() => new Map()) : null; };
+  const mine = () => filterMemoryForNativeCli([...now.coreEntries, ...now.entries], 'claude'), known = () => [...mine(), ...had.notes(now.library)], learn = async () => { conflicts = mine().length ? await buildMemoryConflictMap(cwd).catch(() => new Map()) : null; };
   let told = stewardMemoryWriteEpoch;   // as what the steward knows was when his sentences were looked at
   const had = memoryTold(resumed ? session.claudeMemoryTold : [], rows => { session.claudeMemoryTold = rows; });
   // Those that it was given and may not have any more; not those that the person took away, they are named as such.
@@ -284,7 +287,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
   };
   await learn(); const core = texts().core; let heard = null;
   const refresh = async () => {
-    library = await memoryLibraryNow(now.library, cwd, [], mine()); if (library.unread) return;
+    library = await memoryLibraryNow(now.library, cwd, [], known()); if (library.unread) return;
     told = stewardMemoryWriteEpoch;
     if (library === now.library && library.fields === threadMemoryStored.get(session.id) && ![...now.coreEntries, ...now.entries].some(entry => memoryIsExpired(entry)) && await memoryLentNow(session, library, cwd) === memoryLentOf(now.entries)) return;
     const again = await memorySelectedAgain({ session, cwd, config, was: mine(), from: now.library, asked: library.asked, cliType: 'claude' }); if (!again) { library = memoryLibraryUnread(cwd); return; }

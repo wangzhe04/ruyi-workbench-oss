@@ -17,8 +17,8 @@ function redrawMemorySwitches(draw) {
   draw(); const next = key ? $('memoryList')?.querySelector(`[data-key="${CSS.escape(key)}"] .skill-toggle`) : null;
   switchPressed = next?.disabled ? key : ''; if (next && !next.disabled) next.focus({ preventScroll: true });
 }
-// Nothing was done: the button is there as before, and the keyboard on it, unless somebody is somewhere else by now.
-function switchGivenBack(button) { if (!button) return; button.disabled = false; const at = document.activeElement; if (button.isConnected && (!at || at === document.body)) button.focus({ preventScroll: true }); }
+// Nothing was done: the button is there as before, and the keyboard on it, unless somebody is somewhere else by now. The list can have been drawn anew meanwhile.
+function switchGivenBack(button) { if (!button) return; button.disabled = false; const at = document.activeElement, now = button.isConnected ? button : $('memoryList')?.querySelector('.memory-policy'); if (now && (!at || at === document.body)) now.focus({ preventScroll: true }); }
 
 // 点选一条命令时往输入框里插什么。内置命令(随包 offline-toolkit)两种引擎都插展开后的任务模板:Claude Code 里
 // 它们只以插件命令 `/offline-toolkit:<id>` 存在,而且只有跑过 install-workbench.ps1 装上插件才有;裸 `/<id>` 永远
@@ -807,7 +807,7 @@ function renderMemoryList() {
     actions.appendChild(draftBtn);
   }
   if (session) {
-    const policyBtn = el('button', 'mini', session.memoriesExplicit === true ? t('memory.restoreDefaults') : t('memory.disableForSession'));
+    const policyBtn = el('button', 'mini memory-policy', session.memoriesExplicit === true ? t('memory.restoreDefaults') : t('memory.disableForSession'));
     policyBtn.onclick = () => session.memoriesExplicit === true ? restoreDefaultMemoryPolicy(policyBtn) : disableMemoryForSession(policyBtn);
     actions.appendChild(policyBtn);
   }
@@ -1035,7 +1035,7 @@ async function migrateGroupToCurrent(p, at, target, button) {
   let okCount = 0, conflictCount = 0, errCount = 0; button.disabled = true;
   for (const item of p.items) {
     try {
-      const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, ...at }) });
+      const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, shown: shownNote(item), ...at }) });
       if (r && r.ok) okCount++; else errCount++;
     } catch (e) {
       // api() 对非 2xx 抛错,错误体(JSON)带 conflict 标记 → 归入「冲突跳过」,其它失败单列。
