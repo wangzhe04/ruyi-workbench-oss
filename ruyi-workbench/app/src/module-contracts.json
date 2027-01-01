@@ -2063,6 +2063,7 @@
         "interventionFilePath",
         "interventionJournalWorthCompacting",
         "interventionRecordCache",
+        "interventionShown",
         "interventionTransitionLocks",
         "interventionWriteChains",
         "invalidateSessionIndex",
@@ -2180,6 +2181,7 @@
         "missionControlFailure",
         "missionControlView",
         "missionDetachThread",
+        "missionDissolveEmpty",
         "missionIndexAdd",
         "missionIndexRemove",
         "missionMergeInto",
@@ -2189,6 +2191,7 @@
         "missionSignalThrottleAt",
         "missionSplitThreads",
         "missionsDir",
+        "moveThreadToMission",
         "mutateSession",
         "newSessionEngineRoute",
         "newSessionEngineRouteNeedsCliPaths",
@@ -2208,6 +2211,7 @@
         "normalizeTodoWriteArgs",
         "noteMissionMembership",
         "noteOthersInFolder",
+        "notePlace",
         "noteSessionIndexBadHead",
         "noteSessionJournalAppend",
         "openThread",
@@ -2284,8 +2288,9 @@
         "sealedFilesTold",
         "secondRows",
         "serializeSessionBody",
-        "sessionArchiveMarks",
+        "sessionAsksNow",
         "sessionAssociatedSaveIsTombstoned",
+        "sessionAtWork",
         "sessionAutoSummary",
         "sessionAutoTitle",
         "sessionBodyAbsentAsEmpty",
@@ -2317,6 +2322,8 @@
         "sessionFullTextSourceSerialValue",
         "sessionFullTextSourceSerialWatched",
         "sessionGoneError",
+        "sessionHasCrew",
+        "sessionHasTurn",
         "sessionHeadFront",
         "sessionHeadIsOf",
         "sessionHeadIsWorkDataError",
@@ -2364,6 +2371,7 @@
         "sessionObjectIsStale",
         "sessionOldFileExists",
         "sessionOmittedProviderHistory",
+        "sessionPlaceNotes",
         "sessionProgress",
         "sessionProviderHistoryLength",
         "sessionRebuiltNote",
@@ -2381,7 +2389,7 @@
         "sessionSeenHighWater",
         "sessionShortEnd",
         "sessionShortHistoryCursor",
-        "sessionStampArchive",
+        "sessionStampPlace",
         "sessionStampSchedulerTurn",
         "sessionStampSeenRound",
         "sessionTextPrefix",
@@ -2402,6 +2410,7 @@
         "stopMissionAgentRuns",
         "storesInFolder",
         "tellThreadChoices",
+        "threadMoveChains",
         "threadWork",
         "toolImageSessionTag",
         "toolResultReachedTarget",
@@ -10101,6 +10110,7 @@
         "stewardAutoAskReason",
         "stewardAutoAskScanIncomplete",
         "stewardAutoAskSensitiveKind",
+        "stewardCardIsLive",
         "stewardChatCapableProvider",
         "stewardChatModelAllowed",
         "stewardClipSay",
@@ -29458,7 +29468,7 @@
       "layer": "transport",
       "provides": [
         "BACKGROUND_RUN_DONE",
-        "MISSION_ARCHIVED_MAX",
+        "MISSION_ARCHIVED_PART",
         "MISSION_FAILURE_PARAM_KEYS",
         "MISSION_OLDER_MAX",
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
@@ -29486,6 +29496,7 @@
         "lastMissionRunProgress",
         "mapInterventionTransitionFailure",
         "missionAggregateStats",
+        "missionArchivedMark",
         "missionCardForSearchHit",
         "missionCardRoute",
         "missionCardStatus",
@@ -29904,6 +29915,14 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "interventionShown",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalReadIndex",
           "kinds": [
             "call"
@@ -29968,6 +29987,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "missionDetachThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "missionDissolveEmpty",
           "kinds": [
             "call"
           ]
@@ -30072,6 +30098,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionAsksNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
@@ -30087,6 +30120,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionHasCrew",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionHasTurn",
           "kinds": [
             "call"
           ]
@@ -30425,6 +30472,13 @@
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardCardIsLive",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -45159,7 +45213,9 @@
       "layer": "unclassified",
       "provides": [
         "THREADS_ARCHIVED_AT_ONCE",
-        "threadArchive"
+        "removeResting",
+        "threadArchive",
+        "threadsNow"
       ],
       "requires": [
         {
@@ -45227,7 +45283,36 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "readSessionHeadResilient",
+          "symbol": "deleteSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "interventionShown",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "markSessionDeleted",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "notePlace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readInterventions",
           "kinds": [
             "call"
           ]
@@ -45241,9 +45326,37 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "sessionArchiveMarks",
+          "symbol": "SESSION_HEAD_READ_RETRIES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAsksNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAtWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionHasCrew",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionHasTurn",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -45269,35 +45382,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "sessionStampArchive",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "ThreadHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "activeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sessionExecutionSnapshot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
           "kinds": [
             "read"
           ]
@@ -45311,7 +45396,7 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "stewardThreadStateFromCard",
+          "symbol": "stewardCardIsLive",
           "kinds": [
             "call"
           ]
