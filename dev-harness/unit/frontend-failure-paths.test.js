@@ -415,6 +415,31 @@ test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；
   hint.remove(); button.remove(); list.remove();
 });
 
+test('新任务里选的技能：先开出线程，发送等它存好；没存下就不发', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const { bindNewTask, choicesSaved } = await load('new-task.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession?.cwd || 'project-a' });
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
+  const was = { session: state.currentSession, newTask: state.newTask }, gate = deferred();
+  ctx.after(() => { gate.resolve({ ok: true }); search.remove(); list.remove(); bindNewTask(null); Object.assign(state, { currentSession: was.session, newTask: was.newTask }); });
+  const rows = [{ id: 'one', name: 'one', kind: 'skill', source: 'project' }];
+  apiHandler = url => (url.endsWith('/api/session/skills') ? gate.promise : { ok: true, skills: rows });
+  state.currentSession = { id: 'before', cwd: 'project-a' };
+  await domain.openSkillPanel();
+  Object.assign(state, { currentSession: null, newTask: true });
+  bindNewTask(async () => { await flush(); return (state.currentSession = { id: 'made-for-a-skill', cwd: 'project-a' }); });
+  list.querySelectorAll('.skill-toggle:not(.resident)')[0].click();
+  let told = null;
+  const saved = choicesSaved().then(ok => { told = ok; });
+  await flush();
+  await flush();
+  assert.equal(told, null, '线程开出来了，技能还没存下：发送在等');
+  gate.reject(new Error('update failed'));
+  await saved;
+  assert.equal(told, false);
+});
+
 test('发送等待连续选择的全部技能落盘，写失败时不交给模型', async ctx => {
   const { state } = await load('state.js');
   const { createSkillsMemoryDomain } = await load('skills-memory.js');
