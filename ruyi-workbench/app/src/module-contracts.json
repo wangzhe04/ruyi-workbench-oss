@@ -33612,6 +33612,7 @@
         "stewardSkillWorkspace",
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
+        "stewardThreadStandsStill",
         "stewardTriggerOf",
         "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
@@ -34011,6 +34012,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "turnOutcomePending",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
           "kinds": [
             "read"
@@ -34399,6 +34407,13 @@
           "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "readAgentRunSnapshot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36408,6 +36423,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardSkillWorkspace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardThreadStandsStill",
           "kinds": [
             "call"
           ]
@@ -42995,6 +43017,7 @@
         "stewardMemoryChoices",
         "stewardMemoryFreely",
         "stewardMemoryNeedsPerson",
+        "stewardMemoryNoLonger",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
         "stewardPressedPlan",

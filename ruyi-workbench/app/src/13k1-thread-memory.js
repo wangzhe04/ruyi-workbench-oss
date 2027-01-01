@@ -211,6 +211,9 @@ async function stewardMemoryNeedsPerson(steps, { sessionId = '', opening = false
   return check.asked ? null : { reason: 'ask_first', unanswered: check.answered === false };
 }
 
+// The last look for a memory that goes along with a message: the message may still go where the memory may not.
+const stewardMemoryNoLonger = async (ctx, config) => (await StewardHooks.stillMay(STEWARD_MEMORY_SET, {}, ctx, config) ? { reason: 'ask_first' } : null);
+
 // ── His buttons ──
 // What a button shows is what it does: the plan is made once, when the button is made, kept on it (act.bound, in the thread of the steward) and carried out from
 // there. Each step has the note it means and the version that was shown, the plan has the revision of the thread. If anything is different when the button is
@@ -314,7 +317,7 @@ async function stewardMemoriesForNewThread(session, args, ctx, config, { userSai
     const since = memoryPlanSince(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), thread = { session, cwd, registry: await loadMemoryRegistry(cwd) };
     const bound = pressed ? await stewardPressedPlan('steward_thread_new', args, ctx, thread, config) : null;
     if (pressed && !bound) return stale;
-    const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted), not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) : null, steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
+    const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted), not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) || await stewardMemoryNoLonger(ctx, config) : null, steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
     if (pressed && memoryPlanMoved(since, steps)) return stale;
     for (const step of steps) putThreadMemory(session, { ...cleanThreadMemory(session), ...changeThreadMemory(session, { act: 'give', entry: step.entry, by: 'steward', why: step.why, at }, library).fields });
     const skipped = [...(bound ? [] : plan.skipped), ...(not ? plan.steps.map(step => stewardMemorySkipped(step.entry.id, not.reason)) : [])];
@@ -341,6 +344,7 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     if (!plan.steps.length || not) return out;
     out.store = async () => {
       out.store = async () => {};
+      if (!pressed && await stewardMemoryNoLonger(ctx, config)) { none('ask_first'); return; }
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
       const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);

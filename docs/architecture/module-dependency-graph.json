@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 214,
-    "providedSymbols": 6674,
-    "requiredSymbols": 6911,
+    "providedSymbols": 6676,
+    "requiredSymbols": 6914,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -33930,6 +33930,7 @@
         "stewardSkillWorkspace",
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
+        "stewardThreadStandsStill",
         "stewardTriggerOf",
         "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
@@ -34329,6 +34330,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "turnOutcomePending",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
           "kinds": [
             "read"
@@ -34717,6 +34725,13 @@
           "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "readAgentRunSnapshot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36728,6 +36743,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardSkillWorkspace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardThreadStandsStill",
           "kinds": [
             "call"
           ]
@@ -43349,6 +43371,7 @@
         "stewardMemoryChoices",
         "stewardMemoryFreely",
         "stewardMemoryNeedsPerson",
+        "stewardMemoryNoLonger",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
         "stewardPressedPlan",
@@ -71157,6 +71180,7 @@
         "redact",
         "resolveExternalMcpServers",
         "sessionExecutionSnapshot",
+        "turnOutcomePending",
         "turnSettlers"
       ],
       "direction": "backward"
@@ -71247,7 +71271,8 @@
       "from": "13k-steward-threads.js",
       "to": "07-autonomy.js",
       "symbols": [
-        "DESKTOP_MCP_SERVER_ID"
+        "DESKTOP_MCP_SERVER_ID",
+        "readAgentRunSnapshot"
       ],
       "direction": "backward"
     },
@@ -72143,6 +72168,7 @@
         "stewardPendingExecutionSummary",
         "stewardResolveThreadCwd",
         "stewardSkillWorkspace",
+        "stewardThreadStandsStill",
         "stewardUserDirected",
         "stewardViewedAskFail",
         "stewardWorkspaceNameOf"

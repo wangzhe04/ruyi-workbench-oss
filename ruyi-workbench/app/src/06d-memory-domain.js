@@ -1906,7 +1906,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
+    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered && m.meta?.origin !== 'steward' || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
     return role + ': ' + await PrivacyGateway.excerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
   }))).filter(Boolean).join('\n');

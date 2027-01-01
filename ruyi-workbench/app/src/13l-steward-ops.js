@@ -784,7 +784,7 @@ async function stewardImplRunAction(args, ctx, config) {
   }
   // 给节点的那句话也是递进线程的文字:读过外部内容的回合,标记先落到这条线程上。
   if (action === 'steer_node' && activeAgentRuns.has(runId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const late = STEWARD_RUN_TIGHTENING.includes(action) ? null : await StewardHooks.stillMay('steward_run_action', args, ctx, config); if (late) return late;
+  const late = STEWARD_RUN_TIGHTENING.includes(action) ? null : await StewardHooks.stillMay('steward_run_action', args, ctx, config) || (automaticRetry || !stewardUserDirected(ctx) ? (await stewardThreadStandsStill(sessionId, ctx, { runId, action, permissionMode })).stops : null); if (late) return late;
   const cmd = await agentRunActionCommand({
     sessionId, runId, action, by: ctx?.userPressed === true ? 'you:steward' : 'steward',
     nodeId: args.nodeId,

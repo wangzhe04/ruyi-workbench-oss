@@ -64310,7 +64310,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
+    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered && m.meta?.origin !== 'steward' || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
     return role + ': ' + await PrivacyGateway.excerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
   }))).filter(Boolean).join('\n');
@@ -73778,7 +73778,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
-    session.providerHistory.push({ role: 'user', content });
+    session.providerHistory.push({ role: 'user', content, ...(text.meta?.origin ? { meta: text.meta } : {}) });
     reg.pendingPictures?.add(session.providerHistory.at(-1));
     session.messages.push({ role: 'user', content: t, ...(text.meta ? { meta: text.meta } : {}), ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', steerId: text.steerId, text: t, work: text.meta?.workRef, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
@@ -112452,7 +112452,7 @@ async function steerSessionCore(input) {
   if (o.spoken === true && activeChildren.has(sessionId)) await DesktopHandsHooks.spoken?.(sessionId);   // 13by: from now on the windows are the person's in this turn, and that before the words arrive
   const reg = activeChildren.get(sessionId);      // no await between this and the queue: the turn may end meanwhile
   if (!reg) return steerRefusal('noLiveTurn');
-  const steerId = makeId('steer'), meta = saidMeta(o);
+  const steerId = makeId('steer'), meta = o.bySteward === true ? { ...saidMeta(o), origin: 'steward' } : saidMeta(o);   // bySteward: his words and not the person's (13k, 13q); never from a request
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -121183,6 +121183,17 @@ function stewardNotHandedOver(head, sessionId, ctx) {
     ? '用户说过这条线程不用你盯,你不能自己动它;把它作为提议交给用户,不要重试'
     : '用户正在这条线程里,它也没有交给你管;把它作为提议交给用户,不要重试', { reason: 'not_handed_over', sessionId });
 }
+// Right before he starts something in a thread while the person is away: the thread as it is now, not as it was when he looked. The person may have stopped it since, or taken it back. A turn
+// that has just ended writes down how a moment after the thread is free (10b outcome). Gives { stops } or { turnSeq }: the start holds only for that turn (10 checkTurnTarget).
+async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where } = {}) {
+  for (let i = 0; turnOutcomePending.has(sessionId) && i < 100; i++) await new Promise(done => { const timer = setTimeout(done, 20); timer.unref?.(); });
+  const owner = turnOutcomePending.get(sessionId), head = await stewardReadSessionHead(sessionId);
+  if (!head?.id) return { stops: stewardFail('not_found', `thread ${sessionId} not found`) };
+  const notMine = stewardNotHandedOver(head, sessionId, ctx); if (notMine) return { stops: notMine };
+  const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
+  if (which) return { stops: stewardFail('propose_required', stewardStoppedRefusal(which), { reason: 'target_stopped', sessionId, ...(runId ? { runId } : {}), ...where, stopped: which }) };
+  return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };
+}
 // 结构化拒绝:那道提问 / 权限正摆在用户面前,这一道由他自己答。错误码沿用 'seated_by_user'(行动流水与既有
 // 消费者认它),与 propose_required 那一族一样带 `reason`,事后能分清「管家没做」的两种原因。
 function stewardViewedAskFail(sessionId) {
@@ -121417,14 +121428,15 @@ async function stewardImplThreadContinue(args, ctx, config) {
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
-      const stops = await late() || await remembers?.store(); if (stops) return stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+      const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...(now.turnSeq === undefined ? {} : { expectedTurnSeq: now.turnSeq }),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
         const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
         if (noModel) return noModel;
+        if (failed?.code === 'DELIVERY_CHANGED' && !revision) return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
         if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
@@ -121762,7 +121774,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   }
 
   if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, spoken: StewardHooks.currentTurnSpoken?.() === true });
+  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, bySteward: true, spoken: StewardHooks.currentTurnSpoken?.() === true });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。
   if (outcome.kind === 'failure' || !(outcome.body && outcome.body.ok === true)) {
@@ -122772,7 +122784,7 @@ async function stewardImplRunAction(args, ctx, config) {
   }
   // 给节点的那句话也是递进线程的文字:读过外部内容的回合,标记先落到这条线程上。
   if (action === 'steer_node' && activeAgentRuns.has(runId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const late = STEWARD_RUN_TIGHTENING.includes(action) ? null : await StewardHooks.stillMay('steward_run_action', args, ctx, config); if (late) return late;
+  const late = STEWARD_RUN_TIGHTENING.includes(action) ? null : await StewardHooks.stillMay('steward_run_action', args, ctx, config) || (automaticRetry || !stewardUserDirected(ctx) ? (await stewardThreadStandsStill(sessionId, ctx, { runId, action, permissionMode })).stops : null); if (late) return late;
   const cmd = await agentRunActionCommand({
     sessionId, runId, action, by: ctx?.userPressed === true ? 'you:steward' : 'steward',
     nodeId: args.nodeId,
@@ -129635,7 +129647,7 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef, spoken: o.spoken } : { spoken: StewardHooks.currentTurnSpoken?.() }) });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef, spoken: o.spoken } : { bySteward: true, spoken: StewardHooks.currentTurnSpoken?.() }) });
     if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
     if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
@@ -132756,6 +132768,9 @@ async function stewardMemoryNeedsPerson(steps, { sessionId = '', opening = false
   return check.asked ? null : { reason: 'ask_first', unanswered: check.answered === false };
 }
 
+// The last look for a memory that goes along with a message: the message may still go where the memory may not.
+const stewardMemoryNoLonger = async (ctx, config) => (await StewardHooks.stillMay(STEWARD_MEMORY_SET, {}, ctx, config) ? { reason: 'ask_first' } : null);
+
 // ── His buttons ──
 // What a button shows is what it does: the plan is made once, when the button is made, kept on it (act.bound, in the thread of the steward) and carried out from
 // there. Each step has the note it means and the version that was shown, the plan has the revision of the thread. If anything is different when the button is
@@ -132859,7 +132874,7 @@ async function stewardMemoriesForNewThread(session, args, ctx, config, { userSai
     const since = memoryPlanSince(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), thread = { session, cwd, registry: await loadMemoryRegistry(cwd) };
     const bound = pressed ? await stewardPressedPlan('steward_thread_new', args, ctx, thread, config) : null;
     if (pressed && !bound) return stale;
-    const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted), not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) : null, steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
+    const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted), not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) || await stewardMemoryNoLonger(ctx, config) : null, steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
     if (pressed && memoryPlanMoved(since, steps)) return stale;
     for (const step of steps) putThreadMemory(session, { ...cleanThreadMemory(session), ...changeThreadMemory(session, { act: 'give', entry: step.entry, by: 'steward', why: step.why, at }, library).fields });
     const skipped = [...(bound ? [] : plan.skipped), ...(not ? plan.steps.map(step => stewardMemorySkipped(step.entry.id, not.reason)) : [])];
@@ -132886,6 +132901,7 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     if (!plan.steps.length || not) return out;
     out.store = async () => {
       out.store = async () => {};
+      if (!pressed && await stewardMemoryNoLonger(ctx, config)) { none('ask_first'); return; }
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
       const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);

@@ -1175,6 +1175,17 @@ function stewardNotHandedOver(head, sessionId, ctx) {
     ? '用户说过这条线程不用你盯,你不能自己动它;把它作为提议交给用户,不要重试'
     : '用户正在这条线程里,它也没有交给你管;把它作为提议交给用户,不要重试', { reason: 'not_handed_over', sessionId });
 }
+// Right before he starts something in a thread while the person is away: the thread as it is now, not as it was when he looked. The person may have stopped it since, or taken it back. A turn
+// that has just ended writes down how a moment after the thread is free (10b outcome). Gives { stops } or { turnSeq }: the start holds only for that turn (10 checkTurnTarget).
+async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where } = {}) {
+  for (let i = 0; turnOutcomePending.has(sessionId) && i < 100; i++) await new Promise(done => { const timer = setTimeout(done, 20); timer.unref?.(); });
+  const owner = turnOutcomePending.get(sessionId), head = await stewardReadSessionHead(sessionId);
+  if (!head?.id) return { stops: stewardFail('not_found', `thread ${sessionId} not found`) };
+  const notMine = stewardNotHandedOver(head, sessionId, ctx); if (notMine) return { stops: notMine };
+  const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
+  if (which) return { stops: stewardFail('propose_required', stewardStoppedRefusal(which), { reason: 'target_stopped', sessionId, ...(runId ? { runId } : {}), ...where, stopped: which }) };
+  return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };
+}
 // 结构化拒绝:那道提问 / 权限正摆在用户面前,这一道由他自己答。错误码沿用 'seated_by_user'(行动流水与既有
 // 消费者认它),与 propose_required 那一族一样带 `reason`,事后能分清「管家没做」的两种原因。
 function stewardViewedAskFail(sessionId) {
@@ -1409,14 +1420,15 @@ async function stewardImplThreadContinue(args, ctx, config) {
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
-      const stops = await late() || await remembers?.store(); if (stops) return stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+      const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...(now.turnSeq === undefined ? {} : { expectedTurnSeq: now.turnSeq }),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
         const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
         if (noModel) return noModel;
+        if (failed?.code === 'DELIVERY_CHANGED' && !revision) return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
         if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
@@ -1754,7 +1766,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   }
 
   if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, spoken: StewardHooks.currentTurnSpoken?.() === true });
+  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, bySteward: true, spoken: StewardHooks.currentTurnSpoken?.() === true });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。
   if (outcome.kind === 'failure' || !(outcome.body && outcome.body.ok === true)) {
