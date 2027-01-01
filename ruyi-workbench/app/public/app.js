@@ -1004,7 +1004,7 @@ function bindEvents() {
   bindClaudeCodeUse({ state }); bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
   bindAppFrame();
   bindTalk({ state, results: collectSessionArtifacts, api, rename: openRenamePopover, patch: patchSession, remove: removeSession,
-    save: exportSession, sorry: e => toast(apiErrText(e), 'err'), switchTab, activeTurns, sideSnapshot, humanizeToolName,
+    save: exportSession, sorry: e => toast(apiErrText(e), 'err'), switchTab, activeTurns, sideSnapshot, stopMission, humanizeToolName,
     revealArtifact, renderFilePreviewInto, renewFilePreview, openChangeDiff, rollbackTurn, artifactGroupsOf, isTextishPath });
   bindPageMarks(); bindLook({ state, t });
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」

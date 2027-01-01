@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6261,
-    "requiredSymbols": 6479,
+    "providedSymbols": 6263,
+    "requiredSymbols": 6482,
     "edges": 1466,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2209,6 +2209,7 @@
         "journalWriteTargetUnchanged",
         "journalWriteTargetWitness",
         "keepSessionRows",
+        "keepTodos",
         "kindForPath",
         "lastEffortAt",
         "lastUsedEngineRouteUsable",
@@ -2424,6 +2425,7 @@
         "sessionObjectIsStale",
         "sessionOldFileExists",
         "sessionOmittedProviderHistory",
+        "sessionProgress",
         "sessionProviderHistoryLength",
         "sessionRebuiltNote",
         "sessionRecentUserRequest",
@@ -25534,6 +25536,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "keepTodos",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -30329,6 +30338,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionOmittedProviderHistory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionProgress",
           "kinds": [
             "call"
           ]
@@ -46157,6 +46173,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "keepTodos",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -61201,6 +61224,7 @@
         "TURN_FILE_COMMAND_TOOLS",
         "applyMissionUpdate",
         "bridgedWriteRelativePathArg",
+        "keepTodos",
         "loadSession",
         "normalizeMetaToolArgs",
         "normalizeTodoItems",
@@ -62553,6 +62577,7 @@
         "bumpMissionChangeSeq",
         "cliCommandAllowed",
         "evaluateMissionCheck",
+        "keepTodos",
         "loadSession",
         "maybeFinalizeMission",
         "missionControlCommand",
@@ -65730,6 +65755,7 @@
         "sessionMeta",
         "sessionMissionId",
         "sessionOmittedProviderHistory",
+        "sessionProgress",
         "sessionProviderHistoryLength",
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",

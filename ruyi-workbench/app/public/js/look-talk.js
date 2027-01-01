@@ -8,10 +8,11 @@ import { furnishSide } from './look-side.js';
 import { furnishStewardPages } from './look-steward.js';
 import { sinceOf, spanOf } from './look-time.js';
 import { ROW_WORDS, rowWord } from './rail-rows.js';
+import { furnishProgress } from './progress-list.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
-//   the line     the name with its menu, what the thread is at and for how long, its folder and branch (4.0); at the right 过程 and 成果, which open and shut
-//                the right side
+//   the line     the name with its menu, what the thread is at, for how long and how far (js/progress-list.js), its folder and branch (4.0); at the right 过程
+//                and 成果, which open and shut the right side
 //   the menu     what one does with the whole thread, and what stood in the three rows of today: the steward's eye on it, the way to him, the folder, the crew
 //   the box      add · the words · stop · microphone · send. Nothing in it ever changes its width; what the microphone has to say stands on the upper edge
 //   above it     48 px that are always there, for one line at a time
@@ -192,6 +193,7 @@ export function furnishTalk(moves) {
   const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
   const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
+  const progress = furnishProgress(moves, { at, stands, overview: pane.querySelector('.look-overview'), name, acts: () => acts });
   const close = () => { $('closeToolPaneBtn').click(); side.returnFocus(); };
   const toggle = which => {
     if (open() && half() === which) { close(); return; }
@@ -226,10 +228,10 @@ export function furnishTalk(moves) {
     const says = t(talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'); if (pin.firstChild.textContent !== says) { pin.firstChild.dataset.i18n = talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'; pin.firstChild.textContent = says; }
     another.hidden = !row?.missionId; where.textContent = $('workspacePicker').querySelector('.wp-name').textContent; folder.title = $('workspacePicker').title;
     if (known !== id()) { known = id(); tree.hidden = true; if (!menu.hidden) closePopover(); }
-    facts(); paintSides();
+    facts(); progress.paint(); paintSides();
   }
   const box = furnishBox(moves, own);
-  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); return box.run(on, stop); } };
+  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); progress.paint(); return box.run(on, stop); } };
   later(() => { live = null; });
   for (const node of translated) if (node !== name) applyTranslations(node);
   if (acts) paint();

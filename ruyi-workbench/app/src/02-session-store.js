@@ -2965,6 +2965,21 @@ function normalizeTodoItems(raw) {
     return { id, text, status };
   });
 }
+// The list is written as a whole, here and nowhere else. For the page it is noted when, and for which milestone: the one in work, that is
+// the first that is neither done nor blocked, else the first that is blocked. The model says nothing of this and is told nothing of it.
+function keepTodos(session, items) {
+  const mission = session.mission, open = mission && !mission.result ? (mission.milestones || []).filter(one => one && one.status !== 'done') : [];
+  session.todos = items; session.todosAt = nowIso(); session.todosFor = String((open.find(one => one.status !== 'blocked') || open[0] || {}).id || '');
+  return { type: 'todo', items, at: session.todosAt, milestone: session.todosFor };
+}
+// The same for a page that sees a turn only as snapshots (13d, view=live). What earlier rounds of the task came to stays out: it can be long.
+// live: what the running turn has in its hands. Either it or the head on disk is ahead (the turn saves after each round of tools; the MCP child and
+// the page write to the disk), and the page asks as soon as it hears of news: the newer one counts, each for itself.
+function sessionProgress(head, live) {
+  const newer = (a, b, key) => (String(a?.[key] || '') > String(b?.[key] || '') ? a : b);
+  const { todos = [], todosAt, todosFor } = newer(live, head, 'todosAt'), mission = newer(live?.mission, head.mission, 'updatedAt'), { resultHistory, result, ...task } = mission || {};
+  return { todos, todosAt, todosFor, mission: mission ? { ...task, result: result ? { status: result.status } : null } : null };
+}
 
 // ============================================================================
 // 第26波b(AUTONOMY-PLAN §26b):任务账本(MissionSpec)—— 长任务的「目标—验收—预算」权威状态,存 session.mission

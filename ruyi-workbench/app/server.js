@@ -15613,6 +15613,21 @@ function normalizeTodoItems(raw) {
     return { id, text, status };
   });
 }
+// The list is written as a whole, here and nowhere else. For the page it is noted when, and for which milestone: the one in work, that is
+// the first that is neither done nor blocked, else the first that is blocked. The model says nothing of this and is told nothing of it.
+function keepTodos(session, items) {
+  const mission = session.mission, open = mission && !mission.result ? (mission.milestones || []).filter(one => one && one.status !== 'done') : [];
+  session.todos = items; session.todosAt = nowIso(); session.todosFor = String((open.find(one => one.status !== 'blocked') || open[0] || {}).id || '');
+  return { type: 'todo', items, at: session.todosAt, milestone: session.todosFor };
+}
+// The same for a page that sees a turn only as snapshots (13d, view=live). What earlier rounds of the task came to stays out: it can be long.
+// live: what the running turn has in its hands. Either it or the head on disk is ahead (the turn saves after each round of tools; the MCP child and
+// the page write to the disk), and the page asks as soon as it hears of news: the newer one counts, each for itself.
+function sessionProgress(head, live) {
+  const newer = (a, b, key) => (String(a?.[key] || '') > String(b?.[key] || '') ? a : b);
+  const { todos = [], todosAt, todosFor } = newer(live, head, 'todosAt'), mission = newer(live?.mission, head.mission, 'updatedAt'), { resultHistory, result, ...task } = mission || {};
+  return { todos, todosAt, todosFor, mission: mission ? { ...task, result: result ? { status: result.status } : null } : null };
+}
 
 // ============================================================================
 // 第26波b(AUTONOMY-PLAN §26b):任务账本(MissionSpec)—— 长任务的「目标—验收—预算」权威状态,存 session.mission
@@ -85508,7 +85523,7 @@ const TurnEnd = (() => {
   // Taken once more within the last save, which can have waited for a held file. The ledger of the task is not merged again
   // there: that would replace the result it was just given.
   function takeChoices(session, disk, ownTodos) {
-    if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
+    if (!ownTodos && Array.isArray(disk.todos)) for (const key of ['todos', 'todosAt', 'todosFor']) session[key] = disk[key];
     for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
@@ -104408,8 +104423,7 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
           const sameAsCurrent = items.length > 0 && JSON.stringify(items) === JSON.stringify(session.todos || []);
           const dedupe = config.metaToolHintsV1 === true && sameAsCurrent;
           if (!dedupe) {
-            session.todos = items;
-            onEvent({ type: 'todo', items });
+            onEvent(keepTodos(session, items));
           }
           resultObj = dedupe
             ? { ok: true, count: items.length, unchanged: true, note: '任务清单与当前状态一致,跳过重复写入' }
@@ -111085,7 +111099,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ok: true, view: 'live', execution, executionObservation, sendId: liveParts.sendId,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq), progress: sessionProgress(head, activeChildren.get(id)?.session),
           }, { 'cache-control': 'no-store' });
         }
       }
@@ -136541,8 +136555,8 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     if (!sessionId) return (apiSessionIdInvalid());
     const items = normalizeTodoItems(body.items);
     // 128b:mutateSession —— 撤回插在读与存之间时在新读的副本上重放,不被闸静默丢掉还回 ok。
-    let written;
-    try { written = await mutateSession(sessionId, fresh => { ownerCheck(); fresh.todos = items; }, { writer: 'todo' }); }
+    let written, told;
+    try { written = await mutateSession(sessionId, fresh => { ownerCheck(); told = keepTodos(fresh, items); }, { writer: 'todo' }); }
     catch (error) {
       if (error && error.code === 'session.rewound_during_write') return (apiFailure(error.code, {}, error.message, 409));
       throw error;
@@ -136550,7 +136564,7 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     ownerCheck();
     if (!written.session) return (apiSessionNotFound());
     const reg = ownerReg || activeChildren.get(sessionId);
-    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', items }); } catch { /* stream gone */ } }
+    if (reg && reg.onEvent) { try { reg.onEvent(told); } catch { /* stream gone */ } }
     return (json({ ok: true, count: items.length }));
 
 }
