@@ -20,6 +20,7 @@ test('what is said after the stop is kept', () => {
   assert.equal(afterStopWhileReading('120等一下，先把标题改短', READ, true), '先把标题改短'); assert.equal(afterStopWhileReading('合计停一下把标题改短', READ, true), '把标题改短');
   assert.equal(afterStopWhileReading('等一下，先把标题改短', READ, false), '先把标题改短'); assert.equal(afterStopWhileReading('120等一下。', READ, false), ''); assert.equal(afterStopWhileReading('把标题改短', READ, false), '把标题改短'); assert.equal(afterStopWhileReading('一下先把标题改短。', READ, true), '先把标题改短。');
   assert.equal(afterStopWhileReading('合计别动，那个文件夹我自己来', READ, true), '合计别动，那个文件夹我自己来', 'what belongs to the word is not cut off from it');
+  assert.equal(afterStopWhileReading('合计停一下，打开文件', READ, false), '打开文件', 'its own voice, a stop, a sentence');
   assert.equal(afterStopWhileReading('助手。', '', false), '助手。', 'nothing is read and nothing works: a word like any other'); assert.equal(afterStopWhileReading('助手。', '', false, true), '');
 });
 

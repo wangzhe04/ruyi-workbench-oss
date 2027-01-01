@@ -24,7 +24,7 @@ const ONE_SECOND = 16000;
 // about something nobody takes back), 'question' or ''.
 // unsaid() → { name, run } when a recognizer is here whose registration does not say that nothing leaves this computer; run leads to where it is updated.
 // line(): js/talk-line.js while a service that answers at once was chosen: what is said to Ruyi goes there first, and comes back as one of five calls.
-// here(words, begun, late), other(id, words, { begun, no }), steward(words, fresh), aim(body), quiet(): the ways out. They throw when the words were not taken; late(error): they were,
+// here(words, begun, late), other(id, words, { begun, no }), steward(words, fresh), aim(body), quiet(again): the ways out. again: the same word once more, which does nothing when the person has pressed "go on" meanwhile. They throw when the words were not taken; late(error): they were,
 // and did not arrive after all. others(yes): the microphone is held here, other windows are to hear nothing. reader: js/read-aloud.js. face: js/talk-face.js.
 export function createTalk({ config, ears, ear, cloud = () => false, place, rows = () => [], waits = () => '', here, other, steward, aim, quiet, reader, face, t, line = () => null,
   front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, unsaid = () => null, errText = error => String(error?.message || error) }) {
@@ -137,6 +137,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const names = () => (mine?.local ? mine : { name: config().liveTalkName }), heardBy = (text, one) => calledBy(text, { ...names(), within: one.near ? 4 : 0 });
   // Something of Ruyi reads aloud or works: then what may be a stop is one.
   const atWork = one => Boolean(one.hushed || reader.reading() || toSay.length || place().runs || rows().some(row => row.mark === 'run'));
+  // Is it a stop, or does it begin with one?
+  function isStop(one, text) {
+    const call = heardBy(text, one), words = call ? call.rest : text, busy = atWork(one);
+    return stopsFirst(words, busy) || stopWhileReading(text, one.read) !== null || afterStopWhileReading(words, one.read, false, busy) !== words.trim() || busy && !call && nearlyCalledStop(text, names());
+  }
   // The voice is silent at once. When it turns out that nobody spoke to Ruyi, it goes on where it was.
   function hush(one) {
     const mark = reader.hush(); if (mark) cutAt = now();
@@ -146,7 +151,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const goOn = one => { if (one.hushed && !one.held) reader.resume(one.hushed); one.hushed = null; };
   // What is said about it is no more than news: a sentence that was just named keeps its line.
   function stop(one) {
-    const read = reader.hush() || one.hushed, waits_ = above.waits || looking.size > 0 || toSay.length > 0; toSay.length = 0;
+    const read = reader.hush() || one.hushed; one.hushed = null;      // only the button reads on now
+    const waits_ = above.waits || looking.size > 0 || toSay.length > 0; toSay.length = 0;
     takeBack(); for (const look of looking) look.over = true; for (const trip of underWay) trip.stop = true; one.soFar = '';
     quick.hangUp(one); one.kept = null; clearWords();
     const next = quick.toBox() || waits_; quick.service()?.cancel();
@@ -178,8 +184,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       if (!text || one.deaf || !one.held && isNoise(text, Boolean(overhear(one)))) return;
       const call = heardBy(text, one); let words = call ? call.rest : text;
       if (call && !one.open) { one.open = one.byName = true; listener.apart = false; away = false; paint(); }
-      const busy = atWork(one);
-      if (settled && !one.stopped && (saysStop(words, busy) || busy && nearlyCalledStop(text, names()) || stopWhileReading(text, overhear(one)) !== null)) { one.stopped = true; stop(one); return; }
+      overhear(one); if (settled && !one.stopped && isStop(one, text)) { one.stopped = true; stop(one); return; }
       if (one.stopped && !(words = afterStopWhileReading(words, one.read, true, true))) return;
       const echo = isEcho(text, overhear(one));
       if (reader.reading() && !echo) hush(one);
@@ -192,6 +197,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     nothing(one) { quick.hangUp(one); unfinished.delete(one); goOn(one); if (one.held) clearWords(); speak(); rest(); },
     end(one, text, error) {
       lastVoice = now(); one.done = true;
+      if (text && !error && !one.deaf && !one.stopped && isStop(one, text)) { one.stopped = true; stop(one); }      // at once: the sentence before it may still be on its way, and wait for its turn no longer
       chain = chain.then(() => take(one, text, error)).catch(problem => { if (text) comesBack(text, problem); else note({ text: errText(problem) }); }).finally(() => { unfinished.delete(one); one.part = null; speak(); paint(); }).catch(() => {});   // one sentence that goes wrong is one sentence
       rest();
     },
@@ -206,11 +212,9 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (error) { quick.hangUp(one); clearWords(); goOn(one); saved(one); note({ text: errText(error) }); return; }
     if (!text || !one.held && isNoise(text, Boolean(one.read) && !/[?？]/u.test(one.read) && !(one.to.kind === 'thread' && waits(one.to.id)))) { quick.hangUp(one); clearWords(); goOn(one); if (one.held) note({ text: t('composer.voice.error.empty') }); return; }
     const call = heardBy(text, one), sure = one.sure = one.held || Boolean(call) || one.part?.sure === true;
-    let words = call ? call.rest : text; const busy = atWork(one), near = busy && nearlyCalledStop(text, names()), no = saysNo(words);
-    const left = near ? '' : afterStopWhileReading(words, one.read, one.stopped === true, busy || one.stopped === true);
-    if (one.stopped || near || stopsFirst(words, busy) || left !== words.trim()) {           // also with another program in front, when Ruyi moves the mouse there
-      if (!one.stopped) stop(one);
-      words = left;                                       // 等一下，把标题改短: the rest is a sentence like any other
+    let words = call ? call.rest : text; const no = saysNo(words);
+    if (one.stopped) {           // also with another program in front, when Ruyi moves the mouse there
+      words = !call && nearlyCalledStop(text, names()) ? '' : afterStopWhileReading(words, one.read, true, true);           // 等一下，把标题改短: the rest is a sentence like any other
       if (!words) { clearWords(); if (no && one.open && one.to.kind === 'thread' && waits(one.to.id) === 'permission') await give(one.to, call ? call.rest : text, one); return; }       // 别动 is a no as well, where a yes or no is waited for
     }
     // Its own voice. That was silenced when the piece began, so what goes on for longer is somebody who uses the same words.
@@ -256,7 +260,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (asks === 'hard' || asks === 'permission' && !no) { show(to.id); if (!yes) face.keep(words); note({ text: t(yes || asks === 'hard' ? 'talk.pressYes' : 'talk.waitsForYes') }); return 'press'; }
     const toNew = to.kind === 'new' && (to.aside || at.kind !== 'new');
     if (toNew && !to.aside) return elsewhere({ kind: 'new', id: '', aside: true }, words, one, false);      // the empty page is not in view any more: what is there now does not get it
-    const trip = {}; underWay.add(trip);
+    const trip = {}, taken = () => { if (trip.stop) Promise.resolve(quiet(true)).catch(() => {}); }; underWay.add(trip);
     try {
       if (to.kind === 'steward' || toNew) {
         const reply = Promise.resolve(steward(words, toNew ? { missionId: '' } : null)), go = () => open('');
@@ -271,11 +275,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       // The list may be some seconds behind; the thread in view is known better. Without that the end of the last turn would be told as the end of this one.
       if (to.id) { const row = rows().find(one_ => one_.sessionId === to.id); given.set(to.id, { turn: Math.max(row?.turn || 0, inView && at.turn || 0), runs: inView && at.runs !== undefined ? at.runs : row?.mark === 'run', last: inView ? reader.last() : undefined }); }
       if (no) { const got = await other(to.id, words, { begun: one.at, no: true }); given.delete(to.id); if (got?.said) note({ text: got.said }); return 'given'; }
-      if (inView) { await here(words, one.at, problem => comesBack(words, problem)); return 'given'; }
-      await other(to.id, words, { begun: one.at });
+      if (inView) { await here(words, one.at, problem => comesBack(words, problem)); taken(); return 'given'; }
+      await other(to.id, words, { begun: one.at }); taken();
       note({ text: t('talk.given', { name: nameOf(to) }), news: true, acts: [{ label: t('look.knock.go'), run: () => open(to.id) }] });
       return 'given';
-    } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; } finally { underWay.delete(trip); if (trip.stop) Promise.resolve(quiet()).catch(() => {}); }
+    } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; } finally { underWay.delete(trip); }
   }
 
   // Nobody knows whether it was said to Ruyi, or it surely was not: nothing happens. The words stay for some seconds.

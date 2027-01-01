@@ -211,12 +211,13 @@ test('the person goes on with their own work right after the end: nothing has to
 
 test('a stop that was spoken stays, also right after the end of the work: only the button lifts it', async () => {
   const person = more => fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1, ...more }));
-  for (const word of ['spoken here', 'spoken to another Ruyi']) {
+  for (const word of ['spoken here', 'spoken to another Ruyi', 'spoken right after a touch']) {
     settings(); const one = turn();
     await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' }); await call({ ok: true }, 'press_key'); turnSettlers.delete('s');
     assert.ok(await until(() => given().desktop === null && page.at(-1).share.desktop === false)); page.length = 0;
     // The last turn has ended a moment ago: a touch of the mouse would allow itself again (the test above), the word does not.
-    if (word === 'spoken here') assert.equal(await hands.quiet(), true); else { person({ said: true }); hands.status(); }
+    if (word === 'spoken right after a touch') { person(); hands.status(); }      // it is being allowed again by itself
+    if (word !== 'spoken to another Ruyi') assert.equal((await hands.quiet()).letGo, true); else { person({ said: true }); hands.status(); }
     await sleep(300);
     assert.equal(hands.status().stopped?.said, true, word); assert.equal(read('hands-stopped.json')?.kept, true, 'and the component goes by the file');
     assert.ok(page.some(row => row.stopped?.said), 'the page shows the line with the button');

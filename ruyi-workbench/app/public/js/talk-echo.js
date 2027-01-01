@@ -25,7 +25,7 @@ export function stopWhileReading(text, read) {
 export function afterStopWhileReading(text, read, known, atWork = Boolean(read)) {
   if (stopWhileReading(text, read) !== null) return '';
   const whole = String(text || '').trim(), cut = line_ => { const left = afterStop(line_, known, atWork); return left === line_ ? null : left.replace(/^[一1]下子?[\s\p{P}]*/u, ''); };       // 停一下把标题改短
-  const rest = cut(whole); if (!known || rest !== null) return rest ?? whole;
+  const rest = cut(whole); if (rest !== null || !bare(read)) return rest ?? whole;      // 合计停一下，打开文件: its own voice, a stop, a sentence
   const from = bare(read), line = [...whole];
   for (let at = 1; at <= Math.min(10, line.length - 1); at += 1) { if (!own(bare(line.slice(0, at).join('')), from)) break; const left = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (left !== null) return left; }
   return whole.replace(/^[一1]下子?[\s\p{P}]*(?=.)/u, '');        // the 等 of 等一下 was under its own voice

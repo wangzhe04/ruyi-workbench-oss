@@ -112,6 +112,20 @@ test('"stop" before the thread has taken the sentence: there is no turn yet that
   let take; const p = page({ taken: () => new Promise(done => { take = done; }) }); await p.it.listen(); await p.say('把长清单都勾上'); assert.equal(p.did('here').length, 1);
   await p.say('停', { partial: '停' }); assert.equal(p.did('quiet').length, 1); take(); await p.settle(); assert.equal(p.did('quiet').length, 2);
   const q = page(); await q.it.listen(); await q.say('把长清单都勾上'); await q.say('停', { partial: '停' }); assert.equal(q.did('quiet').length, 1, 'once is enough when the thread has it');
+  let refuse; const r = page({ taken: () => new Promise((_, no) => { refuse = no; }) }); await r.it.listen(); await r.say('把长清单都勾上'); await r.say('停', { partial: '停' }); refuse(new Error('x')); await r.settle(); assert.equal(r.did('quiet').length, 1, 'nobody has it, so there is nothing more to stop');
+});
+
+test('a stop is heard at once, whatever is on its way: also one whose words come only at the end', async () => {
+  let give; const p = page({ letGo: true, aimed: () => new Promise(done => { give = done; }) }); await p.it.listen(); await p.say('点击保存'); assert.deepEqual(p.did('quiet'), []);
+  await p.say('停'); assert.deepEqual(p.did('quiet'), [[]], 'while the sentence before it is still being looked at'); give({ to: 'here' }); await p.settle(); assert.deepEqual(p.did('here'), [], 'and that one goes nowhere'); assert.equal(p.did('quiet').length, 1, 'once');
+  const q = page({ letGo: true }); await q.it.listen(); await q.say('停，打开表格', { partial: '停，打开' }); assert.deepEqual(q.did('quiet'), [[]]); assert.deepEqual(q.did('here'), [['打开表格']]);
+  for (const text of ['如意，不要停', '如意别停', '如何急停']) { const r = page(); await r.it.listen(); await r.say(text, { partial: text }); assert.deepEqual(r.did('quiet'), [], text); assert.equal(r.did('here').length, 1, text); }
+  const s = page(); await s.it.listen(); await s.say('停车场在哪里', { partial: '停' }); assert.deepEqual(s.did('here'), [['停车场在哪里']], 'the recognizer thought better of it');
+});
+
+test('after a stop it does not read on by itself', async () => {
+  const p = page({ reads: '第一句。第二句。' }); await p.it.listen(); await p.say('', { partial: '停' }); assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual(p.did('resume'), []);
+  await p.press('talk.readOn'); assert.equal(p.did('resume').length, 1, 'the button does');
 });
 
 test('a stop in other words, and what the recognizer makes of one: the latter only while something of Ruyi reads aloud or works', async () => {

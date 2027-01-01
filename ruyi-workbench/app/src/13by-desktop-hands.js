@@ -72,7 +72,7 @@ const DesktopHands = (() => {
     if (over === false) {
       const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at;
       if (!row.kept) silent = '';
-      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; }   // ours was lifted elsewhere, this is the next one
+      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; early = new WeakMap(); }   // ours was lifted elsewhere, this is the next one
       if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
       else if (!row.kept || person !== (stopped.why === 'person')) keep();
       else note = row;   // as another Ruyi may have written it
@@ -92,14 +92,24 @@ const DesktopHands = (() => {
   // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
   // The component goes by the file, and keep() waits until the disk has it, which takes a busy computer some tenths of a second: so it stands there first without.
   const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); } catch { /* keep() tries it again, and says so when it cannot */ } };
-  const EARLY_MS = 120000, early = new WeakMap();      // turn or helper -> when the word was said
-  async function quiet() {
-    if (look()) return false;
-    if (!inUse()) { for (const one of working()) early.set(one, now()); return false; }
-    const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
-    atOnce(row); pressed(row);
+  const EARLY_MS = 120000;
+  let early = new WeakMap();      // turn or helper -> when the word was said
+  // → { letGo, lifts }. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
+  // before it, and by then the person may have pressed the button.
+  async function quiet(again) {
+    look(); if (lifting) await lifting.catch(() => {});      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
+    const none = { letGo: false, lifts };
+    if (again !== undefined && again !== lifts) return none;
+    if (look()) {
+      if (stopped.why !== 'person' || stopped.said) return none;
+      note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
+      await keeping; keep(); tell();
+    } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
+      const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
+      atOnce(row); pressed(row);
+    }
     await keeping;
-    return !unkept;
+    return { letGo: !unkept, lifts };
   }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
@@ -142,7 +152,7 @@ const DesktopHands = (() => {
     return { turns, crews };
   }
   function lifted() {
-    stopped = note = null; lifts += 1;
+    stopped = note = null; lifts += 1; early = new WeakMap();
     if (held()) { users.clear(); void give(row => { if (row.desktop) row.desktop = mark(); }).catch(notGiven); }   // told to go on: what was handed over holds for the next turn
     tell();
   }
@@ -506,5 +516,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();

@@ -46672,6 +46672,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"

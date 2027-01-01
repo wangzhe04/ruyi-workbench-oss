@@ -18,7 +18,7 @@ test('stop is stop only when it is the whole utterance, also in the spellings of
 test('what the recognizer makes of a stop may be a word as well: it counts alone, and only while something of Ruyi reads aloud or works', () => {
   for (const text of ['停ing。', 'Ting.', '婷。', '婷婷', '平。', '挺', '听一下。', '助手。']) { assert.equal(words.saysStop(text), false, text); assert.equal(words.saysStop(text, true), true, text); }
   assert.equal(words.nearlyCalledStop('如隐停。', RUYI), true, 'the name with one sign wrong'); for (const text of ['茹意别动', '如影婷。', '如it婷。', '如一婷。']) assert.equal(words.nearlyCalledStop(text, RUYI), true, text);
-  for (const text of ['如隐打开日历', '马上停', '停', '如意', '']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text);
+  for (const text of ['如隐打开日历', '马上停', '停', '如意', '']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text); for (const text of ['如何急停', '如何暂停', '如果停', '如意，不要停', '如意别停']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text);
 });
 
 test('the name counts at the beginning, and what sounds like it only before a pause', () => {
@@ -87,7 +87,11 @@ test('what comes after a stop', () => {
 test('a stop that opens the sentence is one, in the middle of it it is not', () => {
   for (const text of ['停，把标题改短', '别动，那个文件夹我自己来', '等一下，先别发', '停。', '别动']) assert.equal(words.stopsFirst(text), true, text);
   for (const text of ['把标题改短，停', '别动那个文件夹', '停车场，左边那个', '停ing，把标题改短', '']) assert.equal(words.stopsFirst(text), false, text);
-  assert.equal(words.stopsFirst('停ing，把标题改短', true), true);
+  for (const text of ['停ing', '听一下']) assert.equal(words.stopsFirst(text, true), true, text);
+  for (const text of ['停ing，把标题改短', '听一下，看看有没有杂音', '助手，打开表格']) assert.equal(words.stopsFirst(text, true), false, text + ': what may as well be a word counts only alone');
+  assert.equal(words.afterStop('停…把标题改短'), '把标题改短');
+  // A stop was heard, and then it went on: the longest one is taken off, and what turns out to be a word is left whole.
+  for (const [text, rest] of [['停ing，把标题改短', '把标题改短'], ['停手把表格关掉', '把表格关掉'], ['停下来把表格关掉', '把表格关掉'], ['停车场在哪里', '停车场在哪里'], ['停机时间', '停机时间']]) assert.equal(words.afterStop(text, true, true), rest, text);
 });
 
 test('the name behind a sign or two of somebody else, and only when the person called into their talk', () => {

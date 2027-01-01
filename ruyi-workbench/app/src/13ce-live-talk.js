@@ -190,7 +190,8 @@ N  a new piece of work that none of them does
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/talk/quiet') {
-      send(res, json({ ok: true, letGo: await DesktopHandsHooks.quiet?.() === true }));
+      const again = (await readBody(req))?.lifts;
+      send(res, json({ ok: true, ...await DesktopHandsHooks.quiet?.(Number.isInteger(again) ? again : undefined) }));
       return true;
     }
     return LiveTalkHooks.handleLineRoutes ? LiveTalkHooks.handleLineRoutes(req, res, pathname) : false;   // 13cf

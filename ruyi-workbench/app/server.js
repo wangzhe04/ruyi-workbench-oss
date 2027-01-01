@@ -100488,8 +100488,9 @@ function sendKeysTypesText(keys) {
 }
 // 回车以后窗口可能忙上几秒,这时切不回去(超时的消息 Windows 直接丢掉),所以等它这么久;还不行就在结果里说明。
 const SEND_KEYS_BACK_MS = 8000;
-function buildSendKeysScript(sendText, delayMs) {
-  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+// stopFile(13by):用户说了「停」或按了停止键,这个文件就在。等待和看输入法要好几百毫秒到十秒,所以临发之前再看一眼。
+function buildSendKeysScript(sendText, delayMs, stopFile = '') {
+  const keys = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`, send = stopFile ? `if (Test-Path -LiteralPath '${psSingleQuoted(stopFile)}') { 'RUYI-STOPPED' } else { ${keys} }` : keys;
   const shell = '$wshell = New-Object -ComObject wscript.shell';
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
@@ -100625,10 +100626,12 @@ const DESKTOP_TOOL_HANDLERS = {
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = buildSendKeysScript(sendText, delayMs);
+      const ps = buildSendKeysScript(sendText, delayMs, DesktopHandsHooks.stopFile?.());
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
       const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 8000 : 0);
-      return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
+      const sent = await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal);
+      if (String(sent?.stdout).includes('RUYI-STOPPED')) return DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId) || { ok: false, stopped_by_person: true, error: '用户让如意停下了,所以没有按键。' };
+      return powershellMissingOr(sent, '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。
@@ -136308,7 +136311,7 @@ const DesktopHands = (() => {
     if (over === false) {
       const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at;
       if (!row.kept) silent = '';
-      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; }   // ours was lifted elsewhere, this is the next one
+      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; early = new WeakMap(); }   // ours was lifted elsewhere, this is the next one
       if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
       else if (!row.kept || person !== (stopped.why === 'person')) keep();
       else note = row;   // as another Ruyi may have written it
@@ -136328,14 +136331,24 @@ const DesktopHands = (() => {
   // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
   // The component goes by the file, and keep() waits until the disk has it, which takes a busy computer some tenths of a second: so it stands there first without.
   const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); } catch { /* keep() tries it again, and says so when it cannot */ } };
-  const EARLY_MS = 120000, early = new WeakMap();      // turn or helper -> when the word was said
-  async function quiet() {
-    if (look()) return false;
-    if (!inUse()) { for (const one of working()) early.set(one, now()); return false; }
-    const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
-    atOnce(row); pressed(row);
+  const EARLY_MS = 120000;
+  let early = new WeakMap();      // turn or helper -> when the word was said
+  // → { letGo, lifts }. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
+  // before it, and by then the person may have pressed the button.
+  async function quiet(again) {
+    look(); if (lifting) await lifting.catch(() => {});      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
+    const none = { letGo: false, lifts };
+    if (again !== undefined && again !== lifts) return none;
+    if (look()) {
+      if (stopped.why !== 'person' || stopped.said) return none;
+      note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
+      await keeping; keep(); tell();
+    } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
+      const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
+      atOnce(row); pressed(row);
+    }
     await keeping;
-    return !unkept;
+    return { letGo: !unkept, lifts };
   }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
@@ -136378,7 +136391,7 @@ const DesktopHands = (() => {
     return { turns, crews };
   }
   function lifted() {
-    stopped = note = null; lifts += 1;
+    stopped = note = null; lifts += 1; early = new WeakMap();
     if (held()) { users.clear(); void give(row => { if (row.desktop) row.desktop = mark(); }).catch(notGiven); }   // told to go on: what was handed over holds for the next turn
     tell();
   }
@@ -136742,7 +136755,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
@@ -137890,7 +137903,8 @@ N  a new piece of work that none of them does
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/talk/quiet') {
-      send(res, json({ ok: true, letGo: await DesktopHandsHooks.quiet?.() === true }));
+      const again = (await readBody(req))?.lifts;
+      send(res, json({ ok: true, ...await DesktopHandsHooks.quiet?.(Number.isInteger(again) ? again : undefined) }));
       return true;
     }
     return LiveTalkHooks.handleLineRoutes ? LiveTalkHooks.handleLineRoutes(req, res, pathname) : false;   // 13cf

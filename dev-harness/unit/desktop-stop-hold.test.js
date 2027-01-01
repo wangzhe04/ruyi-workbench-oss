@@ -26,8 +26,8 @@ const COMPONENT = 'mcp__ai-computer-control__', click = (id = '1', name = COMPON
 const said = (text, id = '1', more = {}) => ({ type: 'tool_result', id, content: [{ type: 'text', text: typeof text === 'string' ? text : JSON.stringify(text, null, 2) }], ...more });
 const REFUSED = { ok: false, stopped_by_person: true, error: 'The person pressed the stop key.' }, TAKEN = { ...REFUSED, person_took_over: true };
 const says = (...events) => { for (const event of events) hands.turnEvent({ id: 's' }, event); };
-const turn = () => { const owner = {}; turnSettlers.set('s', owner); return owner; };
-const call = (answer, tool = 'mouse_click', serverId = 'ai-computer-control') => hands.around({ serverId, toolName: tool }, { x: 1 }, { sessionId: 's' }, async () => typeof answer === 'function' ? answer() : answer);
+const turn = (id = 's') => { const owner = {}; turnSettlers.set(id, owner); return owner; };
+const call = (answer, tool = 'mouse_click', serverId = 'ai-computer-control', sessionId = 's') => hands.around({ serverId, toolName: tool }, { x: 1 }, { sessionId }, async () => typeof answer === 'function' ? answer() : answer);
 // One read of the file fails, as when a scanner has it.
 const real = fs.readFileSync; let refusals = 0, refusing = FILE;
 fs.readFileSync = function (name, ...rest) { if (refusals && String(name) === refusing) { refusals--; throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); } return real.call(this, name, ...rest); };
@@ -161,7 +161,7 @@ test('a second press that is seen before the end of the first one counts as a pr
 
 test('a spoken stop stands in the file at once, before the disk has confirmed it', async () => {
   turn(); await call({ ok: true }); const word = hands.quiet();
-  assert.deepEqual([file()?.why, file()?.said, file()?.kept], ['person', true, undefined], 'in the same moment: the component goes by this file'); assert.equal(await word, true); assert.equal(file().kept, true, 'and then it is kept');
+  assert.deepEqual([file()?.why, file()?.said, file()?.kept], ['person', true, undefined], 'in the same moment: the component goes by this file'); assert.equal((await word).letGo, true); assert.equal(file().kept, true, 'and then it is kept');
   assert.deepEqual(fs.readdirSync(DIR).filter(name => name.endsWith('.said')), []);
 });
 
@@ -169,7 +169,7 @@ test('"stop" is said before the first step: that step is not taken, and nothing 
   const clock = performance.now; let ahead = 0; performance.now = () => clock.call(performance) + ahead;
   const quietly = () => { ahead += 31000; };      // the desktop was last used more than half a minute ago
   try {
-    quietly(); turn(); assert.equal(await hands.quiet(), false); assert.equal(hands.status().stopped, null); assert.equal(file(), null, 'the model still thinks: nothing to let go of');
+    quietly(); turn(); assert.equal((await hands.quiet()).letGo, false); assert.equal(hands.status().stopped, null); assert.equal(file(), null, 'the model still thinks: nothing to let go of');
     assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true);
     assert.equal(hands.status().stopped.said, true); assert.ok(await until(() => file()?.kept && file().said));
     await hands.resume(); assert.equal((await call({ ok: true })).ok, true, 'after the button it is over');
@@ -184,6 +184,13 @@ test('"stop" is said before the first step: that step is not taken, and nothing 
     quietly(); turnSettlers.clear(); turn(); await hands.quiet(); ahead += 121000; assert.equal((await call({ ok: true })).ok, true, 'long ago');
     quietly(); turnSettlers.clear(); turn(); await hands.quiet(); assert.equal((await call({ ok: true }, 'screenshot')).ok, true, 'looking is allowed'); assert.equal(hands.status().stopped, null);
     assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, 'and the word still holds for the first step');
+
+    // The button ends every word that was said before it. One thread heard it before its first step, another was stopped at once, and the person lets Ruyi go on.
+    await hands.resume(); quietly(); turnSettlers.clear(); turn('early'); await hands.quiet(); turn('s'); await call({ ok: true }); assert.equal((await hands.quiet()).letGo, true);
+    await hands.resume(); assert.equal((await call({ ok: true }, 'mouse_click', 'ai-computer-control', 'early')).ok, true, 'nor does it come back from the thread that had not begun');
+    // The page says it once more when the thread has taken the sentence before the word. Was the button pressed in between, it is over.
+    quietly(); turnSettlers.clear(); const first = await hands.quiet(); turn(); await hands.quiet(first.lifts); assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, 'the turn that began after the word');
+    const second = await hands.quiet(); await hands.resume(); turnSettlers.clear(); turn(); assert.equal((await hands.quiet(second.lifts)).letGo, false); assert.equal((await call({ ok: true })).ok, true, 'after the button');
   } finally { performance.now = clock; }
 });
 

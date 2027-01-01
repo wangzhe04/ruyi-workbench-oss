@@ -29,7 +29,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     return box && mic && above && field() ? { box, mic, above, field: field() } : null;
   };
   const field = () => $(atSteward() ? 'stewardComposerInput' : 'promptInput');       // there in the classic look, too
-  let rows = [], unlock = null;
+  let rows = [], unlock = null, allowed;      // allowed: how often Ruyi had been told to go on when "stop" was said last
 
   const place = () => {
     if (atSteward()) return { kind: 'steward', id: '', title: '' };
@@ -67,7 +67,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     here: sayHere, other: (id, words, more = {}) => sayToThread({ sessionId: id, message: words, whenIdle: 'run', ...more }),
     steward: (words, startNew) => steward(words, startNew ? { startNew } : {}),
     aim: body => api('/api/talk/aim', { method: 'POST', body: JSON.stringify(body) }),
-    quiet: async () => (await api('/api/talk/quiet', { method: 'POST', body: '{}' })).letGo === true,
+    quiet: async again => { const got = await api('/api/talk/quiet', { method: 'POST', body: JSON.stringify(again ? { lifts: allowed } : {}) }); if (!again) allowed = got.lifts; return got.letGo === true; },
     front: () => doc.visibilityState === 'visible' && doc.hasFocus(),
     keep: on => { try { globalThis.localStorage.setItem(ON_KEY, on ? '1' : '0'); } catch { /* it is asked again next time */ } if (on) take(); else { unlock?.(); unlock = null; } },
     others: yes => windows?.postMessage({ held: yes }), setup: () => doc.dispatchEvent(new CustomEvent(COMPOSER_VOICE_SETUP_EVENT)),

@@ -8,25 +8,26 @@ export const bare = text => String(text || '').normalize('NFKC').toLowerCase().r
 // 停, and everything else with which one stops somebody whose hands are at work. Alone, or before a pause (等一下，把标题改短): 停车场, 停机时间 and 别动那个文件夹 are something else.
 // Rather one stop too many than one too few: a wrong one costs a press, a missed one costs what the hands do meanwhile.
 const LIKE = '听挺厅婷庭廷亭', NOT = '(?:先|快|都|你)*(?:别|不要|不许|不准|甭)(?:再|乱)?(?:(?:动|弄|点|按|碰|搞|敲)(?:手|它)?了?|(?:写|打|打字|做|干)了)', END = '(?:吧|了|啊|呀|啦|哦|please|now)?';
-const STOP = `^(?:先|快|你)?(?:[${LIKE}]{0,4}停[停${LIKE}]{0,4}`
-  + '|停(?:一|1)?下(?:来|子)?|[停住收]手|停[住止掉]|停一停|暂停(?:一下)?|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|稍等(?:一下)?|等(?:一)?等|等(?:一)?下|慢着'
+const STOP = '^(?:先|快|你)?(?:'      // the longer ones first: 停手把表格关掉 begins with 停手
+  + '停(?:一|1)?下(?:来|子)?|[停住收]手|停[住止掉]|停一停|暂停(?:一下)?|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|稍等(?:一下)?|等(?:一)?等|等(?:一)?下|慢着'
   + '|(?:别|不要|不用|甭)(?:再)?(?:念|说|讲|读)(?:了)?|够了'
-  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト)' + END;
+  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト'
+  + `|[${LIKE}]{0,4}停[停${LIKE}]{0,4}(?![车机电产业留顿用牌靠泊工课火]))` + END;
 const STOPS = new RegExp(STOP + '$', 'u'), NOTS = new RegExp(`^${NOT}${END}$`, 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu');
 // What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting 停ing 助手). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
 const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停${LIKE}]{0,4}(?:ting|ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手)${END}$`, 'u');
 // atWork: something of Ruyi reads aloud or works now.
 export const saysStop = (text, atWork = false) => { const said = bare(text); return STOPS.test(said) || NOTS.test(said) || atWork && MAYBE.test(said); };
-const CLAUSE = /^([^，。,.!！?？;；、\n]+)[，。,.!！?？;；、\s]+/u;
-// Does it begin with a stop, with a pause after it or nothing?
-export const stopsFirst = (text, atWork = false) => { const line = String(text || '').trim(), part = CLAUSE.exec(line); return saysStop(line, atWork) || Boolean(part) && saysStop(part[1], atWork); };
+const CLAUSE = /^([^，。,.!！?？;；、…—～~\n]+)[，。,.!！?？;；、…—～~\s]+/u;
+// Does it begin with a stop, with a pause after it or nothing? What may as well be a word counts only alone: 听一下，看看有没有杂音 is a sentence.
+export const stopsFirst = (text, atWork = false) => { const line = String(text || '').trim(), part = CLAUSE.exec(line); return saysStop(line, atWork) || Boolean(part) && saysStop(part[1]); };
 // 等一下，把标题改短 -> 把标题改短. '' when there is nothing else in it, the whole text when it does not begin with a stop, and also when what follows belongs to
 // the word itself: 别动，那个文件夹我自己来 without its beginning would ask for the opposite.
 // known: a stop with a pause after it was heard already, so it counts without a mark, too.
 export function afterStop(text, known = false, atWork = false) {
   let rest = String(text || '').trim();
   if (saysStop(rest, atWork)) return '';
-  for (let part; (part = CLAUSE.exec(rest)) && saysStop(part[1], atWork) && !NOTS.test(bare(part[1]));) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest, atWork)) return ''; }
+  for (let part; (part = CLAUSE.exec(rest)) && saysStop(part[1], known && atWork) && !NOTS.test(bare(part[1]));) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest, atWork)) return ''; }
   const head = known ? STOP_FIRST.exec(rest)?.[0] || '' : '';
   return head ? rest.slice(head.length).replace(/^[\s\p{P}]+/u, '') : rest;
 }
@@ -67,8 +68,9 @@ function calledAt(text, { name, sounds, near = false }) {
 // 如隐停, 如影婷, 如it婷: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
 export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
   const said = [...bare(text)], wanted = [...bare(name)], right = wanted.map((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')), rest = at => saysStop(said.slice(at).join(''), true);
-  if (wanted.length < 2 || said.length <= wanted.length) return false;
-  return right.filter(Boolean).length >= wanted.length - 1 && rest(wanted.length) || right[0] && said.length <= wanted.length + 3 && said.some((_, at) => at >= wanted.length && rest(at));
+  if (wanted.length < 2 || said.length <= wanted.length || /^如[何果今此同期]/u.test(bare(text))) return false;
+  const signs = bare(text).replace(/[a-z]+/gu, '');
+  return right.filter(Boolean).length >= wanted.length - 1 && rest(wanted.length) || right[0] && signs.length < said.length && saysStop([...signs].slice(1).join(''), true);
 }
 // Numbers are read aloud one way and written down another: 一百二十万, 120万.
 const DIGITS = '零一二三四五六七八九', TENS = { 十: 10, 百: 100, 千: 1000 };
