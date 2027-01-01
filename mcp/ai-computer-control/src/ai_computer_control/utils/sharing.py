@@ -74,7 +74,6 @@ _OWN_PROGRAMS = frozenset({"ruyidesktop.exe", "ruyitower.exe"})
 _BROWSERS = ("Chrome_WidgetWin_", "MozillaWindowClass", "ApplicationFrameWindow")
 _LOOKS = frozenset({"ui_step", "ui_steps", "act_and_verify"})      # they tell what became of the step
 _FRONTS = frozenset({"focus_window", "maximize_window"})           # to bring a window to the front is what they are for
-_SWITCHES = (0x12, 0x5B, 0x5C, 0x09)                               # Alt, the Windows keys and Tab: with them somebody goes to another window
 _WIN, _ALT, _TAB, _ESC, _CTRL = (0x5B, 0x5C), (0x12, 0xA4, 0xA5), 0x09, 0x1B, (0x11, 0xA2, 0xA3)
 
 _ASK = ("Do not look for another way. Say in plain words what you want to do there; the person hands it over in Ruyi (「交给如意」). Until then do what needs "
@@ -184,6 +183,11 @@ class Windows:
     def small(self, handle):
         return bool(self._u.IsIconic(handle))
 
+    def away(self, handle):
+        """Counts as visible and is not seen: on another virtual desktop, or an app that sleeps."""
+        away = w.DWORD()
+        return ctypes.windll.dwmapi.DwmGetWindowAttribute(w.HWND(handle), 14, ctypes.byref(away), 4) == 0 and bool(away.value)      # DWMWA_CLOAKED
+
     def make_small(self, handle):
         self._u.ShowWindow(handle, 7)      # SW_SHOWMINNOACTIVE
 
@@ -259,6 +263,9 @@ class Sharing:
         self._opened = None                     # the time of day at which Ruyi has opened a document: nobody says which process shows it
         self._felt = deque(maxlen=50)           # windows in which the person has clicked or typed, as the ear of the stop key heard it
         self._clicked = self._switched = False  # a button, and a key that goes to another window, since the last glance
+        self._click_at = self._switch_at = float("-inf")      # when somebody last clicked, and last went to another window with Alt+Tab or a Windows key
+        self._tabbing = False                   # Tab was pressed with Alt, and Alt is still down
+        self.keepers = set()                    # utils/quiet.py: programs that start behind the other windows
         self._fetched = set()                   # windows that the person has fetched to the front although Ruyi had sent them behind
         self._acted = {}                        # windows in which Ruyi has pressed or written something -> when
         self._there = set()                     # the windows that were there at the last act
@@ -404,7 +411,10 @@ class Sharing:
                 self.put_back()
 
     def _presses(self):
-        self._clicked, self._switched = self.windows.pressed(1, 2, 4) or self._clicked, self.windows.pressed(*_SWITCHES) or self._switched
+        clicked, alt, tab, win = self.windows.pressed(1, 2, 4), self.windows.pressed(0x12), self.windows.pressed(_TAB), self.windows.pressed(*_WIN)      # with these somebody goes to another window
+        self._clicked, self._switched = clicked or self._clicked, alt or tab or win or self._switched
+        self._tabbing = alt and (tab or self._tabbing)
+        self._click_at, self._switch_at = ticks() if clicked else self._click_at, ticks() if win or self._tabbing else self._switch_at
 
     def _went_there(self, at, handle):
         """The person has gone to this window that was there before: with the mouse, over the taskbar, or with Alt+Tab."""
@@ -413,6 +423,21 @@ class Sharing:
             return False
         there = front.WINDOWS.under(*at)
         return self._switched or self._clicked and bool(there) and (there == handle or handle in front.WINDOWS.owners(there) or front.WINDOWS.class_name(there) in front._SHELL)
+
+    def fetches(self, pid, seconds=1.0):
+        """When the person has gone to a window of this process, or may have: with the mouse, over the taskbar, or with Alt+Tab. 0 when not within the last moment. Also
+        without sharing."""
+        with self._lock:      # Windows tells only once what was pressed, so all ask over here
+            self._presses()
+            since = ticks() - seconds
+            there = front.WINDOWS.under(*self.windows.pointer()) if self._click_at > since else 0
+            clicked = self._click_at if there and (front.WINDOWS.process(there) == pid or front.WINDOWS.class_name(there) in front._SHELL) else 0
+            return max(clicked, self._switch_at if self._switch_at > since else 0)
+
+    def fetching(self, handle=0, **more):
+        """Ruyi is about to fetch this window to the front, or to start a program that may go there: nobody here keeps it from that."""
+        for keeper in list(self.keepers):
+            keeper.gives_way(handle, **more)
 
     def shares(self):
         """Whether Ruyi has a window that the person could use at any moment."""
@@ -720,6 +745,8 @@ class Sharing:
 
     def popping(self, starts=False):
         """Before something comes up on the screen by itself: a message, or, with `starts`, a program."""
+        if starts:
+            self.fetching(seconds=LATE_START_S)
         if self.refresh():
             self._stage()
             if not self.on:

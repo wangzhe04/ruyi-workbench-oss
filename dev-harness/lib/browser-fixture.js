@@ -232,6 +232,8 @@ function killTree(child) {
 //   opts.provider   假 provider 的脚本(见 startProvider)
 //   opts.width/height 窗口尺寸(默认 1280×900)
 //   opts.prepare    浏览器起来之前调一次:async ({ request, token, work, home, appPort }) => {}(建线程、跑回合)
+//   opts.waitForTool name of a tool of a component. A turn never waits long for a component, it begins without its tools; on a busy computer
+//                   that is the first turn of a test. With this the page opens only when a turn is offered the tool.
 //   opts.ok         断言函数(夹具自己的前置步骤也记成 PASS/FAIL 行)
 //   opts.serverEnv  叠在工作台子进程环境上的键(128f-③:测试口 WCW_TEST_* 与 TMP 之类;家目录那几个键不许覆盖)
 //   opts.workbenchRoot optional packaged Windows workbench root; requires its bundled Node and server.
@@ -307,7 +309,11 @@ async function startBrowserFixture(opts = {}) {
 
   opts.evidenceObserver?.beforeStart(fx);
   if (typeof opts.beforeServe === 'function') await opts.beforeServe(fx);
-  fx.provider = await startProvider(providerPort, opts.provider);
+  let offered = opts.waitForTool ? [] : null;   // while it is an array the model only says "ready" and notes which tools it was given
+  fx.provider = await startProvider(providerPort, !offered ? opts.provider : ctx => {
+    if (!offered) return opts.provider(ctx);
+    offered.push(...(ctx.body.tools || []).map(tool => tool.function?.name)); ctx.text('ready'); ctx.stop();
+  });
   opts.evidenceObserver?.provider(fx);
   const serve = () => cp.spawn(node, ['app/server.js', 'serve', '--port', String(appPort)], {
     cwd: workbench,
@@ -334,6 +340,16 @@ async function startBrowserFixture(opts = {}) {
     if (!fx.token) await sleep(100);
   }
   ok(Boolean(fx.token), 'F0b runtime token 可读');
+  if (offered) {
+    for (const end = Date.now() + 90000; !offered.includes(opts.waitForTool) && Date.now() < end; await sleep(200)) {
+      offered.length = 0;
+      const sessionId = (await fx.request('POST', '/api/sessions', { title: 'warm up', cwd: work })).json?.session?.id;
+      await fx.request('POST', '/api/chat/stream', { sessionId, message: 'ready?', cwd: work }, 60000);
+      await fx.request('DELETE', '/api/sessions/' + sessionId);
+    }
+    ok(offered.includes(opts.waitForTool), 'F0t the component is there: ' + opts.waitForTool);
+    offered = null;
+  }
   if (typeof opts.prepare === 'function') await opts.prepare(fx);
 
   const executable = findBrowserExecutable();

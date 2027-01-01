@@ -129,13 +129,15 @@ class Link:
             pass
 
     # ── The engine's tools ──
-    def tool(self, name, args=None, timeout=30, number=None):
-        """(what it returned, its pictures as [(mime type, base64)]). `name`: "Toolset.Tool"."""
+    def tool(self, name, args=None, timeout=30, number=None, again=True):
+        """(what it returned, its pictures as [(mime type, base64)]). `name`: "Toolset.Tool". `again`: say hello once more when the server was started again."""
         group, _, own = name.rpartition(".")
         params = {"name": _CALL, "arguments": {**({"toolset_name": group} if group else {}), "tool_name": own, "arguments": args or {}}}
         try:
             result = self.ask("tools/call", params, timeout, number)
         except _NoSession:      # the server was started again: the question was not looked at
+            if not again:
+                raise Gone("the server was started again") from None
             self.open()
             if number in self._dropped:      # the person has stopped Ruyi meanwhile
                 raise Gone("nobody waits for this any more") from None

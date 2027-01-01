@@ -15,8 +15,7 @@ const { ok } = t;
   const until = async (test, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) { const got = await test(); if (got) return got; } return null; };
   let fx = null, told = '';
   try {
-    // A turn waits 1.5 s for a component and then begins without its tools. Here it waits until the component is there, also on a busy computer.
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-stop-key-', width: 1280, height: 800, serverEnv: { WCW_BRIDGED_TURN_WAIT_MS: '60000', WCW_DATA_DIR: ACC },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-stop-key-', width: 1280, height: 800, waitForTool: 'ai_computer_control__mouse_drag', serverEnv: { WCW_DATA_DIR: ACC },
       config: { theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
         desktopMcp: { enabled: true, command: process.execPath, args: [path.join(__dirname, 'lib/fake-desktop-component.js')], cwd: '', autodetect: false } },
       provider: ctx => { const result = (ctx.body.messages || []).filter(one => one.role === 'tool').at(-1); if (result) told = JSON.stringify(result).slice(0, 900); if (ctx.body.stream !== false && !ctx.answered) ctx.toolCall('ai_computer_control__mouse_drag', { duration: 30 }); else { ctx.text('finished'); ctx.stop(); } } });

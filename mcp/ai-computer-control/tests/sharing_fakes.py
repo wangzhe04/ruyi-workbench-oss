@@ -87,6 +87,9 @@ class Desk(front_fakes.Desk):
     def large(self, handle):
         return handle in self.large_ones
 
+    def away(self, handle):
+        return bool(self.rows[handle].get("away"))
+
     def small(self, handle):
         return handle in self.small_ones
 
@@ -94,6 +97,7 @@ class Desk(front_fakes.Desk):
         self.small_ones.add(handle)
 
     def bring(self, handle):
+        SHARE.fetching(handle)      # as tools/window.py does it
         self.at = handle
         self.brought.append(handle)
         return True

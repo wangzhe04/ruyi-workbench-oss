@@ -18,14 +18,17 @@ const { ok } = t;
   const calls = () => { try { return fs.readFileSync(at('calls.ndjson'), 'utf8').split('\n').filter(line => /type_text/.test(line)).length; } catch { return 0; } };
   let fx = null;
   try {
-    // A turn waits 1.5 s for a component and then begins without its tools. Here it waits until the component is there, also on a busy computer.
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-share-', width: 1280, height: 800, serverEnv: { WCW_BRIDGED_TURN_WAIT_MS: '60000', WCW_DATA_DIR: ACC, FAKE_SHARING: '1' },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-share-', width: 1280, height: 800, waitForTool: 'ai_computer_control__type_text', serverEnv: { WCW_DATA_DIR: ACC, FAKE_SHARING: '1' },
       config: { theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
         desktopMcp: { enabled: true, command: process.execPath, args: [path.join(__dirname, 'lib/fake-desktop-component.js')], cwd: '', autodetect: false } },
       provider: ctx => { if (ctx.body.stream !== false && ctx.messages.at(-1)?.role !== 'tool') ctx.toolCall('ai_computer_control__type_text', {}); else { ctx.text('finished'); ctx.stop(); } } });
     const ev = expr => fx.evaluate(expr), bar = `(() => { const b = document.getElementById('desktopShareBar'); return b && !b.classList.contains('hidden') && b.offsetHeight > 0 ? b.textContent : null; })()`;
     const press = words => ev(`(() => { const b = [...document.querySelectorAll('#desktopShareBar button')].find(one => one.textContent === ${JSON.stringify(words)}); b?.click(); return Boolean(b); })()`);
-    const say = words => ev(`(() => { const box = document.getElementById('promptInput'); box.value = ${JSON.stringify(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); })()`);
+    // While a thread is still being opened the page keeps the words in the box, so that they do not go to another one: then once more.
+    const say = async words => { for (let n = 0; n < 10; n++) {
+      await ev(`(() => { const box = document.getElementById('promptInput'); box.value = ${JSON.stringify(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); })()`);
+      if (await until(() => ev(`document.getElementById('promptInput').value === ''`), 2000)) return;
+    } };
 
     await ev(`document.getElementById('openSettingsBtn').click()`);
     await ev(`(() => { document.querySelectorAll('#settingsTabs .settings-nav-group').forEach(g => g.classList.add('is-open')); document.querySelector('#settingsTabs button[data-stab="security"]').click(); })()`);

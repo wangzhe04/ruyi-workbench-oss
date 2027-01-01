@@ -223,7 +223,13 @@ def test_failing():
     with Window(wpf=True) as w:
         pointer.click, front.WINDOWS.under = lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1], lambda x, y: w.handle      # a click would be noted, not sent
         try:
-            done = lambda: [m["name"] for m in uia.ui_find(name="done ", window_title=w.title)["matches"]]
+            def done():
+                for _ in range(20):      # a computer with much to do may not find it in time
+                    found = uia.ui_find(name="done ", window_title=w.title)
+                    if "matches" in found:
+                        return [m["name"] for m in found["matches"]]
+                    time.sleep(0.5)
+                return [str(found)]
             for number, (tool, name) in enumerate((("ui_invoke", "Send now"), ("ui_step", "Order now")), 1):
                 out = step(w, name, control_type="Hyperlink") if tool == "ui_step" else uia.ui_invoke("invoke", name=name, control_type="Hyperlink", window_title=w.title)
                 check(out["ok"] is False and "look before" in out["error"] and "mouse_click" not in str(out) and not clicks and done() == [f"done {number}"], f"{tool}: done once, no click after it {done()} {out['error'][:80]}")

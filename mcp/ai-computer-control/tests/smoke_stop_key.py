@@ -7,6 +7,7 @@ Run: python -X utf8 tests/smoke_stop_key.py [test_…]
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -599,6 +600,7 @@ def test_every_sender():
                 continue
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 text = f.read()
+            text = re.sub(r"^_REACHES = .*\n(?: +r\".*\n)*", "", text, flags=re.MULTILINE)      # the list of what a script may not use
             if any(word in text for word in ("keybd_event", ".mouse_event(", ".SendInput(", ".SetCursorPos(")):
                 direct.append(name)
             if any(f"pyautogui.{verb}(" in text for verb in ("click", "press", "hotkey", "typewrite", "moveTo", "drag", "scroll", "keyDown")) \

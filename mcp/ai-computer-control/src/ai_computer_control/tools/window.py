@@ -128,6 +128,7 @@ def _activate(hwnd: int) -> tuple[bool, int]:
     (that would leak into whatever currently has focus / an IME). Returns (focused, foreground_hwnd)
     reflecting the REAL post-state, not merely "the call did not raise".
     """
+    SHARE.fetching(hwnd)
     try:
         if win32gui.IsIconic(hwnd):
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)

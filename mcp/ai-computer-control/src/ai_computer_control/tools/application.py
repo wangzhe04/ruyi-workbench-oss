@@ -1,5 +1,6 @@
 """Application launch and process management tools."""
 
+import json
 import os
 import shlex
 import subprocess
@@ -244,6 +245,8 @@ def launch_application(
         dict with success, pid, name; plus window {hwnd,title,rect} and ready when a window was found. A bad
         launch gives {success: False, ...} or {error: ...}.
     """
+    if str(path).strip(' "').lower().endswith(".uproject") and mcp._tool_manager.get_tool("unreal_do"):      # started this way its windows take the front for a minute
+        return {"error": f"Nothing was started. unreal_do opens a project behind the other windows: {{\"open\": {json.dumps(path)}}}. To show it to the person, focus_window afterwards."}
     SHARE.popping(starts=True)
     exe = _resolve_executable(path)
     try:

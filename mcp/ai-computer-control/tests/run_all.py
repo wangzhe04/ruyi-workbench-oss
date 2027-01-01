@@ -39,12 +39,13 @@ PYTHON = _VENV_PY if os.path.exists(_VENV_PY) else sys.executable
 # smoke_right_target: 做的事只落在本来要做的那个控件和窗口上,答完以后什么也不再动。程序和窗口都是假的,按键和点击不出进程。
 # smoke_screens / smoke_screens_tools: 几块屏幕的坐标、编号与核对,屏幕、指针、截图、窗口全是假的;只有 smoke_screens 的最后一项只读地看一眼真屏幕。
 # smoke_behind: 只发给一个窗口的按键和点击,以及不抢前台的截图。窗口是假的,不向真窗口发消息。
+# smoke_quiet: 让一个程序在别的窗口后面启动。对着假窗口跑;只起一个没有窗口的小 Python。
 # smoke_unreal: 虚幻编辑器的两个工具。对面是本机回环上的假引擎,不需要装虚幻。
 CI_SUBSET = ("smoke_registry", "smoke_stdio", "smoke_async_contracts", "smoke_toolsets", "smoke_descriptions",
              "smoke_envelope", "smoke_action_tools", "smoke_fetch_transport", "smoke_office_read_v2",
              "smoke_desktop_edges", "smoke_fetch_pinning", "smoke_stop_key", "smoke_stop_key_together", "smoke_screens",
              "smoke_screens_tools", "smoke_front", "smoke_changes", "smoke_ui_step", "smoke_ui_steps", "smoke_right_target",
-             "smoke_hand_over", "smoke_whose_window", "smoke_lent_screen", "smoke_behind", "smoke_unreal", "regressions")
+             "smoke_hand_over", "smoke_whose_window", "smoke_lent_screen", "smoke_behind", "smoke_quiet", "smoke_unreal", "regressions")
 
 TIMEOUT_S = 300
 

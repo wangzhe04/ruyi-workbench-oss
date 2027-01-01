@@ -4,6 +4,7 @@ The engine has a server for programs like this one since 5.9 (plugin "Model Cont
 by the person or by a setting. Ruyi finds it by itself: the ports on which the process of the editor listens, and the one that answers with the number of
 that process is it. Without the server, but with the project setting "Enable Remote Execution" of the Python plugin, Ruyi starts it over that way."""
 
+import errno
 import json
 import os
 import re
@@ -23,6 +24,7 @@ _NAME = re.compile(r"^UnrealEditor(-Win64-\w+)?\.exe$", re.IGNORECASE)
 _PLUGIN = "Plugins/Experimental/ModelContextProtocol/ModelContextProtocol.uplugin"
 _REMOTE = "Plugins/Experimental/PythonScriptPlugin/Content/Python/remote_execution.py"
 SWITCH = "ModelContextProtocol.StartServer"
+EXE = r"Binaries\Win64\UnrealEditor.exe"
 HOW = (f"Ask the person to type {SWITCH} into the command box (Cmd) at the bottom of the editor and press Enter, once. To have it at every start: Editor Preferences, "
        "search for \"Auto Start Server\" (Model Context Protocol). Then call again: it is found by itself.")
 HELLO_S = 12.0              # an editor that works on something else needs a while for its first word
@@ -98,6 +100,18 @@ def running():
     return found
 
 
+def reporter(pid):
+    """The process that tells of a crash of this editor, or None. It waits beside the editor from the beginning and shows a window when the editor has crashed."""
+    for process in psutil.process_iter(["name"]):
+        if (process.info["name"] or "").lower().startswith("crashreportclient"):
+            try:
+                if f"-monitor={pid}" in map(str.lower, process.cmdline()):
+                    return process
+            except psutil.Error:
+                continue
+    return None
+
+
 def installed():
     """Whether there is an Unreal Editor on this computer. Asked once, when the component starts: it decides whether the two tools are there."""
     return bool(roots())
@@ -131,6 +145,78 @@ def roots():
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return [os.path.normpath(os.path.join(one, "Engine")) for one in folders if isinstance(one, str) and os.path.isfile(os.path.join(one, r"Engine\Binaries\Win64\UnrealEditor.exe"))]
+
+
+# ── Starting one ──
+def _engine_of(project):
+    """The folder Engine that belongs to this project, or "" when it is not on this computer."""
+    with open(project, encoding="utf-8-sig") as f:
+        wanted = str(json.load(f).get("EngineAssociation") or "").strip()
+    there = roots()
+    if re.fullmatch(r"\d+\.\d+", wanted):
+        return next((root for root in there if _version(os.path.join(root, EXE)) == wanted), "")
+    if wanted.startswith("{") and sys.platform == "win32":      # a build of the person's own
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Epic Games\Unreal Engine\Builds") as top:
+                named = os.path.normpath(os.path.join(winreg.QueryValueEx(top, wanted)[0], "Engine"))
+        except OSError:
+            return ""
+        return next((root for root in there if os.path.normcase(root) == os.path.normcase(named)), "")
+    beside = os.path.dirname(project)      # a project that lies in the folder of its engine names none
+    while beside != os.path.dirname(beside):
+        beside = os.path.dirname(beside)
+        root = next((root for root in there if os.path.normcase(os.path.dirname(root)) == os.path.normcase(beside)), "")
+        if root:
+            return root
+    return ""
+
+
+def project_file(project):
+    """The .uproject that is meant: itself, or the folder in which it lies. Raises Refused."""
+    project = os.path.normpath(os.path.expandvars(str(project).strip().strip('"')))
+    if os.path.isdir(project):
+        inside = [name for name in os.listdir(project) if name.lower().endswith(".uproject")]
+        project = os.path.join(project, inside[0]) if len(inside) == 1 else project
+    if not (os.path.isabs(project) and project.lower().endswith(".uproject") and os.path.isfile(project)):
+        raise Refused(f"there is no project '{project}'; give the whole path of its .uproject file")
+    return project
+
+
+def same(a, b):
+    """One project, also by another way to it: a drive that is a share, a link, a short name."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def start(project):
+    """Starts the editor with this project, behind the other windows and with its server on. Returns the Editor. Raises Refused when it cannot be, and quiet.MayStart when
+    nobody knows."""
+    from ai_computer_control.utils import quiet
+    try:
+        root = _engine_of(project)
+    except (OSError, ValueError, AttributeError) as e:
+        raise Refused(f"the project cannot be read: {e}") from e
+    if not root:
+        raise Refused("the engine of this project is not installed on this computer; Windows would ask the person which one to take. Installed: " + (", ".join(_version(os.path.join(one, EXE)) for one in roots()) or "none"))
+    exe = os.path.join(root, EXE)
+    port = next(one for one in range(8000, 8100) if _free(one))
+    args = [exe, project, "-nosplash"]
+    if os.path.isfile(os.path.join(root, _PLUGIN)):      # only for as long as this editor runs; nothing is written to its settings
+        args += ["-ModelContextProtocolStartServer", f"-ModelContextProtocolPort={port}"]
+    try:
+        process, _ = quiet.start(args, os.path.dirname(exe), os.path.splitext(os.path.basename(project))[0])      # with this the title of its main window begins
+    except quiet.MayStart:
+        raise
+    except OSError as e:
+        raise Refused(f"the editor could not be started: {e}") from e
+    try:
+        born = psutil.Process(process.pid).create_time()
+    except psutil.Error as e:
+        raise Refused("the editor ended again at once; its log says why (Saved\\Logs in the folder of the project)") from e
+    return Editor(process.pid, born, exe, args, project, _version(exe))
 
 
 def ports(pid):
@@ -200,12 +286,23 @@ def _remote_module(editor):
 
 
 def _free(port):
-    with socket.socket() as s:
+    """Nobody has this port, for this computer or for all."""
+    for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
         try:
-            s.bind(("127.0.0.1", port))
-            return True
-        except OSError:
-            return False
+            s = socket.socket(family)
+        except OSError:      # this computer has no IPv6
+            continue
+        with s:
+            try:
+                s.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
+                if family == socket.AF_INET6:      # one socket for both, as many servers have it
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                s.bind((address, port))
+            except OSError as e:
+                if family == socket.AF_INET6 and e.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
+                    continue
+                return False
+    return True
 
 
 def _start_over_python(editor):
