@@ -13,7 +13,7 @@
 //   on.held(one)                        the microphone was taken into the hand while this one had just begun
 //   on.lost(error)                      the microphone or the recognizer is gone
 // one: { id, at } and whatever the listener writes on it in on.start. goesOn: the one before, when this is the rest of a sentence that was too long for one piece.
-// mute(): the microphone is closed, the sentences that have ended still get their words. shut(): all of it is over.
+// echoed(one): that was the voice of Ruyi. mute(): the microphone is closed, the sentences that have ended still get their words. shut(): all of it is over.
 import { resampleTo16k, wavBlobFromPcm } from './composer-voice.js';
 import { TALK_RATE, createTalkGate } from './talk-gate.js';
 
@@ -68,7 +68,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
       else if (event.type === 'nothing') { const was = one; one = null; on.nothing?.(was); }
-      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, cut: event.cut }); ended.push(one); one = null; }
+      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, cut: event.cut }); ended.push(one); one = null; }
     }
     if (one) pass(null);
     void work();
@@ -112,6 +112,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     hold() { if (one && gate.length > JUST_MS) react(gate.release()); gate.hold(); if (one) on.held?.(one); },
     release() { react(gate.release()); },
     set guard(yes) { gate.guard = yes; },
+    echoed(was) { gate.echoed(was.loud); },
     get on() { return Boolean(stream); },
     get speaking() { return gate.open; },
     get level() { return gate.level; },

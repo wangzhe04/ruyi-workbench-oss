@@ -209,6 +209,7 @@ const PAYLOAD_FILES = [
   'app/public/js/talk.js', // 4.0: live talk; app.js imports talk-page.js, that one the others.
   'app/public/js/talk-above.js',
   'app/public/js/talk-ear.js',
+  'app/public/js/talk-echo.js',
   'app/public/js/talk-face.js',
   'app/public/js/talk-gate.js',
   'app/public/js/talk-line.js',

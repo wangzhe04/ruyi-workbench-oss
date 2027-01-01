@@ -7,7 +7,7 @@ export const bare = text => String(text || '').normalize('NFKC').toLowerCase().r
 
 // 停, and everything else with which one stops somebody whose hands are at work. Alone, or before a pause (等一下，把标题改短): 停车场, 停机时间 and 别动那个文件夹 are something else.
 // Rather one stop too many than one too few: a wrong one costs a press, a missed one costs what the hands do meanwhile.
-const LIKE = '听挺厅婷庭廷亭', NOT = '(?:先|快|都|你)*(?:别|不要|不许|不准|甭)(?:再|乱)?(?:(?:动|弄|点|按|碰|搞|敲)(?:手|它)?了?|(?:写|打|打字|做|干|改)了)', END = '(?:吧|了|啊|呀|啦|哦|please|now)?';
+const LIKE = '听挺厅婷庭廷亭', NOT = '(?:先|快|都|你)*(?:别|不要|不许|不准|甭)(?:再|乱)?(?:(?:动|弄|点|按|碰|搞|敲)(?:手|它)?了?|(?:写|打|打字|做|干)了)', END = '(?:吧|了|啊|呀|啦|哦|please|now)?';
 const STOP = `^(?:先|快|你)?(?:[${LIKE}]{0,4}停[停${LIKE}]{0,4}`
   + '|停(?:一|1)?下(?:来|子)?|[停住收]手|停[住止掉]|停一停|暂停(?:一下)?|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|稍等(?:一下)?|等(?:一)?等|等(?:一)?下|慢着'
   + '|(?:别|不要|不用|甭)(?:再)?(?:念|说|讲|读)(?:了)?|够了'
@@ -64,10 +64,19 @@ export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
   const said = [...bare(text)], wanted = [...bare(name)], right = wanted.filter((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')).length;
   return wanted.length > 1 && right >= wanted.length - 1 && saysStop(said.slice(wanted.length).join(''), true);
 }
+// Numbers are read aloud one way and written down another: 一百二十万, 120万.
+const DIGITS = '零一二三四五六七八九', TENS = { 十: 10, 百: 100, 千: 1000 };
+export const numbers = text => text.replace(/百分之/gu, '').replace(/[零〇一二两三四五六七八九十百千]+/gu, run => {
+  if (!/[十百千]/u.test(run)) return [...run].map(sign => (sign === '两' ? 2 : sign === '〇' ? 0 : DIGITS.indexOf(sign))).join('');
+  let all = 0, digit = 0; for (const sign of run) { if (TENS[sign]) { all += (digit || 1) * TENS[sign]; digit = 0; } else digit = sign === '两' ? 2 : Math.max(0, DIGITS.indexOf(sign)); }
+  return String(all + digit);
+});
+// No word at all: what this recognizer writes for keys, a fan, music (measured: . The. I. Yeah. 그. 嗯。). reads: it is reading aloud, and a 嗯 meanwhile is no sentence.
+export const isNoise = (text, reads = false) => /^(?:the|i|그)?$/u.test(bare(text)) || reads && /^(?:yeah|嗯+|呃+|啊+|哦+|um+|uh+|hm+)$/u.test(bare(text));
 
 // Is this Ruyi's own voice, heard by the microphone? read: what was read aloud a moment ago.
-export function isEcho(text, read) {
-  const said = bare(text), own = bare(read);
+export const isEcho = (text, read) => echoes(bare(text), bare(read)) || echoes(numbers(bare(text)), numbers(bare(read)));
+function echoes(said, own) {
   if (said.length < 2 || !own) return false;
   if (own.includes(said)) return true;
   if (said.length < 6) return false;

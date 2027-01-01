@@ -43,10 +43,34 @@ test('a held key is one sentence, whatever pauses are in it, and ends when it is
   assert.deepEqual(gate.release(), []);
 });
 
-test('while Ruyi reads aloud it takes a louder and longer sound to be somebody', () => {
-  const gate = createTalkGate(); gate.guard = true;
-  assert.equal(kinds(play(gate, quiet(500), sound(1000, 0.014), quiet(1200))), '', 'what comes back from the loudspeakers');
-  assert.equal(kinds(play(gate, voice(400), quiet(1200))), 'start pause end');
+// Words as they are spoken: loud for a tenth of a second, with gaps, the second syllable no louder than the first.
+const spoken = (loud, times = 3) => Float32Array.from(Array.from({ length: times }, () => [...sound(100, loud), ...sound(60, 0.004)]).flat());
+const keys = (ms, loud) => Float32Array.from({ length: ms * 16 }, (_, i) => (i % 2400 < 480 ? Math.sin(i / 3) * loud * 1.414 : 0.001));     // 30 ms, six times a second
+
+test('while Ruyi reads aloud a word with gaps in it begins at once, a soft one too; the keys of a keyboard never do', () => {
+  for (const loud of [0.08, 0.03]) { const gate = createTalkGate(); play(gate, quiet(1000)); gate.guard = true; const seen = play(gate, quiet(1500), spoken(loud), quiet(1300)); assert.equal(kinds(seen), 'start pause end', String(loud)); assert.ok(seen[0].ms - 1500 <= 300, `${loud}: after ${seen[0].ms - 1500} ms`); }
+  const gate = createTalkGate(); gate.guard = true; assert.equal(kinds(play(gate, quiet(1000), keys(8000, 0.08), quiet(1200))), '');
+});
+
+test('how loud its own voice comes back is learned: that does not begin a sentence, somebody louder does, and the last of it after the end does not either', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true;
+  assert.equal(kinds(play(gate, quiet(200), spoken(0.03, 30))), '', 'what can be heard at once is its own voice'); assert.equal(kinds(play(gate, spoken(0.03, 2), spoken(0.1), quiet(1300))), 'start pause end');
+  play(gate, spoken(0.03, 12)); gate.guard = false; assert.equal(kinds(play(gate, sound(250, 0.03), quiet(1300))), '', 'the room still rings when it has ended'); assert.equal(kinds(play(gate, spoken(0.03), quiet(1300))), 'start pause end', 'half a second later it is somebody');
+});
+
+test('somebody who speaks into the first reading of all, with headphones on, is somebody; and a voice that was taken for a person once is known from then on', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true; assert.equal(kinds(play(gate, quiet(1200), spoken(0.05), quiet(1300))), 'start pause end');
+  const late = createTalkGate(); play(late, quiet(500)); late.guard = true; const first = play(late, quiet(1200), spoken(0.03, 8), quiet(1300)).find(event => event.type === 'end'); assert.ok(Math.abs(first.loud - 0.03) < 0.01);
+  late.echoed(first.loud); assert.equal(kinds(play(late, spoken(0.03, 30))), '');
+});
+
+test('keys that go on behind a sentence do not prolong it', () => {
+  const gate = createTalkGate(), seen = play(gate, quiet(1000), spoken(0.06, 6), keys(4000, 0.08)); assert.equal(kinds(seen), 'start pause end'); assert.ok(seen[2].ms < 3200, `${seen[2].ms}`);
+});
+
+test('the first syllable does not lift the bar for the second', () => {
+  const gate = createTalkGate(), seen = play(gate, quiet(1000), Float32Array.from([...sound(80, 0.1), ...sound(60, 0.004), ...sound(80, 0.03)]), quiet(1300));
+  assert.equal(kinds(seen), 'start pause end');
 });
 
 test('nobody speaks for ever: a long sentence is cut and goes on as the next one', () => {

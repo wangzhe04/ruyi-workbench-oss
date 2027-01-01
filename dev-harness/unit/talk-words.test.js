@@ -42,6 +42,8 @@ test('what the loudspeakers have just said is an echo, a lone "stop" never is', 
   assert.equal(words.isEcho('一共120行', read), true);
   assert.equal(words.isEcho('三张表合好了一共一百二十行没有重复单号', read), true);
   assert.equal(words.isEcho('停', read), false);
+  for (const text of ['120万。', '第三季度的合计是120万。', '第3条。', '多了8%']) assert.equal(words.isEcho(text, '第三季度的合计是一百二十万元，比上个季度多了百分之八。第三条是时间。'), true, text);
+  assert.equal(words.numbers('一千两百零五'), '1205'); assert.equal(words.numbers('二〇二六'), '2026');
   assert.equal(words.isEcho('把南京那段写细一点', read), false);
   assert.equal(words.isEcho('一共多少', ''), false);
 });
