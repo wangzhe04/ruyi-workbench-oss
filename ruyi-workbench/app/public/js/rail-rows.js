@@ -161,10 +161,11 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
   return Object.freeze({
     // How far the conversation there goes: its last round. NaN: there is none yet.
     reach: () => Number((isStewardMode() ? drawer?.drawnTalk?.() : talk())?.turnSeq),
-    shown() {
-      if (!isStewardMode()) return drawn('messages') ? String(talk()?.id || '') : '';
-      const id = open();
-      return id && (id === pinned() || id === mine) && id !== his && there() && !['artifacts', 'changes'].includes(right().dataset?.page) ? id : '';
+    // matters(id): whether the answer is of any use. To ask what is drawn makes the browser work out the page, so that comes last.
+    shown(matters = () => true) {
+      const id = isStewardMode() ? open() : String(talk()?.id || ''); if (!id || !matters(id)) return '';
+      if (!isStewardMode()) return drawn('messages') ? id : '';
+      return (id === pinned() || id === mine) && id !== his && there() && !['artifacts', 'changes'].includes(right().dataset?.page) ? id : '';
     },
     // A thread is about to be held on the right ('': none any more). auto: the steward's own doing. What the person holds there already stays his.
     put(id, auto = false) {
@@ -296,11 +297,9 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     rowsNow = rows;
     const doc = globalThis.document;
     if (!doc || doc.hidden || doc.querySelector?.('.modal-backdrop:not(.hidden)') || byId('appFrame')?.classList.contains('rail-open')) return false;
-    const shown = String(looking() || '');
-    if (!shown) return false;
-    const is = row => String(row?.sessionId) === shown, row = [rows.find(is) || more().find(is) || (is(pressed) ? pressed : null)].find(row => row && rests(row));
-    if (again && refused === shown) return false;
-    if (row && !known.has(row) && !(Number(row.turnSeq) <= reach())) { wait(row); return false; }
+    const fresh = id => { const is = row => String(row?.sessionId) === id, row = rows.find(is) || more().find(is) || (is(pressed) ? pressed : null); return row && rests(row) && !known.has(row) && !(again && refused === id) ? row : null; };
+    const shown = String(looking(fresh) || ''), row = shown && fresh(shown); if (!row) return false;
+    if (!(Number(row.turnSeq) <= reach())) { wait(row); return false; }
     return known.mark(row);
   }
   // A window, the sheet or another tab may have gone from over the talk, or the person has just touched the thread on the right: one look after what a press
