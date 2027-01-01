@@ -42,8 +42,11 @@ const FAKE = `(() => {
     ok(Boolean(await until(`!window.state.streaming && ${BUTTON} && ${BUTTON}.closest('.message').textContent.includes('第6段') ? 1 : null`)), 'A1 回合收尾后,回答下面有「朗读」');
     ok(await label() === '朗读' && await ev(`!document.querySelector('#messages .message.user .read-aloud')`), 'A2 只在回答下面,你自己的话下面没有');
 
+    // 实时对话要知道声音是什么时候真的响起来的(离开口能差一秒多),回声是从那时起学的。记下它之后换回去
+    await ev(`import('/js/read-aloud.js').then(m => { const was = m.readingNews.changed; window.__news = []; m.readingNews.changed = on => { window.__news.push([on, Boolean(window.__sounds)]); was(on); }; const speak = window.__voice.speak; window.__voice.speak = function (u) { this.speak = speak; this.said.push({ text: u.text, voice: u.voice.voiceURI, rate: u.rate }); this.now = u; setTimeout(() => { window.__sounds = true; u.onstart?.(); }, 80); }; return true; })`);
     await press();
     ok(Boolean(await until(`window.__voice.said.length === 1 ? 1 : null`)) && await label() === '停止朗读', 'B1 点一下就念,按钮变成「停止朗读」');
+    ok(Boolean(await until(`window.__news.some(row => row[0] === true && row[1]) ? 1 : null`, 20)), 'B9 声音真的响起来时再说一次「在念」:' + q(await ev('window.__news')));
     ok(Boolean(await until(`getComputedStyle(${BUTTON}.parentElement).opacity === '1' ? 1 : null`, 20)), 'B2 念着的时候不用移鼠标也看得见「停止」');
     // 长回答滚下去以后「停止」跟着走:把消息区压矮,滚到底
     const inReach = `(() => { const box = document.getElementById('messages').getBoundingClientRect(), b = ${BUTTON}.getBoundingClientRect(); return b.top >= box.top && b.bottom <= box.bottom ? 1 : null; })()`;

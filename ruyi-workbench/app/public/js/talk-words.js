@@ -34,12 +34,15 @@ export function afterStop(text, known = false, atWork = false) {
 
 // name: as it was chosen. sounds: { signs: ['如茹…', '意义…'], latin: 'ruyi' } (13ce soundsOf). -> null | { rest }
 // A sign that only sounds like the name counts when a pause follows it (the recognizer writes a mark there) or a request: 如易帮我… is one, 如一既往 is no call.
+const ALWAYS = /^(?:既往|再)/u;      // 如一既往, 如一再
 const GOES_ON = /^(?:的|算盘|郎君|金箍棒|棒|吉祥|鸡|门|坊|斋|宝|之|地|不如意)/u;   // 如意算盘 and the like
-const LEAD = /^[\s\p{P}\p{S}]*(?:(?:嘿|喂|诶|哎|嗨|hey|hi|ok)[\s\p{P}]*)?/iu;
-const PAUSE = /^(?:[\s\p{P}\p{S}]+|$)/u, ASKS = /^(?:帮我|帮忙|给我|把|请|打开)/u;
+const LEAD = /^[\s\p{P}\p{S}]*(?:(?:嘿|喂|诶|哎|嗨|(?:hey|hi|ok)(?![a-z]))[\s\p{P}]*)?/iu;
+const PAUSE = /^(?:[\s\p{P}\p{S}]+|$)/u, ASKS_ME = /^(?:帮我|帮忙|给我|把|请|打开)/u, ASKS = /^(?:帮|给我|把|请|打开|再|先|现在|今天|看|查|告诉|问|念|读|写|改|加|删|停|别|等|继续|开始|做|找|算|发给|去|来|你|我|能|可以|有|是不是|[a-z])/iu;
 // within: the person called into the talk of somebody else (talk-gate.js, near): so many signs of that may stand in front, and some of it under the name, so no pause is asked for.
+// → { rest, sure }. sure false: the name stands there, and what follows is neither a pause nor a request: 小木屋, 如意叔叔. Then it is looked at whom it is for.
 export function calledBy(text, { name = '', sounds = {}, within = 0 } = {}) {
-  for (let skip = 0; skip < within; skip += 1) { const got = calledAt([...String(text || '')].slice(skip).join(''), { name, sounds, near: true }); if (got) return got; }
+  const signs = [...String(text || '')];
+  for (let skip = 0; skip < within; skip += 1) { if (skip && /[a-z]/i.test(signs[skip - 1]) && /[a-z]/i.test(signs[skip] || '')) continue; const got = calledAt(signs.slice(skip).join(''), { name, sounds, near: true }); if (got) return got; }
   return calledAt(text, { name, sounds });
 }
 function calledAt(text, { name, sounds, near = false }) {
@@ -61,8 +64,9 @@ function calledAt(text, { name, sounds, near = false }) {
   }
   if (at < 0) return null;
   const after = line.slice(at), latin = /[a-z0-9]$/i.test(line.slice(0, at));
-  if (!PAUSE.test(after) && (!exact && !near && !ASKS.test(after) || latin || GOES_ON.test(after))) return null;
-  return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
+  const pause = PAUSE.test(after), sure = pause || !latin && (exact ? ASKS : ASKS_ME).test(after);
+  if (!pause && (latin || GOES_ON.test(after) || !exact && !near && !sure || !exact && ALWAYS.test(after))) return null;
+  return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim(), sure };
 }
 
 // 如隐停, 如影婷, 如it婷: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
@@ -72,13 +76,16 @@ export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
   const signs = bare(text).replace(/[a-z]+/gu, '');
   return right.filter(Boolean).length >= wanted.length - 1 && rest(wanted.length) || right[0] && signs.length < said.length && saysStop([...signs].slice(1).join(''), true);
 }
+// A file name is written the way it is written, not the way it is said: report点xlsx.
+export const written = text => text.replace(/([a-z0-9_)-])\s?点\s?(?=(?:xlsx?|docx?|pptx?|pdf|csv|json|txt|md|html?|css|js|ts|py|png|jpe?g|svg|zip|mp[34]|com|cn|org)(?![a-z]))/giu, '$1.');
+
 // Numbers are read aloud one way and written down another: 一百二十万, 120万.
 const DIGITS = '零一二三四五六七八九', TENS = { 十: 10, 百: 100, 千: 1000 };
 export const numbers = text => text.replace(/百分之/gu, '').replace(/[零〇一二两三四五六七八九十百千]+/gu, run => {
-  if (!/[十百千]/u.test(run)) return [...run].map(sign => (sign === '两' ? 2 : sign === '〇' ? 0 : DIGITS.indexOf(sign))).join('');
+  if (!/[十百千]/u.test(run)) return [...run].map(sign => (sign === '两' ? sign : sign === '〇' ? 0 : DIGITS.indexOf(sign))).join('');        // 两个 is never written for 12个
   let all = 0, digit = 0; for (const sign of run) { if (TENS[sign]) { all += (digit || 1) * TENS[sign]; digit = 0; } else digit = sign === '两' ? 2 : Math.max(0, DIGITS.indexOf(sign)); }
   return String(all + digit);
-});
+}).replace(/(\d)点(?=\d)/gu, '$1').replace(/(\d+?)0{8}(?!\d)/gu, '$1亿').replace(/(\d+?)0{4}(?!\d)/gu, '$1万');
 // No word at all: what this recognizer writes for keys, a fan, music (measured: . The. I. Yeah. 그. 嗯。). reads: it is reading aloud, and a 嗯 meanwhile is no sentence.
 export const isNoise = (text, reads = false) => /^(?:the|i|그)?$/u.test(bare(text)) || reads && /^(?:yeah|嗯+|呃+|啊+|哦+|um+|uh+|hm+)$/u.test(bare(text));
 
@@ -94,7 +101,7 @@ function echoes(said, own) {
 }
 
 // While an action waits for a yes. A yes is never given by voice, it only shows the card; a plain no counts.
-export const YES = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;
+export const YES = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|goforit|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;
 const NO = /^(?:不|不行|不要|不用|不可以|不允许|不同意|别|先别|先不|算了|取消|拒绝|(?:不|别|不要|先别|先不)(?:删|发|付|交|提交|执行|运行|做|动)(?:除|送|款)?|no|nope|dont|donot|cancel|deny|reject|never|leaveit)(?:吧|了|啊|呀|它|掉|please|thanks)*$/u;
 export const saysYes = text => YES.test(bare(text));   // 13p1 has the same list for what is said to the steward
 export const saysNo = text => NO.test(bare(text));
@@ -109,7 +116,7 @@ export function firstSentences(text, most = 3) {
 
 // A question that is about something nobody takes back, or that somebody else gets to see: a voice does not answer it, it takes a hand on the card, as for a
 // permission. Rather one question too many than one too few. The same list as STEWARD_VOICE_HARD_RE in src/13p1: unit/talk-words.test.js compares them.
-export const HARD = /删|移除|清[空理除掉了]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿理]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|下单|下架|捐|报名|预[约定]|结[账帐]|交(?:上去|上来|出去|给)|转[^，。,.]{1,6}给|(?:[转汇]|打(?![开印]))[^，。,.]{0,8}(?:[钱十百千万块元]|\d{2}|卡[上里]|账[上户号])|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|转给|转发|打给|打电话|归档|端口|线上|投递|投简历|拉黑|解散|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|[发打转汇递寄交][^，。,.!?！？]{0,8}(?:给(?!我(?:看|听|讲|念|读|[，。,.!?！？\s]|$))|过去|出去|上去)|给(?!我[发打转])[^，。,.!?！？]{1,8}(?:[转汇递寄]|发(?![现票音])|打(?=$|[，。,.!?！？\s]))|发(?:给|送|往)|(?<![开研启激突])发(?:出|到|一)|(?<![开研沙头突启激]|(?<![一合])并|(?<![整处清管])理|(?<![导输])出)发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|archiv|accept|run(?:ning)? (?:the|this|it|a )|call(?:ing)? (?:him|her|them|the|back)\b|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|(?:e-?)?mail|ship|wir(?:e|ing)\b|hand(?:ing|ed)?(?: \w+){0,2} in\b|turn(?:ing|ed)?(?: \w+){0,2} in\b|deliver|repl(?:y|ies)|giv(?:e|ing)\b[^.?!]{0,20}(?:\d|money|dollars|euros)|forward|tweet|messag|post(?:ing)? (?:it|this|to)|submit|upload|shar(?:e|ing)|grant|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
+export const HARD = /删|移除|清[空理除掉了]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿理]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|下单|下架|捐|报名|预[约定]|结[账帐]|交(?:上去|上来|出去|给)|转[^，。,.]{1,6}给|(?:[转汇]|打(?![开印]))[^，。,.]{0,8}(?:[钱十百千万块元]|\d{2}|卡[上里]|账[上户号])|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|转给|转发|打给|打电话|归档|端口|线上|投递|投简历|拉黑|解散|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|[发打转汇递寄交][^，。,.!?！？]{0,8}(?:给(?!我(?:看|听|讲|念|读|[，。,.!?！？\s]|$))|过去|出去|上去)|给(?!我[发打转])[^，。,.!?！？]{1,8}(?:[转汇递寄]|发(?![现票音])|打(?=$|[，。,.!?！？\s]))|发(?:给|送|往)|(?<![开研启激突])发(?:出|到|一)|(?<![开研沙头突启激]|(?<![一合])并|(?<![整处清管])理|(?<![导输])出)发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|管理员|开通|传真|抛售|卖(?![点家相])|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|archiv|accept|run(?:ning)? (?:the|this|it|a )|call(?:ing)? (?:him|her|them|the|back)\b|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|(?:e-?)?mail|ship|wir(?:e|ing)\b|hand(?:ing|ed)?(?: \w+){0,2} in\b|turn(?:ing|ed)?(?: \w+){0,2} in\b|deliver|repl(?:y|ies)|giv(?:e|ing)\b[^.?!]{0,20}(?:\d|money|dollars|euros)|forward|tweet|messag|post(?:ing)? (?:it|this|to|the|an?)|submit|upload|shar(?:e|ing)|grant|admin|sell|fax|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
 // A text, or a question with all its parts: what they say, not what its fields are called (allowOther).
 const wordsIn = value => (value && typeof value === 'object' ? Object.values(value).map(wordsIn).join('\n') : typeof value === 'string' ? value : '');
 export const isHard = what => HARD.test(wordsIn(what));

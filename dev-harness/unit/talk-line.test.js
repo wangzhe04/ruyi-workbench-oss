@@ -230,6 +230,13 @@ test('a page that is gone, and a second line, shut the first one', async t => {
   const two = await line(t, {}); const three = await line(t, {}); assert.equal((await two.when('shut')).why, 'replaced'); assert.equal((await three.act('begin')).status, 200);
 });
 
+test('the page: a sentence goes on behind a pause, and the syllable it went on with is part of it', async () => {
+  const { createTalkLine } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-line.js')).href);
+  const log = [], voice = { expect() {}, hush() {}, clear() {}, play() {}, playing: () => false }, l = createTalkLine({ voice, open: (_history, on) => { setTimeout(() => on({ type: 'line', id: 'L' }), 5); return new Promise(() => {}); }, sound: async (_id, bytes) => { log.push(bytes.byteLength); }, act: async (_id, act) => { log.push(act); }, on: { trouble() {}, words() {}, over() {}, call() {}, unfounded() {} } });
+  l.begin(); l.feed(new Float32Array(3200)); l.finish(); l.feed(new Float32Array(1280)); l.cancel(); l.begin(); l.feed(new Float32Array(3200)); l.finish(); await l.idle();
+  assert.deepEqual(log, ['begin', 6400, 'finish', 'cancel', 'begin', 8960, 'finish']);
+});
+
 test('the page: the line is shut, and what still waited to be sent is not sent', async () => {
   const { createTalkLine } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-line.js')).href);
   let slow = false; const log = [], opens = []; const voice = { expect() {}, hush() {}, clear() {}, play() {}, playing: () => false }, l = createTalkLine({ voice, open: (_history, on) => new Promise(done => opens.push({ on, done })), sound: async (id, bytes) => { log.push(id + ' ' + bytes.byteLength); }, act: async (id, act) => { log.push(id + ' ' + act); if (id === 'B' && act === 'begin' && slow) await new Promise(() => {}); }, on: { trouble: code => log.push('trouble ' + code), words() {}, over() {}, call() {}, unfounded() {} } });

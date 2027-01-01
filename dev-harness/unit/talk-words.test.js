@@ -96,7 +96,26 @@ test('a stop that opens the sentence is one, in the middle of it it is not', () 
 
 test('the name behind a sign or two of somebody else, and only when the person called into their talk', () => {
   const ruyi = { name: '如意', sounds: { signs: ['如茹儒', '意义易懿'], latin: 'ruyi' } };
-  for (const text of ['天如意帮我把标题改短', '昨天如懿帮我把标题改短']) { assert.equal(words.calledBy(text, ruyi), null, text); assert.deepEqual(words.calledBy(text, { ...ruyi, within: 4 }), { rest: '帮我把标题改短' }, text); }
-  assert.deepEqual(words.calledBy('如易帮我把标题改短', ruyi), { rest: '帮我把标题改短' }, 'a request right behind it'); assert.equal(words.calledBy('如一既往地支持', ruyi), null);
+  for (const text of ['天如意帮我把标题改短', '昨天如懿帮我把标题改短']) { assert.equal(words.calledBy(text, ruyi), null, text); assert.deepEqual(words.calledBy(text, { ...ruyi, within: 4 }), { rest: '帮我把标题改短', sure: true }, text); }
+  assert.deepEqual(words.calledBy('如易帮我把标题改短', ruyi), { rest: '帮我把标题改短', sure: true }, 'a request right behind it'); assert.equal(words.calledBy('如一既往地支持', ruyi), null);
   assert.equal(words.calledBy('我昨天觉得如意不错', { ...ruyi, within: 4 }), null); assert.equal(words.calledBy('是如意算盘', { ...ruyi, within: 4 }), null);
+});
+
+test('a call is sure before a pause or a request; names of one sign, English ones, and words that begin like one', () => {
+  const call = (text, name, more = {}) => words.calledBy(text, { name, sounds: {}, ...more });
+  assert.equal(call('小木，把标题改短', '小木').sure, true); assert.equal(call('小木再加一行', '小木').sure, true); assert.equal(call('小木屋不错', '小木').sure, false); assert.equal(call('木头贵了', '木').sure, false);
+  assert.equal(call('Hiro, stop', 'Hiro').rest, 'stop'); assert.equal(call('hi Nova, go on', 'Nova').rest, 'go on'); assert.equal(call('Joann, are you home?', 'Ann', { within: 4 }), null);
+  const ruyi = { sounds: { signs: ['如茹儒', '意义一易懿'], latin: 'ruyi' } }; assert.equal(call('如一既往地好', '如意', { ...ruyi, within: 4 }), null); assert.equal(call('如一再强调', '如意', ruyi), null);
+});
+
+test('numbers, written in one way or the other', () => {
+  for (const [text, read] of [['1200000', '一百二十万'], ['12.5%', '百分之十二点五'], ['120万元', '合计一百二十万元']]) assert.equal(words.isEcho(text, read), true, text); assert.equal(words.isEcho('两个', '合计12个'), false);
+});
+
+test('what nobody takes back, in words that were missing', () => {
+  for (const text of ['卖出所有股票', '把合同传真给他', '给小王开通管理员', 'post the announcement', 'make Alice an admin', 'sell it all']) assert.equal(words.isHard(text), true, text); assert.equal(words.saysYes('Go for it'), true); assert.equal(words.isHard('这个卖点写得更短'), false);
+});
+
+test('a file name is written, not spoken', () => {
+  for (const [said, is] of [['把报告发到report点xlsx里。', '把报告发到report.xlsx里。'], ['打开 budget2026 点 PDF', '打开 budget2026.PDF'], ['看一下index点html和a点b', '看一下index.html和a点b'], ['8点mdash', '8点mdash'], ['下午3点开会', '下午3点开会']]) assert.equal(words.written(said), is);
 });
