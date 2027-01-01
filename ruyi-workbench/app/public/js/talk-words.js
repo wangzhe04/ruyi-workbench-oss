@@ -13,8 +13,8 @@ const STOP = `^(?:先|快|你)?(?:[${LIKE}]{0,4}停[停${LIKE}]{0,4}`
   + '|(?:别|不要|不用|甭)(?:再)?(?:念|说|讲|读)(?:了)?|够了'
   + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト)' + END;
 const STOPS = new RegExp(STOP + '$', 'u'), NOTS = new RegExp(`^${NOT}${END}$`, 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu');
-// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 Ting 停ing 助手). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
-const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停${LIKE}]{0,4}(?:ting|ing){1,5}|听(?:一|1)?下(?:来|子)?|听一[停听]|平|助手)${END}$`, 'u');
+// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting 停ing 助手). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
+const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停${LIKE}]{0,4}(?:ting|ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手)${END}$`, 'u');
 // atWork: something of Ruyi reads aloud or works now.
 export const saysStop = (text, atWork = false) => { const said = bare(text); return STOPS.test(said) || NOTS.test(said) || atWork && MAYBE.test(said); };
 const CLAUSE = /^([^，。,.!！?？;；、\n]+)[，。,.!！?？;；、\s]+/u;
@@ -59,10 +59,11 @@ export function calledBy(text, { name = '', sounds = {} } = {}) {
   return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
 }
 
-// 如隐停, 如影婷: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
+// 如隐停, 如影婷, 如it婷: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
 export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
-  const said = [...bare(text)], wanted = [...bare(name)], right = wanted.filter((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')).length;
-  return wanted.length > 1 && right >= wanted.length - 1 && saysStop(said.slice(wanted.length).join(''), true);
+  const said = [...bare(text)], wanted = [...bare(name)], right = wanted.map((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')), rest = at => saysStop(said.slice(at).join(''), true);
+  if (wanted.length < 2 || said.length <= wanted.length) return false;
+  return right.filter(Boolean).length >= wanted.length - 1 && rest(wanted.length) || right[0] && said.length <= wanted.length + 3 && said.some((_, at) => at >= wanted.length && rest(at));
 }
 // Numbers are read aloud one way and written down another: 一百二十万, 120万.
 const DIGITS = '零一二三四五六七八九', TENS = { 十: 10, 百: 100, 千: 1000 };

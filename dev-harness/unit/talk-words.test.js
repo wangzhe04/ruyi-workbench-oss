@@ -17,7 +17,7 @@ test('stop is stop only when it is the whole utterance, also in the spellings of
 
 test('what the recognizer makes of a stop may be a word as well: it counts alone, and only while something of Ruyi reads aloud or works', () => {
   for (const text of ['停ing。', 'Ting.', '婷。', '婷婷', '平。', '挺', '听一下。', '助手。']) { assert.equal(words.saysStop(text), false, text); assert.equal(words.saysStop(text, true), true, text); }
-  assert.equal(words.nearlyCalledStop('如隐停。', RUYI), true, 'the name with one sign wrong'); for (const text of ['茹意别动', '如影婷。']) assert.equal(words.nearlyCalledStop(text, RUYI), true, text);
+  assert.equal(words.nearlyCalledStop('如隐停。', RUYI), true, 'the name with one sign wrong'); for (const text of ['茹意别动', '如影婷。', '如it婷。', '如一婷。']) assert.equal(words.nearlyCalledStop(text, RUYI), true, text);
   for (const text of ['如隐打开日历', '马上停', '停', '如意', '']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text);
 });
 
