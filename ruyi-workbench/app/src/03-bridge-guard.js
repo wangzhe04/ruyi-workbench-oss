@@ -411,7 +411,9 @@ async function assertFileAccessCeiling(targets) {
 // The additional folders of a thread, filled by 03ab: has(session); roots(session, config, toWrite, target) their real paths, with target only those around
 // it; covers(target, session, config) it counts like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there;
 // earlier(session, target) for taking back changes. For the engines: forClaude(session, config, given) { dirs, deny }; namedRoots(session, config, text, cwd)
-// where a command works; note(session, config, words).
+// where a command works; note(session, config, words). For the check before Claude Code changes a file (cliWriteCheck): reasonAt(...) the reason { code, zh, en } behind refuses;
+// taken(...) the same for a folder that is no longer one; beside(...) what of both has to be asked of the disk, without making Ruyi wait; unchecked(id, yes) its program did not take the check up.
+// rule(tool, folder), loose(rule): how its own deny rules name a folder, and the same where cmd.exe would change a sign of it.
 const SecondFolderHooks = {};
 // target: the real path that is asked about. A thread can have many folders, and those that do not hold it need not be looked at.
 function fileAllowedRoots(session, config, target) {
@@ -488,13 +490,14 @@ function stripWin32VerbatimPrefix(p) {
   const m = s.match(/^\\\\\?\\([A-Za-z]:(?:[\\/].*)?)$/);
   return m ? m[1] : s;
 }
-async function resolveContainmentPath(rawPath) {
+async function resolveContainmentPath(rawPath, stop) {   // stop: an AbortSignal, or nothing
   let abs = path.resolve(String(rawPath || ''));
   for (let depth = 0; ; depth += 1) {
     let probe = abs;
     const missing = [];
     let next = null;
     for (;;) {
+      stop?.throwIfAborted();
       try {
         const real = await fsp.realpath(probe);
         return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false, resolved: true };
@@ -1159,14 +1162,17 @@ function remoteUncDenial(candidates, session, config, forwardSlash, extraRoots) 
 // (\\fileserver\dept\…、\\wsl.localhost\…、\\目标服务器\…)。纯词法的例外只认字面,于是工具回给模型的 realpath 拼法路径再喂回来就被当成「别人的共享」。
 // 所以【只在字面判据要拒的时候】才把配置里的工作区根逐个 realpath(用户自己配的根;每个最多等 3 秒,连不上就当没有),
 // 把其中仍是非本机 UNC 的拼法并进例外再判一次。热路径(绝大多数调用字面判据就放行)零额外 I/O。
-async function realUncWorkspaceRoots(session, config) {
+function uncWorkspaceRootNames(session, config) {
   const raw = [];
   if (session && typeof session.cwd === 'string') raw.push(session.cwd);
   if (config && typeof config.defaultWorkspace === 'string') raw.push(config.defaultWorkspace);
   for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) raw.push(w);
   for (const w of (config && Array.isArray(config.workspaces) ? config.workspaces : [])) { if (w && typeof w === 'object') raw.push(w.path); }
+  return [...new Set(raw.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))].slice(0, 32);
+}
+async function realUncWorkspaceRoots(session, config) {
   const out = [];
-  for (const r of [...new Set(raw.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))].slice(0, 32)) {
+  for (const r of uncWorkspaceRootNames(session, config)) {
     let real = '';
     try { real = await Promise.race([realpathForContainment(r), new Promise(resolve => setTimeout(() => resolve(''), 3000).unref())]); } catch { real = ''; }
     const u = real ? uncHostAndPath(real) : null;
@@ -1617,73 +1623,206 @@ async function cliWriteTarget(input, ctx, tool) {
   return alwaysAsk ? { alwaysAsk: true, ...(runs ? { runs: true } : {}) } : {};
 }
 // What Claude Code asks in every permission mode before it changes a file, while the thread has something read only (05a): '' or why it may not. Asked about are its
-// own tools that change files, and the tools of a connector that it runs itself, by the gate that they pass elsewhere (bridgedWriteSwitchGate).
+// own tools that change files, and the tools of a connector that it runs itself, by what they change (bridgedCallWriteTargets).
 // It is judged by where the name leads, not by how it is written. A place nobody can follow is refused, for it may be such a folder; so are Ruyi's own data, where
 // it is kept what is read only, and the settings of Claude Code, which could take the question away or send a change elsewhere after it was asked about.
-// ctx: { session, sessionId, config, given: the folders the program was started with }.
-const CLI_CHECK_FAILED = '没能查清这个位置能不能改，所以没有写入。请再试一次。 / It could not be checked whether this place may be changed, so nothing was written. Try again.';
-const CLI_PLACE_UNKNOWN = '看不出这个名字通向哪里，而这条对话有只能看的文件夹，所以没有写入。请用普通的完整路径（盘符开头）再试；不要换命令绕过去。 / It cannot be told where this name leads, and this conversation has a read only folder, so nothing was written. Use the ordinary full path with its drive letter; do not go around it with a command.';
-const CLI_OWN_DATA = '这里是如意自己的数据（对话、设置、只看的文件夹记在这里），不写入。 / This is Ruyi\'s own data, which also keeps what is read only. Nothing is written there.';
-const CLI_SETTINGS = '这里放的是 Claude Code 的设置，或者它会自动运行的命令（hooks）。这条对话有只能看的文件夹，所以不在这里改。要改，请用户自己动手；不要换命令绕过去。 / This holds settings of Claude Code, or commands that it runs by itself (hooks). This conversation has a read only folder, so it is not changed here. The user can change it by hand; do not go around it with a command.';
-// Settings, and what brings a hook: a plugin, or `hooks` in the header of a skill, an agent or a command. A header is judged as it is after the change.
-async function isClaudeSetting(place, tool, input) {
+// ctx: { session, sessionId, config, given: the folders the program was started with }. look: cliLookUps.
+// A reason has one code, and is said in the language of the page; in both as long as the page chooses it by the browser (03ab says the same).
+const CLI_REASONS = Object.freeze({
+  check_failed: ['没能查清这个位置能不能改，所以没有写入。请再试一次。', 'It could not be checked whether this place may be changed, so nothing was written. Try again.'],
+  place_unknown: ['看不出这个名字通向哪里，而这条对话有只能看的文件夹，所以没有写入。请用普通的完整路径（盘符开头）再试；不要换命令绕过去。',
+    'It cannot be told where this name leads, and this conversation has a read only folder, so nothing was written. Use the ordinary full path with its drive letter; do not go around it with a command.'],
+  network_share: ['这是网络共享（\\\\主机\\共享），不是这条对话的文件夹，所以没有写入。要用它，请用户在「设置 › 基础 › 工作区权限」把它加进来；不要换命令绕过去。',
+    'This is a network share (\\\\host\\share) and none of the folders of this conversation, so nothing was written. To use it, the user adds it in Settings › Basics › Workspace permissions; do not go around it with a command.'],
+  own_data: ['这里是如意自己的数据（对话、设置、只看的文件夹记在这里），不写入。', 'This is Ruyi\'s own data, which also keeps what is read only. Nothing is written there.'],
+  cli_settings: ['这里放的是 Claude Code 的设置。这条对话有只能看的文件夹，而这些设置能让它失效，所以不在这里改。要改，请用户自己动手；不要换命令绕过去。',
+    'This holds settings of Claude Code. This conversation has a read only folder, and such settings could undo that, so they are not changed here. The user can change them by hand; do not go around it with a command.'],
+  cli_hooks: ['这会给 Claude Code 加上自动运行的命令（hooks）。这条对话有只能看的文件夹，而这样的命令能改到那里去，所以没有写入。去掉 hooks 就可以写；要留着，请用户自己动手。',
+    'This would give Claude Code a command that it runs by itself (hooks). This conversation has a read only folder, and such a command could change files there, so nothing was written. Without the hooks it can be written; to keep them, the user does it by hand.'],
+  path_not_full: ['桌面控制改文件要用完整路径（盘符开头），这里给的是相对路径，所以没有写入。', 'Desktop control changes files by their full path, with the drive letter. This one is relative, so nothing was written.'],
+});
+const cliReason = code => ({ code, zh: CLI_REASONS[code][0], en: CLI_REASONS[code][1] });
+function cliSays(reason, config) {
+  const locale = String(config?.locale || '');
+  return { code: reason.code, text: /^en/i.test(locale) ? reason.en : /^zh/i.test(locale) ? reason.zh : reason.zh + ' / ' + reason.en };
+}
+// What one question has to look up on the disk, and no call of it makes all of Ruyi wait. All of it ends together (stop, 05a): then the change is refused, and nothing more is looked up.
+// A place on another computer can take half a minute to fail, and Node makes only four such calls at a time, for all of Ruyi. So outside the drives that are sure to be here (near) no more than
+// three are under way: one to each drive or computer, and one to all of those that are not known to answer fast. What is asked for the sake of something else (side: a further workspace) gets three
+// seconds, and if it does not answer it is left out for half a minute.
+const CLI_SIDE_MS = 3000, CLI_SIDE_AGAIN_MS = 30000, CLI_FAST_MS = 1000;
+const cliDisk = { under: new Set(), waiting: [], fast: new Set(), silent: new Map() };
+async function cliDiskCall(root, work, stop) {
+  const { under, waiting, fast } = cliDisk, many = test => [...under].filter(test).length, fits = () => under.size < 3 && !many(one => one.root === root) && (fast.has(root) || !many(one => !fast.has(one.root)));
+  while (!fits()) { await new Promise(go => waiting.push(go)); stop?.throwIfAborted(); }
+  const mine = { root }; let quick = true;
+  under.add(mine);
+  const slow = setTimeout(() => { quick = false; fast.delete(root); }, CLI_FAST_MS);
+  slow.unref?.();
+  try { return await work(); } finally {
+    clearTimeout(slow); under.delete(mine);
+    if (quick) fast.add(root);
+    for (const go of waiting.splice(0)) go();
+  }
+}
+function cliLookUps(session, stop) {
+  const known = new Map(), root = at => path.parse(stripWin32VerbatimPrefix(at)).root.toLowerCase();
+  const near = new Set([dataRoot(), (process.env.SystemDrive || '') + path.sep, ...SecondFolderHooks.places(session)].map(root));
+  if (/^[a-z]:/i.test(session?.cwd || '')) cliDisk.fast.add(root(session.cwd));   // it is at work there
+  const call = async (at, work) => { stop?.throwIfAborted(); const found = await (near.has(root(at)) ? work() : cliDiskCall(root(at), work, stop)); stop?.throwIfAborted(); return found; };
+  const once = (name, work) => { if (!known.has(name)) known.set(name, work()); return known.get(name); };
+  const follow = at => once('follow|' + at, () => call(at, () => resolveContainmentPath(at, stop)));
+  return {
+    follow,   // as resolveContainmentPath
+    // Where a further folder really is, '' if it does not say.
+    side: at => once('side|' + at, () => new Promise((done, fail) => {
+      if (Date.now() - (cliDisk.silent.get(at) ?? -Infinity) < CLI_SIDE_AGAIN_MS) return done('');
+      let timer;
+      call(at, () => {
+        timer = setTimeout(() => { if (cliDisk.silent.size > 500) cliDisk.silent.clear(); cliDisk.silent.set(at, Date.now()); done(''); }, CLI_SIDE_MS);
+        timer.unref?.();
+        return resolveContainmentPath(at, stop);
+      }).then(found => done(found.path), error => (stop?.aborted ? fail(error) : done(''))).finally(() => clearTimeout(timer));
+    })),
+    text: at => call(at, () => fsp.readFile(at, 'utf8').catch(() => '')),
+    there: at => call(at, () => fsp.stat(at).then(() => true, () => false)),
+    // For 03ab beside.
+    real: at => call(at, () => fsp.realpath(at).catch(() => '')),
+    link: at => call(at, () => fsp.lstat(at).then(found => (found.isSymbolicLink() ? fsp.readlink(at).catch(() => null) : ''), () => '')),
+  };
+}
+// Does the header of a skill, an agent or a command set `hooks`? Its keys count, at any depth, not the words of a value. What only a whole reader of YAML could tell (a key that stands
+// for another one, a quote or a bracket that does not end) counts as if it did.
+function setsHooks(header) {
+  const plain = text => text.replace(/\\\r?\n[ \t]*/g, '').replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U(00[01][0-9a-f]{5}))/gi, (_, a, b, c) => String.fromCodePoint(Math.min(parseInt(a || b || c, 16), 0x10ffff)));
+  const quoted = at => { const sign = /"(?:[^"\\]|\\[\s\S])*"|'(?:[^']|'')*'/y; sign.lastIndex = at; return sign.exec(header)?.[0] || ''; };
+  const after = at => { const end = header.indexOf('\n', at); return end < 0 ? header.length : end + 1; };
+  // From an open bracket to its end: -1 if it has none.
+  const closes = at => { for (let deep = 0; at < header.length; at += 1) { const sign = header[at]; if (sign === '"' || sign === "'") { const all = quoted(at); if (!all) return -1; at += all.length - 1; } else if (/[{[]/.test(sign)) deep += 1; else if (/[}\]]/.test(sign) && !--deep) return at + 1; } return -1; };
+  let block = -1;   // the column of a key whose value is a block of text (| or >): whatever stands deeper is text
+  for (let at = 0; at < header.length;) {
+    const line = header.slice(at, after(at)), indent = /^ */.exec(line)[0].length;
+    if (!line.trim() || /^\s*#/.test(line) || block >= 0 && indent > block) { at = after(at); continue; }
+    const column = /^\s*(?:-\s+)*(?:[!&]\S*\s+)*/.exec(line)[0].length, rest = line.slice(column);
+    at += column; block = -1;
+    if (/^\?(?:\s|$)|^\*\S*\s*:/.test(rest)) return true;
+    const sign = /^["']/.test(rest) && quoted(at), key = sign ? plain(sign.slice(1, -1)) : /^["']/.test(rest) ? null : /^(.*?)\s*:(?=\s|$)/.exec(rest)?.[1];
+    if (key === null) return true;
+    if (key === undefined || /^[{[]/.test(rest)) {   // no key: an item, the rest of a value, or a mapping in brackets
+      if (!/^[{[]/.test(rest)) { at = after(at); continue; }
+    } else {
+      at += (sign || key).length;
+      const gap = /\s*:(?=\s|$)[ \t]*(?:[!&]\S*[ \t]+)*/y;
+      gap.lastIndex = at;
+      const colon = gap.exec(header);
+      if (!colon) { at = after(at); continue; }
+      if (key === 'hooks') return true;
+      at += colon[0].length;
+      if (/[|>]/.test(header[at])) block = column;
+      if (/["']/.test(header[at])) { const value = quoted(at); if (!value) return true; at += value.length; }
+      if (!/[{[]/.test(header[at] || '')) { at = after(at); continue; }
+    }
+    const end = closes(at);
+    if (end < 0 || /(?:^|[^\w-])hooks["']?\s*:|[{,[]\s*[?*]/.test(plain(header.slice(at, end)))) return true;
+    at = after(end);
+  }
+  return false;
+}
+// The settings of Claude Code and of its plugins ('cli_settings'), and a header that sets a hook and did not before ('cli_hooks'). '' if it is neither.
+async function claudeSettingAt(place, tool, input, look) {
   let name = normalizeAutoexecPath(place);
-  const own = [process.env.CLAUDE_CONFIG_DIR, agentCliHomes().claude].filter(Boolean).flatMap(dir => [dir, realPathOrSame(dir)]).map(normalizeAutoexecPath).find(dir => name.startsWith(dir + '/'));
+  const homes = [process.env.CLAUDE_CONFIG_DIR, agentCliHomes().claude].filter(Boolean), all = [...homes, ...(await Promise.all(homes.map(look.follow))).map(found => found.path)];
+  const own = all.map(normalizeAutoexecPath).find(dir => name.startsWith(dir + '/'));
   if (own) name = '/.claude' + name.slice(own.length);
-  if (/(?:^|\/)\.claude\/settings(?:\.local)?\.json$|(?:^|\/)\.claude\.json$|\/\.claude\/(?:.*\/)?(?:\.claude-plugin\/|hooks\/[^/]*\.json$)|\/\.claude\/plugins\/.*\.json$/.test(name)) return true;
-  if (own && /^\/\.claude\/[^/]*\.json$/.test(name)) return name !== '/.claude/keybindings.json';
-  if (!/\/\.claude\/(?:skills|agents|commands|plugins)\/.*\.md$/.test(name)) return false;
-  const brings = text => /hooks|\\(?:[xu0]|\r?\n)/i.test(text), header = text => /^\uFEFF?\s*---[^\n]*\n([\s\S]*?)(?:\n---[ \t]*(?:\r?\n|$)|$)/.exec(text)?.[1] || '';
-  if (typeof input?.content === 'string') return brings(header(input.content));
-  let text = await fsp.readFile(place, 'utf8').catch(() => '');
-  for (const { old_string: was, new_string: now } of Array.isArray(input?.edits) ? input.edits : [input || {}]) {
-    if (typeof was !== 'string' || typeof now !== 'string' || was && !text.includes(was) && brings(now)) return true;
+  if (/(?:^|\/)\.claude\/settings(?:\.local)?\.json$|(?:^|\/)\.claude\.json$|\/\.claude\/(?:.*\/)?(?:\.claude-plugin\/|hooks\/[^/]*\.json$)|\/\.claude\/plugins\/.*\.json$/.test(name)) return 'cli_settings';
+  if (own && /^\/\.claude\/[^/]*\.json$/.test(name)) return name !== '/.claude/keybindings.json' ? 'cli_settings' : '';
+  if (!/\/\.claude\/(?:skills|agents|commands|plugins)\/.*\.md$/.test(name)) return '';
+  const header = text => /^\uFEFF?\s*---[^\n]*\n([\s\S]*?)(?:\n---[ \t]*(?:\r?\n|$)|$)/.exec(text)?.[1] || '', before = await look.text(place);
+  let text = before;
+  if (typeof input?.content === 'string') text = input.content;
+  else for (const { old_string: was, new_string: now } of Array.isArray(input?.edits) ? input.edits : [input || {}]) {
+    // Not found as it is written: the program may find it all the same.
+    if (typeof was !== 'string' || typeof now !== 'string' || was && !text.includes(was) && /hooks|\\[xu]/i.test(now)) return 'cli_hooks';
     text = was ? text.replaceAll(was, () => now) : now + text;
   }
-  return brings(header(text));
+  return header(text) !== header(before) && setsHooks(header(text)) ? 'cli_hooks' : '';
 }
-async function cliHeldWrite({ tool_name: tool, tool_input: input, cwd }, ctx) {
+// The spellings of Windows, but another computer stays another computer: \\nas\C$\work is not C:\work here.
+const cliSpellings = name => windowsSpellings(name, host => !hostIsThisComputer(host.toLowerCase().replace(/[. ]+$/, '').replace(/^\[|\]$/g, '')));
+// -> null, or the reason.
+async function cliHeldWrite({ tool_name: tool, tool_input: input, cwd }, ctx, look) {
   if (!CLI_WRITE_TOOLS.includes(tool)) {
-    const beside = isDesktopComponentTool(tool, ctx.config) && bridgedWriteRelativePathArg(tool, input || {});
-    return beside ? `desktop/document writes require an absolute path; '${beside}' is relative` : (await bridgedWriteSwitchGate(tool, input, ctx))?.error || '';
+    if (isDesktopComponentTool(tool, ctx.config) && bridgedWriteRelativePathArg(tool, input || {})) return cliReason('path_not_full');
+    return cliHeldByConnector(bridgedCallWriteTargets(tool, input), ctx, look);
   }
   const names = cliWritePaths(input), base = typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : ctx.session?.cwd || '.';
+  if (!names.length || names.some(name => /^[A-Za-z]:(?![\\/])/.test(name))) return cliReason('place_unknown');   // C:a.txt counts from a folder that only the program knows
   // Without a drive (\work\a.txt) the program opens it on the drive it was started on, which need not be the one it works on by now: wherever something is kept, it counts.
   const roots = [...new Set([base, ctx.session?.cwd || '.', dataRoot(), ...SecondFolderHooks.places(ctx.session)].map(at => path.parse(path.resolve(at)).root))];
-  const places = names.flatMap(name => [name, ...windowsSpellings(name), ...windowsSpellings(name).map(one => one.replace(/^\\\\wsl(?:\$|\.localhost)\\[^\\]+\\mnt\\([a-z])(?=\\|$)/i, '$1:\\'))])
+  const places = names.flatMap(name => [name, ...cliSpellings(name), ...cliSpellings(name).map(one => one.replace(/^\\\\wsl(?:\$|\.localhost)\\[^\\]+\\mnt\\([a-z])(?=\\|$)/i, '$1:\\'))])
     .flatMap(name => (/^[\\/](?![\\/])/.test(name) ? roots : [base]).map(from => normalizeGuardPath(path.resolve(from, name))));
-  let no = names.length && !names.some(name => /^[A-Za-z]:(?![\\/])/.test(name)) ? '' : CLI_PLACE_UNKNOWN;   // C:a.txt counts from a folder that only the program knows
-  for (const at of new Set(places)) no ||= await cliHeldPlace(at, ctx, tool, input);
-  if (no) logEvent({ kind: 'workspace_boundary', tool: 'cli_' + tool, op: 'write', decision: 'deny-second-folder', pathLen: names.join('').length });
+  let no = null;
+  for (const at of new Set(places)) no ||= await cliHeldPlace(at, ctx, tool, input, look);
   return no;
 }
-// What 05a needs for it. args: of the person for the program. ctx(): as above, asked anew for every change. names: what may no longer run once it cannot ask any more.
-const cliWriteCheck = (config, args, ctx) => ({ tools: `^(?:${CLI_WRITE_TOOLS.join('|')}|mcp__(?!${RUYI_MCP_SERVER_ID}__).+)$`, failed: CLI_CHECK_FAILED, judge: async call => cliHeldWrite(call, await ctx()),
-  names: [...CLI_WRITE_TOOLS, ...['ai-computer-control', ...(config?.externalMcpServers || []).filter(isEquivalentDesktopAccServer).map(entry => entry.id)].map(id => 'mcp__' + String(id).replace(/[^\w-]/g, '_'))],
-  env: (args || []).some(arg => String(arg).trim() === '--bare') || /^(?:1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SIMPLE || '') ? null : { CLAUDE_CODE_SIMPLE: '0', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' } });
-async function cliHeldPlace(at, { session, config, given }, tool, input) {
+// The places that a tool of a connector changes, as in bridgedWriteSwitchGate.
+async function cliHeldByConnector(targets, { session, config }, look) {
+  if (!targets.length) return null;
+  const rows = new Set((Array.isArray(config?.workspaces) ? config.workspaces : []).map(row => (typeof row?.path === 'string' && row.path.trim() ? path.resolve(row.path.trim()) : '')).filter(Boolean));
+  const locate = at => (rows.has(at) ? look.side(at).then(real => real || at) : look.follow(at).then(found => found.path));
+  const held = reason => SecondFolderHooks.beside(reason, look);
+  for (const target of targets) for (const abs of new Set([target.path, ...cliSpellings(target.path)].map(at => normalizeGuardPath(path.resolve(at))))) {
+    const whole = target.mode === 'delete', off = await switchedOffWriteFolder(abs, '', { session }, config, locate, whole);
+    if (off) return SecondFolderHooks.writeOff(off);
+    if (uncHostAndPath(abs)) continue;   // another computer is not asked: such a folder is always here
+    const real = normalizeGuardPath((await look.follow(abs)).path), no = await held(() => SecondFolderHooks.reasonAt(real, session, config, whole));
+    if (no) return no;
+  }
+  return null;
+}
+// What 05a needs for it. args: of the person for the program. ctx(): as above, asked anew for every change. judge(call, stop) -> '' or { code, text }; stop: an AbortSignal, after it no answer counts.
+// names: what may no longer run once it cannot ask any more.
+function cliWriteCheck(config, args, ctx) {
+  const say = (reason, now, tool, length) => { logEvent({ kind: 'workspace_boundary', tool: 'cli_' + tool, op: 'write', decision: 'deny-second-folder', reason: reason.code, pathLen: length }); return cliSays(reason, now); };
+  return {
+    tools: `^(?:${CLI_WRITE_TOOLS.join('|')}|mcp__(?!${RUYI_MCP_SERVER_ID}__).+)$`,
+    failed: () => cliSays(cliReason('check_failed'), config),
+    async judge(call, stop) {
+      const now = await ctx();
+      stop?.throwIfAborted();
+      const no = await cliHeldWrite(call, now, cliLookUps(now.session, stop));
+      return no ? say(no, { locale: config?.locale, ...now.config }, String(call.tool_name).slice(0, 80), cliWritePaths(call.tool_input).join('').length) : '';
+    },
+    names: [...CLI_WRITE_TOOLS, ...['ai-computer-control', ...(config?.externalMcpServers || []).filter(isEquivalentDesktopAccServer).map(entry => entry.id)].map(id => 'mcp__' + String(id).replace(/[^\w-]/g, '_'))],
+    env: (args || []).some(arg => String(arg).trim() === '--bare') || /^(?:1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SIMPLE || '') ? null : { CLAUDE_CODE_SIMPLE: '0', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
+  };
+}
+async function cliHeldPlace(at, { session, config, given }, tool, input, look) {
   // Another computer is asked only when the person works there (as in guardFileToolPath). What is read only is always on this one.
-  if (await remoteUncDenialResolved([at], session, config)) return UNC_DENIED_ERROR;
+  if (remoteUncDenial([at], session, config)) {
+    const roots = (await Promise.all(uncWorkspaceRootNames(session, config).map(look.side))).filter(real => { const named = real && uncHostAndPath(real); return named && !uncIsLocalHost(named.host); });
+    if (!roots.length || remoteUncDenial([at], session, config, undefined, roots)) return cliReason('network_share');
+  }
   const named = uncHostAndPath(at);
-  if (named && !uncIsLocalHost(named.host)) return '';
-  const found = await resolveContainmentPath(at), real = normalizeGuardPath(found.path), net = uncHostAndPath(real);
+  if (named && !uncIsLocalHost(named.host)) return null;
+  const found = await look.follow(at), real = normalizeGuardPath(found.path), net = uncHostAndPath(real);
   await ensureDataRootReal();
-  if ([at, real].some(place => isSensitiveDataPath(place) || isWriteProtectedDataPath(place))) return CLI_OWN_DATA;
-  for (const place of new Set([at, real])) if (await isClaudeSetting(place, tool, input)) return CLI_SETTINGS;
-  const held = SecondFolderHooks.refuses(real, session, config) || SecondFolderHooks.taken(real, session, config, given);
+  if ([at, real].some(place => isSensitiveDataPath(place) || isWriteProtectedDataPath(place))) return cliReason('own_data');
+  for (const place of new Set([at, real])) { const setting = await claudeSettingAt(place, tool, input, look); if (setting) return cliReason(setting); }
+  const held = await SecondFolderHooks.beside(() => SecondFolderHooks.reasonAt(real, session, config) || SecondFolderHooks.taken(real, session, config, given), look);
   if (held) return held;
   // Nothing on the way could be opened, though the drive can be.
-  if (found.unresolvable || !found.resolved && await fsp.realpath(path.parse(at).root).then(() => true, () => false)) return CLI_PLACE_UNKNOWN;
-  return net && await cliShareUnknown(at, real, net.host, session, config) ? UNC_DENIED_ERROR : '';
+  if (found.unresolvable || !found.resolved && await look.there(path.parse(at).root)) return cliReason('place_unknown');
+  return net && await cliShareUnknown(at, real, net.host, session, config, look) ? cliReason('network_share') : null;
 }
 // A share, of this computer or through a link or a drive letter: what lies behind it cannot be compared. Free are a drive letter for another computer and the folders
 // that the person works in. One of those on a computer that does not answer is not waited for.
-async function cliShareUnknown(at, real, host, session, config) {
+async function cliShareUnknown(at, real, host, session, config, look) {
   const letter = /^[A-Za-z]:[\\/]/.exec(at);
-  if (letter && !hostIsThisComputer(host) && uncHostAndPath(await realpathForContainment(letter[0]))) return false;
-  const inside = root => Promise.race([realpathForContainment(root), new Promise(resolve => setTimeout(resolve, 3000, root).unref())]).then(place => pathWithinRoot(real, normalizeGuardPath(place)));
+  if (letter && !hostIsThisComputer(host) && uncHostAndPath((await look.follow(letter[0])).path)) return false;
+  const inside = async root => pathWithinRoot(real, normalizeGuardPath(await look.side(root) || root));
   if (session?.cwd && await inside(session.cwd)) return false;
-  return !(await Promise.all(workspaceWriteRoots(session, config, real).map(inside))).includes(true);
+  return !(await Promise.all((await SecondFolderHooks.beside(() => workspaceWriteRoots(session, config, real), look)).map(inside))).includes(true);
 }
 // uncIsLocalHost and more: this computer under an address or a longer name of its own. Only for refusing: what uncIsLocalHost says is let through elsewhere.
 function hostIsThisComputer(host) {
@@ -1728,9 +1867,10 @@ function bridgedCallWriteTargets(bridgedName, args) {
 }
 // What a name means to Windows where Node reads it in another way: dots and spaces at the end of a name fall away, \??\ is \\?\, \\;<driver>\ goes as well, and \\<this
 // computer under any name>\C$ is C:. The desktop component opens it as Windows does.
-function windowsSpellings(written) {
+// other(host): a name under which this computer does not answer; then it stays (cliSpellings). Without it every host counts as this one.
+function windowsSpellings(written, other = () => false) {
   if (process.platform !== 'win32') return [];
-  const at = written.replace(/\//g, '\\').replace(/^\\\?\?\\/, '\\\\?\\').replace(/^\\\\[?.]\\(?:Global\\)?UNC\\/i, '\\\\').replace(/^\\\\(?:;[^\\]*\\)+/, '\\\\').replace(/^\\\\[^\\?.][^\\]*\\([a-z])\$(?=\\|$)/i, '$1:\\');
+  const at = written.replace(/\//g, '\\').replace(/^\\\?\?\\/, '\\\\?\\').replace(/^\\\\[?.]\\(?:Global\\)?UNC\\/i, '\\\\').replace(/^\\\\(?:;[^\\]*\\)+/, '\\\\').replace(/^\\\\([^\\?.][^\\]*)\\([a-z])\$(?=\\|$)/i, (all, host, letter) => (other(host) ? all : letter + ':\\'));
   return [at, at.split('\\').map(part => (/^\.{1,2}$/.test(part) ? part : part.replace(/[. ]+$/, ''))).join('\\')];
 }
 async function bridgedWriteSwitchGate(bridgedName, args, ctx) {

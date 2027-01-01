@@ -156,7 +156,11 @@ function makeStdin() {
   const queue = [];
   let waiter = null;
   rl.on('line', (line) => {
-    if (line.startsWith('{"type":"control_')) return;   // the workbench speaks to the program itself here, also before the first message; this one plays a version that does not answer
+    if (line.startsWith('{"type":"control_')) {   // the workbench speaks to the program itself here, also before the first message; this one only takes up the check of a read only folder
+      const asked = JSON.parse(line);
+      if (asked.request?.subtype === 'initialize') process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: asked.request_id, response: {} } }) + '\n');
+      return;
+    }
     if (waiter) { const w = waiter; waiter = null; w(line); }
     else queue.push(line);
   });
