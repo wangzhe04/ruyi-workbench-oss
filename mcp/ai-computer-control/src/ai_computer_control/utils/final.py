@@ -21,20 +21,24 @@ _BOX = 30                   # a window with at most so many controls is a questi
 
 
 def asked(row, sheet):
-    """What the question is about that this Yes or No answers, when that cannot be taken back. ''."""
+    """The question that this Yes or No answers, when that cannot be taken back. ''. All of it, and not only the word that was found: whoever allows the call
+    reads whether something is deleted for good."""
     yes, no = _YES.match(row.name), _NO.match(row.name)
     if not (yes or no) or len(sheet.rows) > _BOX:
         return ""
+    parts = []
     for one in sheet.rows.values():
         if one is row or one.kind not in ("Text", "TitleBar", "Window", "Edit", "Document"):
             continue
-        words = f"{one.name} {one.value}"
+        words = " ".join((one.name if one.value in ("", None, one.name) else f"{one.name} {one.value}").split())
         found = WORDS.search(words) if yes else None
         if found:
-            return found.group(0)
+            words = words[max(0, found.start() - 80):found.end() + 120]
+            if words not in parts:
+                parts.append(words)
         if no and _SAVE.search(words):
             return "不保存" if re.search("保存", words) else "don't save"
-    return ""
+    return " / ".join(parts)[:300]
 
 
 def _plain(words):

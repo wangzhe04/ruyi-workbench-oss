@@ -5,7 +5,7 @@
   "summary": {
     "modules": 214,
     "providedSymbols": 6674,
-    "requiredSymbols": 6912,
+    "requiredSymbols": 6911,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -17470,13 +17470,6 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -62300,8 +62293,7 @@
         "resolveBridge",
         "revalidateSessionExecutionPermission",
         "sessionBridgedCatalog",
-        "stopSession",
-        "turnSettlers"
+        "stopSession"
       ],
       "direction": "backward"
     },

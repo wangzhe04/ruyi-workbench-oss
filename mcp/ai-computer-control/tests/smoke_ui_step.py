@@ -321,7 +321,7 @@ def test_final():
         box = Control(pc, "CheckBox", "Delete for good", "7", ticked=0, press=lambda: setattr(box, "ticked", 1) or pc.report(0x800A, box))
         pc.root.kids[:] = [box, pc.idle]
         check(step(pc, automation_id="7")["ok"] and box.ticked == 1, "a box with such words is only a box")
-        for words, press, about in (("确实要永久删除这 3 个项目吗?", "是(Y)", "永久删除"), ("Permanently delete 3 items?", "Yes", "Permanently delete"), ("是否将更改保存到 无标题?", "否(N)", "不保存"), ("Save changes to Untitled?", "No", "don't save"),
+        for words, press, about in (("确实要永久删除这 3 个项目吗?", "是(Y)", "确实要永久删除这 3 个项目吗?"), ("Permanently delete 3 items?", "Yes", "Permanently delete 3 items?"), ("Delete this file permanently?", "Yes", "Delete this file permanently?"), ("是否将更改保存到 无标题?", "否(N)", "不保存"), ("Save changes to Untitled?", "No", "don't save"),
                                     ("是否将更改保存到 无标题?", "是(Y)", ""), ("确实要永久删除这 3 个项目吗?", "否(N)", ""), ("The file is there already.", "OK", "")):
             one = Control(pc, "Button", press, press=pc.saved)
             pc.root.kids[:] = [Control(pc, "Text", words), one, pc.idle]
@@ -502,5 +502,5 @@ def test_size():
 
 
 if __name__ == "__main__":
-    run(test_one_call, test_kept_list, test_other_names, test_twins, test_dialog_over, test_clock, test_pages, test_choice, test_expected, test_nothing, test_values,
+    run(test_one_call, test_kept_list, test_other_names, test_twins, test_final, test_dialog_over, test_clock, test_pages, test_choice, test_expected, test_nothing, test_values,
         test_mouse, test_other_act, test_rights, test_size)
