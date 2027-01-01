@@ -207,8 +207,10 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     return !!edges && JSON.stringify(edges) === relations;
   };
   // After the answer, which can take minutes (a summary of the conversation with these in front of it): has the thread all of them still? Other words of one are no matter.
-  const memoryStays = async () => memoryValid(enabledMemoryEntries) && (await Promise.all(enabledMemoryEntries.map(entry => entry.scope === 'steward' || fsp.access(entry.file).then(() => true, () => false)))).every(Boolean)
-    && (!enabledMemoryEntries.some(entry => entry.scope === 'steward') || await ThreadMemoryHooks.stewardCurrent?.(enabledMemoryEntries.filter(entry => entry.scope === 'steward'), workingDir) !== false);
+  const memoryStays = async () => {
+    const all = [...enabledMemoryEntries, ...(keepsNotes ? keptTurnNoteEntries(session.id) : [])], his = all.filter(entry => entry.scope === 'steward');   // and those that an older message of it still quotes
+    return memoryValid(all) && (await Promise.all(all.map(entry => entry.scope === 'steward' || fsp.access(entry.file).then(() => true, () => false)))).every(Boolean) && (!his.length || await ThreadMemoryHooks.stewardCurrent?.(his, workingDir) !== false);
+  };
   // without: this request goes without any memory (13k2 sendWith).
   const refreshMemoryPromptScope = async (without = false) => {
     if (stewardVolatile) return;

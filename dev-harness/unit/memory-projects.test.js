@@ -118,11 +118,12 @@ test('two projects are put together: every note once, a taken id gets another on
   const back = await yes(side, 'separate', { take: true }); restart(); assert.deepEqual([back.moved, await ids(side), await ids(main)], [3, ['aus-3-3', other(side), 'n-alt'].sort(), ['gleich', 'h1']]); assert.deepEqual([await replaced(side), await used()], [['project:n-alt'], [`project:${key(side)}:${other(side)}`]]);
 });
 
-test('two copies of one note, and somebody has written into one of the files: nobody can say which is the later one, so both stay; of two saved by the app the later one stays', async () => {
+test('two copies of one note, and somebody has written into one of the files: nobody can say which is the later one, so both stay; the same of two that were saved later, unless the person lets one of them go', async () => {
   const [main, side] = [folder('a'), folder('b')]; for (const id of ['von-hand', 'gleich', 'spaeter']) { await save(main, id); fs.mkdirSync(group(side), { recursive: true }); fs.copyFileSync(path.join(group(main), id + '.md'), path.join(group(side), id + '.md')); }
   const at = (cwd, id) => path.join(group(cwd), id + '.md'), edit = (cwd, id, change) => fs.writeFileSync(at(cwd, id), change(fs.readFileSync(at(cwd, id), 'utf8'))); edit(side, 'von-hand', text => text + 'Von Hand dazu.\n'); edit(side, 'spaeter', text => text.replace(/updatedAt: .*/, 'updatedAt: 2099-01-01T00:00:00.000Z') + 'Neuer.\n'); restart();
-  await yes(side, 'merge', { project: key(main) }); restart(); assert.deepEqual(await ids(main), ['gleich', 'spaeter', 'von-hand', 'von-hand-' + key(side).slice(0, 6)].sort());
-  assert.deepEqual(['von-hand', 'von-hand-' + key(side).slice(0, 6), 'spaeter'].map(id => /Von Hand dazu|Neuer/.exec(fs.readFileSync(at(main, id), 'utf8'))?.[0]), [undefined, 'Von Hand dazu', 'Neuer']);
+  const copy = [folder('kopie-a'), folder('kopie-b')]; for (const [i, cwd] of [main, side].entries()) { const made = copy[i]; await save(made, 'gleich'); for (const name of fs.readdirSync(group(cwd)).filter(one => one.endsWith('.md'))) fs.copyFileSync(path.join(group(cwd), name), path.join(group(made), name)); } restart(); await yes(side, 'merge', { project: key(main) }); restart(); const says = (cwd, ...all) => all.map(id => /Von Hand dazu|Neuer/.exec(fs.readFileSync(at(cwd, id), 'utf8'))?.[0]), set = '-' + key(side).slice(0, 6);
+  assert.deepEqual(await ids(main), ['gleich', 'spaeter', 'spaeter' + set, 'von-hand', 'von-hand' + set].sort()); assert.deepEqual(says(main, 'von-hand', 'von-hand' + set, 'spaeter', 'spaeter' + set), [undefined, 'Von Hand dazu', undefined, 'Neuer']);
+  await yes(copy[1], 'merge', { project: key(copy[0]), drop: [{ side: 'there', id: 'spaeter' }, { side: 'here', id: 'von-hand' }] }); restart(); assert.deepEqual(await ids(copy[0]), ['gleich', 'spaeter', 'von-hand']); assert.deepEqual(says(copy[0], 'von-hand', 'spaeter'), [undefined, 'Neuer']);
 });
 
 test('the question whether to delete all names the notes that were there: as many others by now, and nothing is deleted', async () => {

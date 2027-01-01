@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 211 | 6602 | 6816 | 1531 | 66 | 0 | 1 |
+| 211 | 6604 | 6817 | 1531 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -120,7 +120,7 @@
 | 102 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 103 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 104 | `06i-steward-core.js` | engine | 278 | 4 | 3 |
-| 105 | `06d-memory-domain.js` | engine | 266 | 100 | 17 |
+| 105 | `06d-memory-domain.js` | engine | 267 | 100 | 17 |
 | 106 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 107 | `06e-mission-domain.js` | engine | 5 | 17 | 5 |
 | 108 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
@@ -130,7 +130,7 @@
 | 112 | `06k-config-patch.js` | engine | 5 | 41 | 10 |
 | 113 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 114 | `06y-tool-directory.js` | engine | 38 | 3 | 2 |
-| 115 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
+| 115 | `06z-turn-notes.js` | engine | 23 | 0 | 0 |
 | 116 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
 | 117 | `07-autonomy.js` | orchestration | 193 | 198 | 34 |
 | 118 | `08-agent-runs.js` | orchestration | 180 | 204 | 34 |
@@ -152,7 +152,7 @@
 | 134 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
 | 135 | `12-tool-dispatch.js` | tools | 219 | 317 | 35 |
 | 136 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 137 | `12c-turn-prompt.js` | tools | 3 | 69 | 23 |
+| 137 | `12c-turn-prompt.js` | tools | 3 | 70 | 23 |
 | 138 | `12d-turn-send.js` | tools | 8 | 34 | 14 |
 | 139 | `12e-turn-tools.js` | tools | 8 | 100 | 17 |
 | 140 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
@@ -896,7 +896,7 @@
 | `12c-turn-prompt.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
 | `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memoryLibraryFor`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
 | `12c-turn-prompt.js` | `06i-steward-core.js` | backward | `StewardHooks` |
-| `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOf`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject`, `workspaceNewsBySession`, `workspaceNewsKey` |
+| `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOf`, `keptTurnNoteEntries`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject`, `workspaceNewsBySession`, `workspaceNewsKey` |
 | `12c-turn-prompt.js` | `07-autonomy.js` | backward | `getAgentRoleLibrary`, `projectActionModelView` |
 | `12c-turn-prompt.js` | `08-agent-runs.js` | backward | `buildOrchestrateHint`, `getAgentWorkflows` |
 | `12c-turn-prompt.js` | `09-workflow.js` | backward | `TurnParts` |
@@ -1505,7 +1505,7 @@
 | `13k2-thread-memory-sending.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13k2-thread-memory-sending.js` | `05-claude-engine.js` | backward | `memoryPreflightMustPropagate` |
 | `13k2-thread-memory-sending.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
-| `13k2-thread-memory-sending.js` | `06d-memory-domain.js` | backward | `buildMemoryCheckPrompt`, `buildMemoryConflictMap`, `buildMemoryPromptSection`, `buildMemoryTurnSection`, `filterMemoryForNativeCli`, `loadMemoryRegistry`, `memoryAskedNow`, `memoryIsExpired`, `memoryLibraryFor`, `memoryLossCount`, `memoryLossesSince`, `memoryLostIs`, `memoryRetrievalKey`, `resolveMemoryPreflight`, `threadWithMemoriesNow` |
+| `13k2-thread-memory-sending.js` | `06d-memory-domain.js` | backward | `buildMemoryCheckPrompt`, `buildMemoryConflictMap`, `buildMemoryPromptSection`, `filterMemoryForNativeCli`, `loadMemoryRegistry`, `memoryAskedNow`, `memoryIsExpired`, `memoryLibraryFor`, `memoryLossCount`, `memoryLossesSince`, `memoryLostIs`, `memoryRetrievalKey`, `renderMemoryTurn`, `resolveMemoryPreflight`, `threadWithMemoriesNow` |
 | `13k2-thread-memory-sending.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13k2-thread-memory-sending.js` | `06y-tool-directory.js` | backward | `historyToolName`, `memoryToolOf` |
 | `13k2-thread-memory-sending.js` | `10-context-governance.js` | backward | `SUMMARY_MEMORY_TAKEN` |

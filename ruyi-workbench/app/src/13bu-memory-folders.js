@@ -47,10 +47,11 @@ function memoryTextAlso(text, other) {
 }
 // Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)? A day alone, written by hand, does not say so. Nor does the time
 // of writing if they say different things and neither is the later one: somebody has written into one of the files.
-function sameMemoryNote(a, b) {
+// byWords: only if they say the same.
+function sameMemoryNote(a, b, byWords = false) {
   const left = parseFrontmatter(a), right = parseFrontmatter(b);
   if (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b)) return true;
-  return !!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat)) && (left.updatedat || '') !== (right.updatedat || '');
+  return !byWords && !!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat)) && (left.updatedat || '') !== (right.updatedat || '');
 }
 async function writeMemoryNote(key, id, text) {
   memoryLibraryWriteGeneration++;
@@ -64,8 +65,9 @@ async function unlinkMemoryNote(key, id) {
 }
 // What each of these notes is called over there, where that is not its own id. An id is free there when no other of ours has it or gets
 // it, and nothing is there, or the same note. known: what was set aside for them before. The same answer after a crash. Where one of the
-// two cannot be read nobody can say that they are the same, so they are two.
-async function memoryIdsTaken(from, to, ids, known = {}) {
+// two cannot be read nobody can say that they are the same, so they are two. drop: the person was asked about those that are alike: the later of two versions
+// takes the place of the other only where one of them is to go, otherwise both stay.
+async function memoryIdsTaken(from, to, ids, known = {}, drop = null) {
   const out = Object.create(null), own = new Set(ids.map(id => id.toLowerCase())), given = new Set(), over = new Set((await memoryNoteIds(to)).map(id => id.toLowerCase()));
   for (const id of ids) {
     const here = await memoryNoteOrSealed(from, id);
@@ -74,7 +76,7 @@ async function memoryIdsTaken(from, to, ids, known = {}) {
       const low = name.toLowerCase();
       if (given.has(low) || low !== id.toLowerCase() && own.has(low)) return false;
       const there = over.has(low) ? await memoryNoteOrSealed(to, name) : undefined;
-      return there === undefined || here !== null && there !== null && sameMemoryNote(here, there);
+      return there === undefined || here !== null && there !== null && sameMemoryNote(here, there, drop !== null && !drop.some(row => row.id === (row.side === 'here' ? id : name)));
     };
     const set = suffix => id.slice(0, 63 - suffix.length) + '-' + suffix, full = from.slice(0, 16), names = [Object.hasOwn(known, id) && known[id], id, set(from.slice(0, 6)), set(full)].filter(Boolean);
     let name, n = 1;
@@ -339,7 +341,7 @@ const memoryFolderActions = {
     const drop = (Array.isArray(body.drop) ? body.drop : []).filter(row => row && SKILL_ID_RE.test(String(row.id || '')) && ['here', 'there'].includes(row.side)), about = await aboutMemoryFolder(cwd);
     const has = { here: await memoryNotesOf(key), there: await memoryNotesOf(target) }, still = pair => ['here', 'there'].every(side => has[side].some(note => MEMORY_PAIR_SHOWS.every(name => String(note[name] || '') === String(pair[side]?.[name] || ''))));
     if (!drop.every(row => !row.pair || still(row.pair))) return { ...MEMORY_NOTE_CHANGED };
-    const ids = await memoryNoteIds(key), taken = await memoryIdsTaken(key, target, ids);
+    const ids = await memoryNoteIds(key), taken = await memoryIdsTaken(key, target, ids, {}, drop);
     if ((await memoryLinksForMove(key).catch(memorySealedAs([]))).length) await memoryLinksForMove(target);   // refused here, or not at all
     // The one step that decides. Before it nothing has changed, after it everything belongs to the target, wherever it still lies.
     await bothMemoryRelationFiles(key, target, () => updateMemoryFolder(key, row => { Object.assign(row, decided, { apart: false, into: target, renamed: memoryRenames(row.renamed, ids, taken) }); }, { reset: true }));

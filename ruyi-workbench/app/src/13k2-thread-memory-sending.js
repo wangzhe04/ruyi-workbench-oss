@@ -203,8 +203,8 @@ function memoriesGone(rows, session, library, given, knowsHis = true) {
     return note && counts(note) ? row.lent === true && !given.has(memoryRetrievalKey(note)) : !threadMemorySealed(row, library);
   });
 }
-// Those of them that a text names: one that did not fit into it was not given.
-const memoriesNamedBy = (text, entries) => entries.filter(entry => text.includes(`[${entry.id}]`));
+// Those of them that stand in a text (06d renderMemoryTurn): one that had no room was not given, also if it says that there was none for it.
+const memoriesFitted = (entries, left) => entries.filter(entry => !left.includes(threadMemoryRowKey(entry)));
 const memoryLinksText = map => JSON.stringify([map, map?.supersededBy], (_, value) => (value instanceof Map || value instanceof Set ? [...value] : value));
 
 // ── What a helper is given ──
@@ -221,7 +221,7 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
   if (!preflight?.library && !status.checked) made = library = memoryLibraryUnread(cwd);
   let conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
   const look = () => found.filter(memoryCounts(thread, library));
-  let given = look(), text = null, looked = threadMemoryMode(thread) + Boolean(library.unread);
+  let given = look(), text = null, left = [], looked = threadMemoryMode(thread) + Boolean(library.unread);
   const refresh = async (rows = [], without = false) => {
     library = without ? memoryLibraryUnread(cwd) : await memoryLibraryNow(library, cwd, rows, found, had.rows()); if (library.unread) return;
     if (library === made && library.fields === threadMemoryStored.get(thread.id) && !found.some(note => memoryIsExpired(note)) && await memoryLentNow(thread, library, cwd) === lent) return;   // one has run out: another core memory can have its place now
@@ -235,7 +235,8 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
     if (!words) return '';
     if (text !== null) return text;
     const others = given.filter(entry => !first.has(entry)), now = threadMemoryMode(thread) === 'off' ? { mode: 'disabled', enabled: false, checked: false } : library.unread ? { mode: 'unavailable', enabled: true, checked: false } : given.length < found.length ? memoryStatusOf(status, given.filter(entry => first.has(entry)), others, made.fills) : status;
-    return (text = buildMemoryTurnSection(given, cliType ? 'claude' : 'openai', { ...config, includeWorkbenchMcp: false }, conflicts, now, cliType ? 'all' : 'related'));
+    ({ text, left } = renderMemoryTurn(given, cliType ? 'claude' : 'openai', { ...config, includeWorkbenchMcp: false }, conflicts, now, cliType ? 'all' : 'related'));
+    return text;
   };
   const into = task => { const says = note(), at = before ? task.lastIndexOf(before) : -1; return !says ? task : at >= 0 ? task.slice(0, at) + '\n\n' + says + task.slice(at) : task + '\n\n' + says; };
   const changed = () => { const now = look(), is = threadMemoryMode(thread) + Boolean(library.unread), same = is === looked && now.length === given.length && now.every((entry, i) => entry === given[i]); given = now; looked = is; if (same) return false; text = null; return true; };
@@ -245,10 +246,10 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
     return [note(), threadMemoryWithdrawn({}, false, pack, { gone, library, counts: memoryCounts(thread, library) })].filter(Boolean).join('\n');
   };
   return {
-    handed: () => { if (!words) return; had.add(memoriesNamedBy(note(), given)); heard = says(); }, read: had.read,
+    handed: () => { if (!words) return; heard = says(); had.add(memoriesFitted(given, left)); }, read: had.read,
     news: async () => {
       if (heard === null) return null;
-      await refresh(); changed(); const now = says(), has = memoriesNamedBy(now, given); if (now === heard) return null;
+      await refresh(); changed(); const now = says(), has = memoriesFitted(given, left); if (now === heard) return null;
       return { text: now, told: () => { had.add(has); heard = now; } };
     },
     get conflicts() { return conflicts; }, core: () => given.filter(entry => first.has(entry)), note, into, refresh,
@@ -285,7 +286,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
   const texts = () => {
     const all = mine(), left = all.filter(counts()), is = JSON.stringify([threadMemoryMode(applyThreadMemory(session)), Boolean(library.unread), threadMemoryTaken(session), gone().map(threadMemoryOwnKey), left.map(entry => [entry.scope, entry.id, entry.createdAt, entry.memoryVersion, entry.core, entry.pinned])]), first = new Set(now.coreEntries);
     const status = off() ? { mode: 'disabled', enabled: false } : library.unread && all.length ? { mode: 'unavailable', enabled: true } : left.length < all.length ? memoryStatusOf(now.status, left.filter(entry => first.has(entry)), left.filter(entry => !first.has(entry)), now.library.fills) : now.status;
-    try { const core = buildMemoryPromptSection(left, 'claude', config, conflicts, { part: 'core' }), turn = buildMemoryTurnSection(left, 'claude', config, conflicts, status); return { core, turn, checked: status.checked === true, is, left: memoriesNamedBy(core + turn, left) }; }
+    try { const core = buildMemoryPromptSection(left, 'claude', config, conflicts, { part: 'core' }), turn = renderMemoryTurn(left, 'claude', config, conflicts, status); return { core, turn: turn.text, checked: status.checked === true, is, left: memoriesFitted(left, turn.left) }; }
     catch { return { core: '', turn: buildMemoryCheckPrompt(status, config, true), checked: false, is, left: [] }; }   // the memories never stop a turn
   };
   await learn(); const core = texts().core; let heard = null;

@@ -51,6 +51,9 @@ async function dropStaleTurnNotes(sessionId, current) {
   for (const [id, n] of [...(texts || [])]) if (n.sources && !await current(n.sources)) texts.delete(id);
 }
 
+// What those quote that older messages can still carry.
+const keptTurnNoteEntries = sessionId => [...(turnNoteTexts.get(sessionId)?.values() || [])].flatMap(n => n.sources?.entries || []);
+
 // Event notes that older messages still carry, for the size estimate. counted: text that is in the estimate already.
 // now: the notes of this turn. They are cut and joined in another way than the prompt they come from, so compare with both.
 function keptTurnNotesText(sessionId, history, counted, now = []) {

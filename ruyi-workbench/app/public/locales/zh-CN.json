@@ -628,6 +628,7 @@
   "memory.check.done": "已检索 {{candidates}} 条候选，匹配 {{matches}} 条（项目 {{project}} / 全局 {{global}}）",
   "memory.check.fill": "；另补入默认规则 {{fill}} 条",
   "memory.check.core": "；核心记忆 {{core}} 条",
+  "memory.check.given": "；专门给这条线程的 {{given}} 条",
   "memory.check.semanticPreparing": "记忆语义服务准备中，本轮先用关键词召回。",
   "memory.check.semanticFallback": "本轮记忆语义重排未完成，已使用关键词召回结果继续。",
   "memory.check.semanticUnavailable": "记忆语义服务暂不可用，本轮已用关键词召回结果继续。",

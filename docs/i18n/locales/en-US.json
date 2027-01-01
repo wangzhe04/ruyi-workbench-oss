@@ -628,6 +628,7 @@
   "memory.check.done": "Checked {{candidates}} candidates, matched {{matches}} (project {{project}} / global {{global}})",
   "memory.check.fill": "; default rules added: {{fill}}",
   "memory.check.core": "; core memories: {{core}}",
+  "memory.check.given": "; given to this thread: {{given}}",
   "memory.check.semanticPreparing": "Memory semantic search is getting ready. This turn uses keyword recall.",
   "memory.check.semanticFallback": "Memory semantic reranking did not finish. This turn used keyword recall.",
   "memory.check.semanticUnavailable": "Memory semantic search is unavailable right now. This turn used keyword recall.",

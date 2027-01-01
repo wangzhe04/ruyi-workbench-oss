@@ -5239,7 +5239,7 @@ function compactMemoryCheckForMessage(check) {
   const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
   const out = { enabled: check.enabled === true, checked: check.checked === true };
   if (out.enabled && out.checked) {
-    for (const key of ['candidateCount', 'matchCount', 'projectMatches', 'globalMatches', 'coreActiveCount', 'ruleFillCount']) out[key] = count(check[key]);
+    for (const key of ['candidateCount', 'matchCount', 'projectMatches', 'globalMatches', 'coreActiveCount', 'ruleFillCount', ...(count(check.pinnedCount) ? ['pinnedCount'] : [])]) out[key] = count(check[key]);
   }
   const reason = check.semantic && check.semantic.fallback && check.semantic.fallback.reason;
   if (typeof reason === 'string' && /^[a-z][a-z_]{0,31}$/.test(reason)) out.semantic = { fallback: { reason } };

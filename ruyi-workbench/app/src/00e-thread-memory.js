@@ -70,7 +70,8 @@ function putThreadMemory(session, fields) {
 // A note keeps the time it was written first (createdAt) through everything: an edit, another id after two folders were joined, the move between its project and
 // "all projects". A row keeps that as `born`, and with it the note is known wherever it is now. Rows from before 4.0 have none, for them the place has to do:
 // where it stands, or where it stood before it was moved (movedFrom, 06d).
-//   4  the same note, known to have left the place that the row names: the one that stands there now is not meant    3  the same note
+//   5  the same note, known to have left the place that the row names: the one that stands there now is not meant    4  the same note, at that place or known to have left it
+//   3  the same note, by the time it was written alone: of two copies with other words in one project another one can be 4, and then that one is meant
 //   2  the one that stands at that place now, or stood there before it was moved, though it is another one, written later under the same id
 //   1  one of that id at another place, and when it was written is not known: perhaps it was moved there    0  another note
 // To give takes 3, to keep away 1. note: { id, scope, projectKey?, born? }, or an entry of the library. folderKey: the folder of the thread.
@@ -80,11 +81,11 @@ function threadMemoryLevel(row, note, folderKey) {
   const both = Boolean(rowBorn && noteBorn), alike = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
   const ids = scope === 'project' || alike ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id], here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.stoodAt(id, row.projectKey, from)));   // where this row's own note was, not any project that is one with it by now
-  const newest = scope === 'project' ? ids.at(-1) : id, same = alike && (here && note.id === newest || stood || !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant; after two projects were put together the one of the newest id
-  if (stood && !same) return both ? 2 : 4;
+  const newest = scope === 'project' ? ids.at(-1) : id, sure = here && note.id === newest || stood, same = alike && (sure || !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant; after two projects were put together the one of the newest id
+  if (stood && !same) return both ? 2 : 5;
   // An older answer can still have the id that it had before two folders were joined; and a note can have been moved first and have got its new id there.
-  if (!ids.includes(note.id)) return alike && (ThreadMemoryHooks.idsSince(note.id, home).includes(id) || was.some(from => from.id === id)) ? same ? 3 : 1 : 0;
-  if (same) return 3;
+  if (!ids.includes(note.id)) return alike && (ThreadMemoryHooks.idsSince(note.id, home).includes(id) || was.some(from => from.id === id)) ? same ? sure ? 4 : 3 : 1 : 0;
+  if (same) return sure ? 4 : 3;
   // By the place it is the note of the newest id, never another one that has the old id.
   if (here && note.id === ids.at(-1)) return both ? 2 : 3;
   return alike || !both && (here || scope !== at) ? 1 : 0;

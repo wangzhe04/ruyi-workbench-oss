@@ -2651,9 +2651,11 @@ function memorySemanticBudgetSafe(entries, config, requiredCount = entries.lengt
 
 // 每回合随 query 变化的那一半:检索回执 + 相关记忆索引(不含核心胶囊)。provider 引擎投到末条 user 尾部、Claude/Kimi 拼进回合信封,
 // 稳定的核心胶囊与指南留在缓存前缀 / 去重载荷里(#9/#10:修前这一半跟着前缀走,召回一变整段前缀缓存/去重载荷全断)。
-function buildMemoryTurnSection(entries, engine, config, conflicts, status, part = 'related') {
-  const { text, omitted } = renderMemoryIndex(entries, engine, config, conflicts, { part });
-  return [buildMemoryCheckPrompt(status, config, omitted), text].filter(Boolean).join('\n');
+function buildMemoryTurnSection(...args) { return renderMemoryTurn(...args).text; }
+// left: the keys of those that had no room in it.
+function renderMemoryTurn(entries, engine, config, conflicts, status, part = 'related') {
+  const { text, omitted, left = [] } = renderMemoryIndex(entries, engine, config, conflicts, { part });
+  return { text: [buildMemoryCheckPrompt(status, config, omitted), text].filter(Boolean).join('\n'), left };
 }
 
 function memoryCoreLine(entry, marks) {

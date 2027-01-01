@@ -10798,6 +10798,7 @@
         "renderAgentInstructionMemory",
         "renderGivenMemories",
         "renderMemoryIndex",
+        "renderMemoryTurn",
         "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
         "resolveMemoryPreflight",
@@ -12969,6 +12970,7 @@
         "folderNewsOf",
         "folderNewsOfTurn",
         "keepFolderNews",
+        "keptTurnNoteEntries",
         "keptTurnNotesText",
         "placeTurnNotes",
         "restoreTurnNotes",
@@ -25358,6 +25360,13 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "folderNewsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keptTurnNoteEntries",
           "kinds": [
             "call"
           ]
@@ -43264,9 +43273,9 @@
         "bornIn",
         "memoriesAskedFor",
         "memoriesCalled",
+        "memoriesFitted",
         "memoriesGone",
         "memoriesMeant",
-        "memoriesNamedBy",
         "memoriesNamedIn",
         "memoryAnswerParsed",
         "memoryAnswersIn",
@@ -43500,13 +43509,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryTurnSection",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "filterMemoryForNativeCli",
           "kinds": [
             "call"
@@ -43567,6 +43569,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "renderMemoryTurn",
+          "kinds": [
+            "call"
           ]
         },
         {
