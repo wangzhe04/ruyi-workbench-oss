@@ -73,6 +73,8 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 现在清单在下面的写锁里取现值来拼。只认这五个字段(都不是密钥、不是地址),它是请求级信号,不落盘。
   const change = body.providerChange && typeof body.providerChange === 'object' && !Array.isArray(body.providers) ? body.providerChange : null;
   delete body.providerChange;
+  // 新填的启动器是 npm 垫片时,换真身要起一次 claude.exe:在写锁和归一化之前异步做完,归一化里就只读记忆表。
+  if (typeof body.claudePath === 'string' && body.claudePath) await resolveClaudeLauncherAsync(body.claudePath);
   if (['privacyModeV1', 'privacyTechnicalV1', 'privacyRulesV1', 'privacyRuleOverridesV1', 'privacyPolicyRecoveryRequiredV1', 'credentialEncryptionV1'].some(key => Object.hasOwn(body, key))) {
     throw Object.assign(new Error('Use the dedicated privacy settings endpoint.'), { code: 'privacy.dedicated_settings_required', statusCode: 409 });
   }
@@ -239,7 +241,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
   if (body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
-    invalidateAgentCliPathCaches();
+    await refreshAgentCliPaths();
   }
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
   const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again

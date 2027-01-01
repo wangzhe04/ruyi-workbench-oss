@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js');
+// 找桌面组件的 Python 和找 Claude Code 都要起别的程序。修前服务里有几条路用同步的起法:缓存是冷的(开机、记忆期过了)
+// 时,看一眼动作记录或角色页就让整个服务停 10 秒以上(每个候选最长 5 秒)。
+// 判据(真服务子进程,预载 lib/sync-spawn-spy.js;测试口让那一趟查找确定性地要 DELAY 毫秒):
+//   N1 冷缓存时要用桌面组件的请求照常等到答案,等的时候 /health 秒回;
+//   N2 同时来问的几个请求共用一趟查找(每个候选只起一次);
+//   N3 记忆期过了以后,这些请求直接用上一次的答案,不再让人等;
+//   N4 设置里改了 Claude Code 的路径,重新找的时候也不停服务;
+//   N5 全程没有一次同步起进程。
+const cp = require('child_process');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { getFreePort } = require('./free-port.js');
+const { killOwnTree } = require('./lib/kill-own-tree');
+const { createRunner } = require('./lib/harness');
+
+const t = createRunner('DESKTOP PROBE NOSTALL');
+const { ok } = t;
+const ROOT = path.resolve(__dirname, '..');
+const APP = path.join(ROOT, 'ruyi-workbench', 'app');
+const DELAY = 4000;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-nostall-'));
+const HOME = path.join(WORK, 'home'), TMP = path.join(WORK, 'tmp'), ACC = path.join(WORK, 'acc'), BIN = path.join(WORK, 'bin');
+const LOG = path.join(WORK, 'spawns.ndjson');
+for (const dir of [HOME, TMP, BIN, path.join(ACC, 'src', 'ai_computer_control')]) fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(ACC, 'src', 'ai_computer_control', 'server.py'), '# synthetic stand-in\n');
+fs.writeFileSync(LOG, '');
+fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
+  configSchema: 13, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false,
+  desktopMcp: { enabled: true, command: '', args: [], cwd: '', autodetect: true },
+}));
+const CLI = path.join(BIN, process.platform === 'win32' ? 'claude-new.cmd' : 'claude-new.sh');
+fs.writeFileSync(CLI, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+
+(async () => {
+  const port = await getFreePort();
+  const child = cp.spawn(process.execPath, ['-r', path.join(__dirname, 'lib', 'sync-spawn-spy.js'), path.join(APP, 'server.js'), 'serve', '--port', String(port)], {
+    cwd: APP, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME, TMP, TEMP: TMP,
+      AI_COMPUTER_CONTROL_HOME: ACC, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY), RUYI_SPAWN_SPY_LOG: LOG },
+  });
+  let token = '';
+  const call = (method, url, body) => new Promise(resolve => {
+    const started = Date.now();
+    const req = http.request({ host: '127.0.0.1', port, method, path: url, timeout: 60000,
+      headers: { ...(token ? { 'x-wcw-token': token } : {}), ...(body ? { 'content-type': 'application/json' } : {}) } }, res => {
+      let text = '';
+      res.on('data', d => { text += d; });
+      res.on('end', () => resolve({ status: res.statusCode, text, ms: Date.now() - started }));
+    });
+    req.on('error', () => resolve({ status: 0, text: '', ms: Date.now() - started }));
+    req.on('timeout', () => req.destroy());
+    req.end(body ? JSON.stringify(body) : undefined);
+  });
+  try {
+    for (let i = 0; i < 300 && (await call('GET', '/health')).status !== 200; i++) await sleep(100);
+    for (let i = 0; i < 100 && !token; i++) {
+      token = ((await call('GET', '/')).text.match(/wcw-token"\s+content="([^"_][^"]*)"/) || [])[1] || '';
+      if (!token) await sleep(100);
+    }
+    const asking = Promise.all([call('GET', '/api/audit'), call('GET', '/api/agent-roles'), call('GET', '/api/mcp/connectors')]);
+    await sleep(500);
+    const health = await call('GET', '/health');
+    // 墙钟上界豁免:只判「没被同步起进程钉住」—— 钉住时是秒级,修后单跑几毫秒
+    ok(health.status === 200 && health.ms < 1500, `N1 查找还没完时 /health 照常回(${health.ms} ms)`);
+    const answers = await asking;
+    ok(answers.every(a => a.status === 200), `N1 动作记录、角色、连接器都等到了答案(${answers.map(a => a.status + '/' + a.ms + 'ms').join(' ')})`);
+    const probes = rows().filter(r => r.kind === 'python-probe');
+    const perCandidate = new Map();
+    for (const probe of probes) perCandidate.set(probe.command, (perCandidate.get(probe.command) || 0) + 1);
+    // 一趟查找里每个候选起一次;合成根与仓库自带的桌面组件各是一处,所以同一个程序最多两次。
+    ok(probes.length > 0 && Math.max(...perCandidate.values()) <= 2, `N2 几个请求共用一趟查找(${JSON.stringify([...perCandidate.values()])})`);
+
+    await new Promise(resolve => { child.once('message', resolve); child.send({ advanceMs: 11 * 60000 }); });
+    for (const name of fs.readdirSync(TMP)) if (name.startsWith('ruyi-desktop-python')) fs.rmSync(path.join(TMP, name));
+    const later = [];
+    for (const url of ['/api/audit', '/api/agent-roles', '/api/mcp/connectors']) later.push(await call('GET', url));
+    // 墙钟上界豁免:界取测试口延时的一半 —— 重新等一趟至少要 DELAY
+    ok(later.every(a => a.status === 200 && a.ms < DELAY / 2), `N3 记忆期过了以后用上一次的答案(${later.map(a => a.ms + 'ms').join(' ')})`);
+
+    const saved = await call('POST', '/api/config', { claudePath: CLI, agentCliType: 'claude' });
+    await call('GET', '/api/status');
+    ok(saved.status === 200, `N4 改 Claude Code 路径保存成功(${saved.status})`);
+    const sync = rows().filter(r => r.kind === 'sync' && !/(^|[\\/])reg(\.exe)?$/i.test(r.command));
+    ok(sync.length === 0, `N5 服务里没有同步起进程(${JSON.stringify(sync.slice(0, 4))})`);
+  } catch (error) {
+    t.fail('fatal: ' + (error && error.stack || error));
+  } finally {
+    killOwnTree(child);
+    await sleep(300);
+    try { fs.rmSync(WORK, { recursive: true, force: true }); } catch { /* handles may still be open */ }
+    t.done();
+  }
+})();

@@ -1521,6 +1521,7 @@ const ManagedMcp = (() => {
     if (!args || typeof args.serverId !== 'string' || !['list', 'templates', 'read'].includes(args.operation)) fail('privacy.mcp_resource_invalid');
     const guard = PrivacyGateway.disclosurePolicyGuard();
     const config = await readConfig(); guard();
+    await awaitDesktopMcpKnown(config); guard();
     if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)
       || !resolveExternalMcpServers(config).some(entry => entry.id === args.serverId)) fail('privacy.mcp_resource_unknown');
     const client = await getBridgedClient(args.serverId, config); guard(); assertState(state);
@@ -3300,7 +3301,9 @@ function killAllMcpClients() {
 async function getBridgedClient(serverId, config) {
   const live = mcpClients.get(serverId);
   if (live && !live.dead) return live;
-  const list = resolveExternalMcpServers(config || await readConfig());
+  const current = config || await readConfig();
+  await awaitDesktopMcpKnown(current);
+  const list = resolveExternalMcpServers(current);
   const entry = (list || []).find(s => s.id === serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
@@ -3492,6 +3495,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
+  if (!resolvedEntries) await awaitDesktopMcpKnown(config);   // 没给清单的调用方要当场的答案:不自己同步探
   const entries = resolvedEntries || resolveExternalMcpServers(config);
   const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
@@ -3918,7 +3922,7 @@ function safeUrlForDisplay(urlStr) {
 async function buildMcpConnectorInventory(config, opts = {}) {
   // 39 号文:本函数下面两处(resolveExternalMcpServers 与第 1 段的 autodetect)在冷缓存时会同步探针。
   // 它是 async,所以先等那趟异步预热 —— 缓存热时零开销,冷时也不再把事件循环钉住。
-  await ensureDesktopMcpWarm(config);
+  await awaitDesktopMcpKnown(config);
   const doProbe = !!(opts && opts.probe);
   const probeTimeoutMs = Math.max(2000, Number(opts && opts.probeTimeoutMs) || 10000);
   const resolvedById = new Map();

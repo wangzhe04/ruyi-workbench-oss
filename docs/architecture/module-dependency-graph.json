@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 208,
-    "providedSymbols": 6434,
-    "requiredSymbols": 6681,
+    "providedSymbols": 6439,
+    "requiredSymbols": 6683,
     "edges": 1498,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -686,6 +686,7 @@
         "atomicWriteJson",
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
+        "awaitDesktopMcpKnown",
         "beginBootCliPathProbes",
         "bootCliPathProbes",
         "bootCliPathProbesPending",
@@ -766,6 +767,7 @@
         "desktopPythonDiskCachePath",
         "desktopPythonDiskEntryFresh",
         "desktopPythonPicker",
+        "desktopPythonSearches",
         "desktopPythonSelectionPlan",
         "desktopPythonSelectionStore",
         "detectClaudePath",
@@ -838,6 +840,8 @@
         "readJsonForUpdate",
         "readPlainTail",
         "readUserJsonObjectForMerge",
+        "redetectClaudePath",
+        "refreshAgentCliPaths",
         "refreshInBackground",
         "rememberClaudeLauncher",
         "requestIsLoopback",
@@ -849,6 +853,7 @@
         "safeSessionId",
         "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
+        "searchDesktopPython",
         "selectedAgentCli",
         "send",
         "sendError",
@@ -4876,6 +4881,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "bridgedEnvKeyStripped",
           "kinds": [
             "call"
@@ -4935,13 +4947,6 @@
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -9651,14 +9656,7 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "desktopMcpDetectionPending",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
+          "symbol": "awaitDesktopMcpKnown",
           "kinds": [
             "call"
           ]
@@ -12658,13 +12656,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "invalidateAgentCliPathCaches",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
             "call"
@@ -12673,6 +12664,20 @@
         {
           "provider": "01-config.js",
           "symbol": "normalizeConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "refreshAgentCliPaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "resolveClaudeLauncherAsync",
           "kinds": [
             "call"
           ]
@@ -27574,6 +27579,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "beginBootCliPathProbes",
           "kinds": [
             "call"
@@ -29471,6 +29483,13 @@
         {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
           "kinds": [
             "call"
           ]
@@ -56344,6 +56363,7 @@
         "BROWSER_AUTOMATION_MODES",
         "DurableJsonStore",
         "RUNTIME",
+        "awaitDesktopMcpKnown",
         "bridgedEnvKeyStripped",
         "bundledNodeExe",
         "claudeKeepsConnector",
@@ -56351,7 +56371,6 @@
         "connectorsToClis",
         "desktopMcpDetectionPending",
         "detectDesktopMcp",
-        "ensureDesktopMcpWarm",
         "generateMcpConfig",
         "lastGoodConfig",
         "mutateConfig",
@@ -58326,8 +58345,7 @@
       "symbols": [
         "RUNTIME",
         "atomicWriteJson",
-        "desktopMcpDetectionPending",
-        "ensureDesktopMcpWarm",
+        "awaitDesktopMcpKnown",
         "isStorageFailure",
         "keepDamagedCopy",
         "readConfig",
@@ -59112,9 +59130,10 @@
         "connectorsToClis",
         "ensureDesktopMcpWarm",
         "generateMcpConfig",
-        "invalidateAgentCliPathCaches",
         "mutateConfig",
         "normalizeConfig",
+        "refreshAgentCliPaths",
+        "resolveClaudeLauncherAsync",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings"
       ],
@@ -63373,6 +63392,7 @@
         "atomicWriteJson",
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
+        "awaitDesktopMcpKnown",
         "beginBootCliPathProbes",
         "bootCliPathProbesPending",
         "contentTypeFor",
@@ -65216,6 +65236,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "awaitDesktopMcpKnown",
         "buildUserEnvelope",
         "claudeDesktopEntryGap",
         "claudeKeepsConnector",
