@@ -77,6 +77,7 @@ const STEWARD_ACT_NEEDS = Object.freeze({
   steward_turn_tainted: 'stewardShell.acts.need.steward_turn_tainted', target_stopped: 'stewardShell.acts.need.target_stopped', agreed_hold: 'stewardShell.acts.need.agreed_hold', agreed_unread: 'stewardShell.acts.need.agreed_unread', agreed_wish: 'stewardShell.acts.need.agreed_wish', agreed_step: 'stewardShell.acts.need.agreed_step',
   not_handed_over: 'stewardShell.acts.need.not_handed_over', no_basis: 'stewardShell.acts.need.no_basis',
   note_not_from_user: 'stewardShell.acts.need.note_not_from_user', check_unanswered: 'stewardShell.acts.need.check_unanswered',
+  persons_own: 'stewardShell.acts.need.persons_own', shown_in_part: 'stewardShell.acts.need.shown_in_part', changed_meanwhile: 'stewardShell.acts.need.changed_meanwhile',
 });
 // 服务端起的说法只有中文。页面是别的语言时，这里按工具与参数另说；模型自己写在按钮上的话不动。
 const STEWARD_ACT_NAMES = Object.freeze({
@@ -194,8 +195,18 @@ const plainArgs = args => { const { userQuote, ...rest } = args || {}; return JS
 export function stewardUnofferedActions(actions, drawn, answered = [], unsure = []) {
   const among = (acts, action) => action?.result?.error === 'propose_required' && action.result.reason !== 'permanently_exempt'
     && acts.some(act => act?.kind === 'tool' && act.tool === action.tool && plainArgs(act.args) === plainArgs(action.result.press || action.args));
-  return (Array.isArray(actions) ? actions : []).filter(action => !among(drawn, action)).map(action => (among(unsure, action) ? { ...action, answered: 'unsure' } : among(answered, action) ? { ...action, answered: true } : action));
+  return gatherUnoffered((Array.isArray(actions) ? actions : []).filter(action => !among(drawn, action)).map(action => (among(unsure, action) ? { ...action, answered: 'unsure' } : among(answered, action) ? { ...action, answered: true } : action)));
 }
+// 4.0: there is room for a few buttons only. Of what he proposed beyond them, three have a line each; the rest are counted in one line that names them.
+const UNOFFERED_LINES = 3;
+function gatherUnoffered(actions) {
+  const waits = actions.filter(action => action?.result?.error === 'propose_required' && !action.answered); if (waits.length <= UNOFFERED_LINES + 1) return actions;
+  const rest = new Set(waits.slice(UNOFFERED_LINES));
+  return actions.filter(action => !rest.has(action)).concat({ tool: 'more', more: [...rest].map(({ tool, args, label, about }) => ({ tool, args, label, about })), result: { ok: false, error: 'propose_required' } });
+}
+// Which thread a line speaks of, unless it says so itself; and the line for the rest.
+function receiptOfThread(row, text, t) { return row.about && !text.includes(row.about) ? t('stewardShell.chat.actionAbout', { text, about: row.about }) : text; }
+function moreReceiptText(rows, t) { return t('stewardShell.chat.actionMore', { count: rows.length, list: rows.map(row => receiptOfThread(row, row.label && speaksPage(row.label, t) ? row.label : actName(row.tool, row.args, t) || row.tool, t)).join(t('stewardShell.chat.actionMoreAnd')) }); }
 // 一条回复里真画得出来的那几枚：画按钮的（renderActs）和决定哪几行不写的读同一份。
 function actsDrawn(acts, reply, visible = () => true) {
   return (Array.isArray(acts) ? acts : []).filter((act, index) => visible(act, index) && !hasLaunchReceipt(reply, act, index)).slice(0, STEWARD_ACTS_MAX);
@@ -444,7 +455,7 @@ export const STEWARD_THREAD_OPENING_TOOLS = Object.freeze(['steward_thread_new',
 export function executedThreadSessionId(actions) {
   let sessionId = '';
   for (const row of (Array.isArray(actions) ? actions : [])) {
-    if (!row || !STEWARD_THREAD_OPENING_TOOLS.includes(String(row.tool || ''))) continue;
+    if (!row || row.told || !STEWARD_THREAD_OPENING_TOOLS.includes(String(row.tool || ''))) continue;   // told (4.0): only a line of what he did
     const result = row.result;
     // ok !== true 一律不算：失败自不必说，propose_required（降级成按钮）也是「还没开」。
     if (!result || result.ok !== true) continue;
@@ -905,6 +916,7 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   attempt_unknown: 'stewardShell.chat.errUnsureSent',
   relay_failed: 'stewardShell.chat.errUnsureSent',
   choose_by_option: 'stewardShell.chat.errChooseOnCard',
+  question_changed: 'stewardShell.chat.errAskChanged', 'thread.waits_answer': 'error.code.threadWaitsAnswer',   // 4.0: a button answers the question that it was made for, or nothing
   // 一条待决的决定没有被接受(13d decideIntervention 的 reason；HTTP 那一面在前面加 intervention.，见 stewardRefusalOf)。
   delivery_unavailable: 'stewardShell.chat.errNotWaiting',
   pool_item_unavailable: 'stewardShell.chat.errHandled',
@@ -1745,8 +1757,8 @@ export function createStewardConversation({
         const message = (stewardErrorCode(result.error) === 'invalid_request' ? sayable(stewardErrorText(result.message), t) : stewardErrorCode(result.error) === 'value_invalid' ? apiErrorSentence({ code: 'question.value_invalid', params: result.params }, t) : '') || stewardActErrorMessage(result.error, t)
           || t('stewardShell.chat.errGeneric', { error: stewardResultReason(result, t) });
         // 这条请求别处已经答过、或者过期了：再按多少次都一样，把它的按钮收起来。
-        if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message, false); return; }
-        showActProblem(actsRow, message); if (btn && stewardErrorCode(result.error) === 'choose_by_option') { btn.replaceWith(launchLink(result.sessionId)); return; }   // 这句话再按也递不进去：那张卡在线程里
+        if (['stewardShell.chat.errHandled', 'stewardShell.chat.errAskChanged'].includes(stewardActErrorKey(result.error))) { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message, false); return; }
+        showActProblem(actsRow, message); if (btn && ['choose_by_option', 'thread.waits_answer'].includes(stewardErrorCode(result.error))) { btn.replaceWith(launchLink(result.sessionId)); return; }   // 这句话再按也递不进去：那张卡在线程里
         if (btn) {
           btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed', 'memory_changed'].includes(result.error);
           if (btn.disabled) btn.classList.remove(STEWARD_PRIMARY_CLASS);
@@ -2461,7 +2473,7 @@ export function createStewardConversation({
     }
     const node = row.querySelector('.steward-say');
     finishSay(row, node);   // F4：与 appendSteward 同一处定型（流式那一路只在终态跑这一次）
-    const actions = reply.circuit || reply.error ? reply.actions : stewardUnofferedActions(reply.actions, actsDrawn(reply.acts, reply));
+    const actions = reply.circuit || reply.error ? gatherUnoffered(reply.actions || []) : stewardUnofferedActions(reply.actions, actsDrawn(reply.acts, reply));
     if (node) row.appendChild(attachWhy(node, reply.why, actionWhyLines(actions)));
     // 124-P3：回执上可见层。排在 ※ 之后、按钮行之前 —— 它说的是【已经发生的事】，
     // 按钮说的是【你还可以做的事】，先读完发生了什么再看还能做什么。
@@ -2584,7 +2596,7 @@ export function createStewardConversation({
       const stopReceipt = row.tool === 'steward_thread_stop' ? stewardStopReceiptOf(row.result) : null;
       const state = stopReceipt ? (stopReceipt.ok ? 'done' : (stopReceipt.outcome === 'failed' ? 'failed' : 'no_receipt'))
         : stewardActionReceiptState(row.result);
-      out.push({ state: row.answered === 'unsure' ? 'no_receipt' : row.answered ? 'answered' : state, text: receiptText(row, state), ...(stopReceipt ? { stopOutcome: stopReceipt.outcome } : {}) });
+      out.push({ state: row.answered === 'unsure' ? 'no_receipt' : row.answered ? 'answered' : state, text: row.more ? moreReceiptText(row.more, t) : receiptOfThread(row, receiptText(row, state), t), ...(stopReceipt ? { stopOutcome: stopReceipt.outcome } : {}) });
     }
     return out;
   }
@@ -3067,7 +3079,7 @@ export function createStewardConversation({
         continue;
       }
       const stamp = (message.steward && typeof message.steward === 'object') ? message.steward : null;
-      const failedLaunches = !stamp && Array.isArray(message.stewardReceipts) ? message.stewardReceipts.filter(recordedLaunch) : [];
+      const failedLaunches = !stamp && Array.isArray(message.stewardReceipts) ? gatherUnoffered(message.stewardReceipts.filter(one => one?.tool)) : [];
       if (stamp ? stamp.quiet : !failedLaunches.length && !message.switches?.length && saidNothing(message.content)) { inboxSource = null; inboxTurnSeq = 0; if (stamp && drawQuietRound(feedEl(), stampAt, Number(stamp.quiet), { appendRow, t, before: rowPlace })) rendered += 1; continue; }
       const failure = stamp ? null : storedFailureView(message, state?.config);
       // 同一个原因连着失败几次（密钥不对时每条线程收工都会试一次）只说一遍。

@@ -237,6 +237,7 @@ async function stewardDelegationToolCalls(turnSeq, includeActions = false) {
 const stewardLastOfEntry = (row, i, rows) => { const same = one => one?.tool === 'steward_agreement' && one.result?.ok === true ? one.result.id : ''; return !same(row) || rows.findLastIndex(one => same(one) === same(row)) === i; };
 // Failed turns have no structured answer to stamp. Only annotate this exact
 // assistant turn. If it was never saved or has been undone, leave history alone.
+// launched (4.0): every row of what he did in it, so that the page still shows them when it is opened again.
 async function stewardKeepFailedRoute(seq, route, launched) {
   if (!Number.isSafeInteger(seq) || seq < 1) return;
   try {
@@ -346,8 +347,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // Keep that receipt on this exact turn, just as for a failed final request.
   const interruptedRoute = async () => {
     const route = { providerId: switches.at(-1)?.providerId || ensured.route.providerId, ...(switches.length ? { switches } : {}) };
-    if (switches.length || launched.size) await stewardKeepFailedRoute(turn?.turnSeq, route, [...launched.values()]);
-    return route;
+    const rows = await stewardNameThreads(selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf), await stewardToldRows(turnToolCalls)));
+    const actions = rows.concat(await stewardNameThreads([...launched.values()]));
+    if (switches.length || actions.length) await stewardKeepFailedRoute(turn?.turnSeq, route, actions);
+    return { route, actions };
   };
   if (entry.cancelled) {
     logEvent({ kind: 'steward_turn_cancelled', reason: entry.cancelled, trigger });
@@ -355,9 +358,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     const stored = trigger !== 'user' || ((await loadSession(STEWARD_SESSION_ID).catch(() => null))?.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) > seqBefore);
     const circuit = stored ? null : await stewardCircuitCheck(config, trigger);
     if (circuit) return stewardCircuitReply(circuit, trigger);
-    const cancelledReceipts = settingReceipts.concat(stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf), [...launched.values()]);
-    const route = await interruptedRoute();
-    return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...route, ...(cancelledReceipts.length ? { actions: cancelledReceipts } : {}) });
+    const { route, actions } = await interruptedRoute();
+    return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...route, ...(actions.length ? { actions } : {}) });
   }
 
   // 回合本身失败(端点不通/被停/装载抛错)时【不能】去读「最后一条助手消息」—— 那是【上一个】回合
@@ -382,8 +384,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       if (aside && !await stewardSetAside(aside, config)) aside = null;
     }
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
-    const route = await interruptedRoute();
-    const actions = selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf), [...launched.values()]);
+    const { route, actions } = await interruptedRoute();
     return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...route,
       ...(turnInner?.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, ...(aside ? { setAside: true } : {}), actions });
   }
@@ -445,7 +446,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 127 波 2-quater B2:回合里工具直调的代批补进回执(上面已取出)。顺序按事情发生的先后:自理(模型之前)→
   // 回合里的工具调用 → 回合结束后执行的结构化 actions。没有代批时 delegationRows 为空,executed 与修前逐元素相同。
   const delegationRows = stewardMergeDelegationReceipts(selfServe.executed.concat(actionRows), delegationCalls, delegationTitleOf);
-  const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows).filter(stewardLastOfEntry);
+  const executed = (await stewardNameThreads(selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()]))).concat(await stewardToldRows(turnToolCalls, parsedReply.acts, actionRows), await stewardNameThreads(actionRows)).filter(stewardLastOfEntry);   // told rows: 4.0, 13p
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
   // 来安排到点任务的回合:那条任务由调度器起跑,屏上不留「立即运行 / 开线程」的按钮,按了就是第二遍。
@@ -487,7 +488,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     ...(outside.length ? { taintedBy: outside } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
     trigger: await stewardTriggerStamp(trigger, events).catch(() => ({ kind: trigger })),
   };
-  const nothing = round && unsaid?.empty && !reply.contractIncomplete && !executed.length;
+  const nothing = round && unsaid?.empty && !reply.contractIncomplete && !acts.length && !stewardRowsActed(executed);
   await stewardStampReply(stamp, trigger !== 'inbox' || say.trim() ? null : (fresh, answer) => {
     delete stamp.quiet; stamp.say = say;
     if (nothing && stewardFoldQuietRound(fresh, answer, inboxSeqs, config)) stamp.quiet = inboxSeqs.length;   // 这一批是几次巡检,页面照着加
@@ -544,7 +545,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 无进展熔断的计数:只看收件箱回合(用户回合永远清零 —— 用户说话就是进展)。
   if (trigger === 'inbox') {
     // 安排一次到点的定时任务就是进展(它走工具直调,不在 acts / executed 里)。
-    if (!acts.length && !executed.length && !events.some(evt => evt && evt.payload && evt.payload.notice === 'dispatch')) stewardRunnerRuntime.noProgress += 1;
+    if (!acts.length && !stewardRowsActed(executed) && !events.some(evt => evt && evt.payload && evt.payload.notice === 'dispatch')) stewardRunnerRuntime.noProgress += 1;
     else stewardRunnerRuntime.noProgress = 0;
   } else {
     stewardRunnerRuntime.noProgress = 0;
@@ -1464,6 +1465,7 @@ function stewardRelayChannelFor(sessionId) {
 // asked        = 说这句话的时候,页面上摆着这条线程的哪几道题(编号)。不在里面的那道题他没有看见,这句话就不是它的回答 —— 「好,继续」
 //                会答应一件他没读过的事。按钮替他说的话(重试、接着做)不带编号,从来不是回答。
 // typedAsked   = 同一份清单,来自管家输入框里亲手打给线程的话(3.2.1)。没给 = 不是打的字(管家自己的按钮先把题摆给他看过)。
+// asks         = 管家给的按钮是为哪道题做的(13p stewardBindAct)。那道题变了、答过了,或者做它的时候根本没有题而现在有了:不递。
 // gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
@@ -1494,6 +1496,10 @@ async function stewardRelayDeliver(input) {
     : stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填,没有递过去。请用户去那条线程里答,不要替他答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   const seen = o.person ? (Array.isArray(o.asked) ? o.asked : []) : o.typedAsked;
   if (seen && decided.channel === 'answer' && !seen.includes(decided.questionId)) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
+
+  if (o.asks && (o.asks.id ? decided.channel !== 'answer' || decided.questionId !== o.asks.id || (Number((await stewardPendingRecord(sid, o.asks.id)).interventionVersion) || 0) !== o.asks.version : decided.channel === 'answer')) return o.asks.id
+    ? stewardFail('question_changed', '这枚按钮答的那道题已经有答案了,或者换成了别的,这句话没有发出去。', { channel: decided.channel, sessionId: sid, questionId: o.asks.id })
+    : stewardFail('thread.waits_answer', '它在等用户回答一个问题,而这枚按钮不是它的回答,这句话没有发出去。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
@@ -1748,8 +1754,9 @@ async function stewardRunActOnce(act, config) {
   // 「这一次操作是不是用户亲手按的」。
   // raw.typed:这不是管家给的按钮,是用户在输入框里选了线程、亲手打的一句话;asked 是那一刻页面上摆着的题。
   const typedAsked = raw.typed === true ? (Array.isArray(raw.asked) ? raw.asked.slice(0, 50).map(String) : []) : null;
+  const asks = { id: String(raw.asks?.id || ''), version: Math.max(0, Number(raw.asks?.version) || 0) };   // 13p stewardBindAct; a button without it was made for no question
   const scheduleConfirmed = tool === 'steward_schedule_create' && raw.scheduleFullAutoConfirmed === true;
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : {}), ...(actTaint.length ? { actTaint } : {}), ...(typeof raw.bound?.id === 'string' ? { boundId: raw.bound.id } : {}) });   // boundId: which plan was shown; the plan itself is in his thread (13k1)
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : { pressedFor: asks }), ...(actTaint.length ? { actTaint } : {}), ...(typeof raw.bound?.id === 'string' ? { boundId: raw.bound.id } : {}) });   // boundId: which plan was shown; the plan itself is in his thread (13k1)
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。

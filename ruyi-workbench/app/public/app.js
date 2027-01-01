@@ -50,7 +50,7 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
-import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
+import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId, newTaskOpen, threadForTask } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
@@ -241,7 +241,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), filesOf: id => filesOf(id), filesGone: (...args) => filesGone(...args), filesBack: (...args) => filesBack(...args), tooLong: () => toast(t('composer.draftTooLong')), currentId: draftId, boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, trayGoesTo, filesOf, filesWaiting, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), filesOf: id => filesOf(id), filesWaiting: id => filesWaiting(id), filesGone: (...args) => filesGone(...args), filesBack: (...args) => filesBack(...args), tooLong: () => toast(t('composer.draftTooLong')), currentId: draftId, boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, trayGoesTo, filesOf, filesWaiting, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -366,7 +366,7 @@ const {
   messageShell,
   buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args), narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
-  newSession: (...args) => newSession(...args),
+  newSession: (...args) => threadToCome(...args),
   sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(), threadBeingCopied: () => ownCopy.waiting(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
@@ -432,7 +432,7 @@ const {
     get: sessionId => activeTurns.get(sessionId),
     has: sessionId => activeTurns.has(sessionId),
   },
-  newSession: () => newSession(),
+  newSession: () => threadToCome(),
   openToolPane: () => openToolPane(),
   openExistingThread: id => openSession(id),
   scheduleRender: live => scheduleRender(live),
@@ -582,7 +582,7 @@ const {
   loadFileTree: () => loadFileTree(),
   popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); void threadMemory.refresh(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
 }); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText,
-  newSession: () => newSession({ focus: false }), removeSession: id => removeSession(id), pickWorkspace: anchor => pickWorkspace(anchor),
+  newSession: () => (newTaskOpen() ? threadForTask() : threadToCome({ focus: false })), making: () => threadBeingCreated(), removeSession: (...args) => removeSession(...args), pickWorkspace: anchor => pickWorkspace(anchor),
   moved: () => { renderCurrentSession(); void refreshSessions(); if (document.querySelector('.tool-tabs button.active')?.dataset.tab === 'files') void loadFileTree(); },
   report: messages => {
     if (messages.length === 1) return toast(messages[0], 'err');
@@ -864,7 +864,8 @@ const appFrame = createAppFrame({
     return focus === current || (pending && focus === pending) ? focus : '';
   },
 });
-const { bindAppFrame } = appFrame; const newTask = createNewTask({ blank: () => { hushComposer(); return blankTask(); }, open: id => openSession(id), focus: () => $('promptInput')?.focus(), waits: () => Boolean(drafts.snapshot(NEW_TASK, []).text || filesWaiting(NEW_TASK)), openedBy: openerOf }); bindNewTask(() => threadBeingCreated() || newSession({ focus: false }).catch(error => { toast(apiErrText(error), 'err'); return null; }));
+const { bindAppFrame } = appFrame; const newTask = createNewTask({ blank: () => { hushComposer(); return blankTask(); }, open: id => openSession(id), focus: () => $('promptInput')?.focus(), waits: () => Boolean(drafts.snapshot(NEW_TASK, []).text || filesWaiting(NEW_TASK)), begun: id => drafts.unsent(id), openedBy: openerOf }); bindNewTask(() => threadToCome({ focus: false }).catch(error => { toast(apiErrText(error), 'err'); return null; }));
+async function threadToCome(options) { return threadBeingCreated() || newSession(options); }   // no thread is open: the one that is being made, for whoever asked first, or a new one; two would take it from each other
 
 // ── 121-K4（34 号文 §2.3）：左栏那枚「＋」的两义 ──────────────────────────────────
 // 同一枚按钮（#newSessionBtn），两视角两种含义：

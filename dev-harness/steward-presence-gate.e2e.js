@@ -296,8 +296,9 @@ try {
   }, token);
   ok(Boolean(perm && perm.json && perm.json.result && perm.json.result.ok === true),
     `T1 steward_thread_permission 对用户正坐着的 X 照常生效(实得 ${JSON.stringify(perm && perm.json && perm.json.result && (perm.json.result.error || perm.json.result.ok))})`);
+  const [asked] = await pendingOf(appPort, token, X);   // 4.0:按钮带着它答的是哪道题
   const relay = await request(appPort, 'POST', '/api/steward/act', {
-    act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: X, message: 'React' } },
+    act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: X, message: 'React' }, asks: { id: asked?.id || '', version: asked?.interventionVersion || 0 } },
   }, token);
   const relayResult = relay && relay.json && relay.json.result;
   ok(Boolean(relayResult && relayResult.ok === true && relayResult.channel === 'answer'),

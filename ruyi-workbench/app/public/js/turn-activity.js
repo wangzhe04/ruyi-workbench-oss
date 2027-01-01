@@ -86,6 +86,7 @@ export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'subagent_mail_out',
   'subagent_pool_proposed',
   'subagent_steered',
+  'subagent_steer_unread',
   'subagent_usage',
   'todo',
   'tool_catalog',

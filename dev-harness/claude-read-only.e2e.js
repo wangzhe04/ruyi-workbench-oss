@@ -11,6 +11,7 @@
 //   N  No work before it has confirmed that it asks. It says no, or nothing: the work is done all the same, the turn says so, and the line of the folder where no rule holds either.
 //   K  A message put in just before its input would have ended, and words that stand in the last result only.   L  Stopped in that moment.   M  The same for a step of a crew.
 //   T  It does not go though its input has ended; it never answers what Ruyi asks it. Neither keeps a turn open.
+//   W  What it may not use of the desktop: the same in its arguments and in what it is told at once; what changed between its arguments and its start reaches it.
 //   P  It dies in the middle of a line that only Ruyi should read: the line reaches neither the page nor the thread.
 require('./lib/self-isolate-home.js');
 const fs = require('fs'), path = require('path');
@@ -65,7 +66,7 @@ else require('readline').createInterface({ input: process.stdin }).on('close', (
 });
 `;
 (async () => {
-  const engines = await startEngines(['SecondFolder', 'runClaudeSubAgentOnce', 'readConfig', 'steerSessionCore'], { config: { engineMode: 'interactive' } });
+  const engines = await startEngines(['SecondFolder', 'runClaudeSubAgentOnce', 'readConfig', 'steerSessionCore', 'DesktopHandsHooks', 'InternalMcpHooks'], { config: { engineMode: 'interactive' } });
   const { app, root, work } = engines, gate = path.join(root, 'gate'), held = path.join(root, 'held'), F = app.SecondFolder;
   fs.mkdirSync(held); fs.writeFileSync(path.join(root, 'bin', 'claude.cjs'), CLAUDE);
   // A name that no comparison of text knows: on Windows with the sign for a path as it is, elsewhere through a link.
@@ -93,6 +94,16 @@ else require('readline').createInterface({ input: process.stdin }).on('close', (
     const crew = await app.runClaudeSubAgentOnce({ config: await app.readConfig(), parentSession: await app.loadSession(boss.id), task: 'HELPER', toolTier: 'edit', onEvent: () => {}, subagentId: 'sub_1', permModeOverride: 'bypass', cwd: work });
     ok(crew.ok && !there('crew.txt') && fs.existsSync(own('crew.txt')) && kinds()[0] === 'initialize', 'C a step of a crew: the same: ' + kinds());
     ok(lastDeny() > 0 && seen().findIndex(row => row.closed) > lastDeny(), 'C the tools are taken from it before its input ends: ' + kinds());
+
+    // Whether the desktop component asks the person first is known only after ready() (13by). Before that the tools that write are held back.
+    const hands = { ...app.DesktopHandsHooks }, mcp = { ...app.InternalMcpHooks }, isDesk = name => name.includes('message_box'), listed = () => seen()[0].argv.some(isDesk), toldOff = () => seen().filter(row => row.request?.subtype === 'apply_flag_settings').map(row => row.request.settings.permissions.deny.some(isDesk));
+    engines.config.desktopMcp = { enabled: true, autodetect: false }; Object.assign(app.InternalMcpHooks, { createNode: () => ({}), launchEnv: () => ({}), bindNode() {} });
+    const desk = await thread(); process.env.TURN_END_SCRIPT = JSON.stringify({ does: [{ file: own('desk.txt') }] }); let known = false, before = 0; Object.assign(app.DesktopHandsHooks, { ready: async () => { known = true; }, denied: () => known && !before++ ? [] : ['message_box'] });   // free when it was asked, and held back again at the next look
+    const hand = await app.runClaudeSubAgentOnce({ config: await app.readConfig(), parentSession: await app.loadSession(desk.id), task: 'HELPER', toolTier: 'exec', onEvent: () => {}, subagentId: 'sub_desk', permModeOverride: 'bypass', cwd: work });
+    ok(hand.ok && !listed() && toldOff()[0] === false && toldOff()[1] === true, 'W a step of a crew: what it is told first is what it was started with, then what changed: ' + JSON.stringify([listed(), toldOff()]));
+    let looks = 0; Object.assign(app.DesktopHandsHooks, { ready: async () => {}, denied: () => looks++ ? ['message_box'] : [] });   // free when the arguments are made, held back from then on
+    await engines.run('claude', { session: await thread(false), script: { does: [{ file: own('desk2.txt') }] } }); ok(!listed() && toldOff().join() === 'true', 'W a turn: held back between its arguments and its start, so it is told: ' + JSON.stringify([listed(), toldOff()]));
+    Object.assign(app.DesktopHandsHooks, { ready: hands.ready, denied: hands.denied }); Object.assign(app.InternalMcpHooks, mcp); engines.config.desktopMcp = { enabled: false, autodetect: false };
 
     Object.assign(engines.config, { engineMode: 'legacy', configExplicitKeysV1: ['engineMode'] });
     turn = await engines.run('claude', { session: await thread(), script: { does: [{ file: other('old.txt') }, { file: own('old.txt') }] } }); ok(turn.result.ok && !there('old.txt') && fs.existsSync(own('old.txt')), 'D the old chat engine: held as well');

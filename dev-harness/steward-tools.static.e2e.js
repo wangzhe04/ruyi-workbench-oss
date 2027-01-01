@@ -444,19 +444,26 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // `?.` 的写法也算读(3.4 起一并数,此前这条锁看不见它们):13j 转交附件的出处与「同一句话不递两遍」、13k 递话答题的出处与「交给管家盯」。
   const optional = STEWARD_TOOL_FAMILY.flatMap(f => judged(read(f)).split(NEWLINE_RE).filter(line => line.includes('ctx?.userPressed') && !COMMENT_RE.test(line)).map(() => f.slice(0, 3)));
   // 3.4 第五处(13k 换工作目录):线程的第二个文件夹被用户设成只看(03ab),把线程自己的文件夹换进去会放开那里 —— 没有亲手按下就只提议,只收紧。
-  ok(JSON.stringify(optional) === JSON.stringify(['13g', '13j', '13j', '13k', '13k', '13k']), `⑦ 用 ?. 读它的恰好六处(got ${optional.join(',')})`);
+  ok(JSON.stringify(optional) === JSON.stringify(['13g', '13g', '13g', '13j', '13j', '13k', '13k', '13k', '13l']), `⑦ 用 ?. 读它的恰好九处(got ${optional.join(',')})`);
   // 4.0, the sixth (13g): the level that the person has set for the steward's rights stops a step and leaves a button; the press of that button gets past
   // this one gate. The gate can only add a stop: it says no or nothing at all, and the rules of the tool itself follow in either case.
+  // The other two (13g) are gates of the same kind: the last look before an act, and ending something after words from outside. In 13l it is a stop as well:
+  // a button answers the request it was made for, in the state it was made for, or nothing.
+  const onlyStops = name => (functionBlock(src13g, name).match(/return [^;]*/g) || []).every(line => /^return (null$|(less|check\.asked) \? |stewardFail\('(propose_required|steward\.forbidden)')/.test(line));
+  ok(['stewardRightStops', 'stewardNoLonger', 'stewardEndingStops'].every(onlyStops) && /const bound = ctx\?\.userPressed === true && ctx\.pressedFor\?\.id \? ctx\.pressedFor : null;[^\n]*\n[^\n]*if \(bound && \([^\n]*\) return stewardFail\('question_changed'/.test(read('13l-steward-ops.js')),
+    '⑦ the gates of 4.0 that read it say no or nothing at all');
   const rights = functionBlock(src13g, 'stewardRightStops'), shell = functionBlock(src13g, 'stewardToolHandler');
   ok(rights.includes('ctx?.userPressed === true') && (rights.match(/return [^;]*/g) || []).every(line => line === 'return null' || line.startsWith("return stewardFail('propose_required'") || line.startsWith("return stewardFail('steward.forbidden'"))
     && shell.indexOf('stewardTaintGateApplies(') > 0 && shell.indexOf('stewardTaintGateApplies(') < shell.indexOf('holdStops') && shell.indexOf('holdStops') < shell.indexOf('stewardRightStops(') && shell.indexOf('stewardRightStops(') < shell.indexOf('await impl('),
     '⑦ the level of the rights is asked after the gates that were there before, and can only stop');
   ok(functionBlock(read('13k-steward-threads.js'), 'stewardImplThreadWorkspace').includes('if (ctx?.userPressed !== true && SecondFolderHooks.refuses?.('), '⑦ 其中一处是换工作目录:换进只看的第二个文件夹要用户亲手按');
-  ok(readerLines.length === 5, `⑦ 13g 族里恰好五处读 ctx.userPressed(设置、线程放宽、手动重跑、亲手拒绝和亲手放行;got ${readerLines.length})`);
+  // 4.0, the sixth: undoing a change of the settings that he had made by himself. Only what a receipt in the journal offers to take back, word for word.
+  ok(functionBlock(read('13l-steward-ops.js'), 'stewardImplConfigSet').includes('!(ctx.userPressed === true && stewardConfigFreely(keys) && await stewardOffersUndo(patch, expected))'), '⑦ 撤销他自己改的设置:要亲手按,而且流水里确有这一张回执');
+  ok(readerLines.length === 6, `⑦ 13g 族里恰好六处读 ctx.userPressed(设置、设置回执的撤销、线程放宽、手动重跑、亲手拒绝和亲手放行;got ${readerLines.length})`);
   const readerTally = readerLines.reduce((acc, f) => { acc[f] = (acc[f] || 0) + 1; return acc; }, {});
-  ok(readerTally['13l-steward-ops.js'] === 4 && readerTally['13k-steward-threads.js'] === 1
+  ok(readerTally['13l-steward-ops.js'] === 5 && readerTally['13k-steward-threads.js'] === 1
     && Object.keys(readerTally).length === 2,
-    `⑦ 落点逐名对账:13l 四处(设置、手动重跑、亲手拒绝和亲手放行)+ 13k 一处(线程放宽);got ${JSON.stringify(readerTally)}`);
+    `⑦ 落点逐名对账:13l 五处(设置、设置回执的撤销、手动重跑、亲手拒绝和亲手放行)+ 13k 一处(线程放宽);got ${JSON.stringify(readerTally)}`);
   {
     const body = functionBlock(read('13l-steward-ops.js'), 'stewardImplRunAction');
     ok(body.includes("(action === 'retry_node' || action === 'resume') && ctx.userPressed === true")
@@ -485,7 +492,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
     const src = read('13k1-thread-memory.js'), judge = functionBlock(src, 'stewardMemoryNeedsPerson');
     const held = name => { const body = functionBlock(src, name); return /const bound = pressed \? await stewardPressedPlan\(/.test(body) && /if \(pressed && !bound\)/.test(body) && /not = (?:pressed \?|!pressed &&)/.test(body) && body.includes('await stewardMemoryNeedsPerson('); };
     ok(['stewardImplThreadMemorySet', 'stewardMemoriesForNewThread', 'stewardMemoriesWithMessage'].every(held) && judged(src).split('userPressed === true').length === 5 && /stewardPressedPlan\([^\n]*\? null : stewardFail\('memory_changed'/.test(functionBlock(src, 'stewardPressedStale')) && !/userPressed:|userPressed = /.test(src)
-      && !judge.includes('userPressed') && judge.indexOf('stewardCarryTaint(ctx)') < judge.indexOf("level === 'free'"),
+      && !judge.includes('userPressed') && judge.indexOf("if (read) return { reason: 'read_from_outside' }") > 0 && judge.indexOf('if (read)') < judge.indexOf('if (free)') && functionBlock(src, 'stewardMemoryFreely').includes("stewardRight('memory', level, { present, tainted: read || heard })"),
       '⑦ 13k1 三处照按下的做,都只认按钮上绑着的那份清单,对不上就不改(第四处只会拒绝,在开线程、递话之前);没按的都过同一道判断,读过外部内容排在放手之前;自己从不置');
   }
   ok(judged(read('13o1-steward-agreements.js')).split('userPressed').length === 3 && functionBlock(read('13o1-steward-agreements.js'), 'stewardHoldStops').includes("ctx?.userPressed === true) return null;")

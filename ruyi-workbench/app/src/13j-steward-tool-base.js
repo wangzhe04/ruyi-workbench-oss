@@ -236,7 +236,10 @@ async function stewardReadDecisionsText() {
 //   · since 认 ISO 时间串(比 seq 稳:seq 是 per-process 计数器,重启即从 1 重来),给了就只回
 //     `at > since` 的行;非法值当没给(不是报错 —— 只读面对坏参数一律降级为「不过滤」);
 //   · total = 尾窗内命中过滤的总行数(不是全量文件行数,尾窗外的行本来就读不到)。
-async function stewardDecisionsRead(opts) {
+// Is there a receipt whose button takes back exactly this?
+async function stewardOffersUndo(patch, expected) {
+  return (await stewardDecisionsRead({ limit: STEWARD_DECISIONS_LIMIT_MAX })).rows.some(row => { const undo = row.tool === 'steward_config_set' && row.undoRef?.action?.args; return Boolean(undo) && configValueEquals(undo.patch, patch) && configValueEquals(undo.expected, expected); });
+}async function stewardDecisionsRead(opts) {
   const o = (opts && typeof opts === 'object') ? opts : {};
   const rawLimit = Number(o.limit);
   const limit = o.all === true ? Infinity : Number.isFinite(rawLimit) && rawLimit > 0
@@ -539,14 +542,13 @@ function stewardMarkTurnReadThreads(ctx, outside) {
 }
 function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
 // 4.0, only at 'free': the text of a thread can hold what the thread has read outside. He has read such a text in this turn (13g), or the inbox brought him one (13q).
-// From then on deletions, pushes, sending and installing go to the person, in whichever thread; and what he passes on takes the mark with it.
+// From then on, until the person has spoken again, deletions, pushes, sending and installing go to the person where he would not say yes to them at 'usual', in whichever thread;
+// and what he passes on takes a mark with it (weak: 06i stewardTaintWeak).
 // The one line of each thread in the overview is not counted: it stands in every prompt, and then nothing would be left of the level.
-// The answer before this one counts, too: what he read then is still in front of him, as for what he passes on (stewardCarryTaint).
 function stewardTurnHeardNow(ctx) { return _stewardTurnThreadReads.get(stewardTaintKeyOf(ctx)) === 'outside' || ctx?.trigger === 'inbox' && StewardHooks.currentTurnContext?.()?.heard ? ['steward_thread_read'] : []; }
-// asUsual: what he may do at 'usual' as well, in a turn that the person began: then only this turn counts, as there.
-function stewardTurnHeardOutside(ctx, config, asUsual) {
-  const now = stewardTurnHeardNow(ctx); if (now.length || stewardRightsLevel(config) !== 'free' || asUsual && ctx?.trigger === 'user') return now;
-  return stewardHeardBefore(ctx);
+// Once the person has spoken again, only this turn counts. All of this holds back only what 'free' adds to 'usual': never what he does at 'usual' as well.
+function stewardTurnHeardOutside(ctx, config) {
+  const now = stewardTurnHeardNow(ctx); return now.length || stewardRightsLevel(config) !== 'free' || ctx?.trigger === 'user' ? now : stewardHeardBefore(ctx);
 }
 // All his answers up to and with the one to the last words of the person before these. A turn that was stopped has no stamp, so the marks in memory are asked as well.
 function stewardHeardBefore(ctx) {
@@ -560,10 +562,6 @@ function stewardHeardBefore(ctx) {
   }
   return [...by];
 }
-// What lasts asks at 'free' also when he has heard it from a thread that has read outside (13g and 13p).
-function stewardLastingHeard(toolName, ctx, config) {
-  return ['steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume'].includes(toolName) ? stewardTurnHeardOutside(ctx, config, true) : [];
-}
 // What he had read when he gave the answer before this one.
 function stewardAnswerBefore(ctx) { return (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq))?.steward; }
 async function stewardThreadsOutside(ids) {
@@ -576,8 +574,8 @@ async function stewardThreadsOutside(ids) {
 // 用户亲自敲给线程的话不经过这里(13br),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
-  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...stewardTurnHeardNow(ctx), ...(stewardAnswerBefore(ctx)?.taintedBy || []), ...(stewardRightsNow.getStore() === 'free' ? stewardHeardBefore(ctx) : [])])];
-  return by.length ? { by: ('steward:' + by.join('/')).slice(0, 80), at: nowIso(), turnSeq: 0 } : null;
+  const read = [...new Set([...stewardTurnTaintedBy(ctx), ...(stewardAnswerBefore(ctx)?.taintedBy || [])])].filter(one => one !== 'steward_thread_read'), heard = read.length ? [] : stewardTurnHeardOutside(ctx, { stewardRightsV1: stewardRightsNow.getStore() });   // 4.0, only at 'free': heard from a thread, or some turns ago. A weak mark (06i)
+  return read.length || heard.length ? { by: ((read.length ? 'steward:' : STEWARD_TAINT_HEARD) + (read.length ? read : heard).join('/')).slice(0, 80), at: nowIso(), turnSeq: 0 } : null;
 }
 
 // 129f:管家主动叫人的滚动一小时窗口。与代批那个窗口同一个模具(只在内存、进程重启重新开始数),
@@ -667,21 +665,20 @@ function stewardExemptLiveTurn(liveSessionId, liveInterventionId, liveHead, free
   if (!liveReg) return { live: false, mode: '', taint: { tainted: true, taintBy: 'no_live_turn' } };
   // A turn of Claude Code says it another way: looked at from 'free' on, 'usual' stays as it was.
   const mode = free || typeof liveReg.effectivePermissionMode === 'function' ? stewardLiveTurnPermissionMode(liveSessionId) : '';
-  const sticky = (liveReg.session && liveReg.session.stewardTaint) || (liveHead && liveHead.stewardTaint) || null;
+  const mark = (liveReg.session && liveReg.session.stewardTaint) || (liveHead && liveHead.stewardTaint) || null, sticky = stewardTaintWeak(mark) && stewardFullyAuto(mode) ? null : mark;
   let taint = { tainted: true, taintBy: 'no_live_segments' };
   if (liveReg.liveSegments && typeof liveReg.liveSegments.snapshot === 'function') {
     try { taint = stewardTurnTaint(liveReg.liveSegments.snapshot(), liveInterventionId, sticky); } catch { taint = { tainted: true, taintBy: 'no_live_segments' }; }
   }
   return { live: true, mode, taint };
 }
-// 4.0: what still goes to the person at 'free' when he would say yes by himself (13l). A thread that has read something from outside, or he himself after hearing of it: a plan,
-// and a step that leaves the computer in a way that the ten gates do not know. And when the person has chosen another level while all this was looked at.
+// 4.0: what still goes to the person at 'free' when he would say yes by himself, and would not at 'usual' (13l). A thread that has read something from outside, or he himself after hearing of it: a plan,
+// and a step that leaves the computer in a way that the ten gates do not know.
 async function stewardFreelyStops(ctx, config, o) {
   const where = { missionId: o.sessionId, interventionId: o.interventionId, type: o.type, toolName: o.toolName, tier: o.tier };
-  if (!o.delegated && (o.type === 'plan' || stewardGoesOut(o.toolName, o.input, o.tier, o.likeAuto)) && (stewardTurnHeardOutside(ctx, config, o.likeAuto).length || stewardExemptLiveTurn(o.sessionId, o.interventionId, o.head).taint.tainted !== false)) {
+  if (!o.delegated && (o.type === 'plan' || stewardGoesOut(o.toolName, o.input, o.tier)) && (stewardTurnHeardOutside(ctx, config).length || stewardExemptLiveTurn(o.sessionId, o.interventionId, o.head).taint.tainted !== false)) {
     return stewardFail('propose_required', '这条线程(或者我这一回合)读过外面的内容,这一步由用户自己点头,不要替他拒绝', { ...where, reason: 'heard_outside', delegable: false, blockedBy: 'tainted' });
   }
-  if (stewardRightsLevel(await readConfig()) !== 'free') return stewardFail('propose_required', '刚才核对的时候,用户改了管家权限;这一步先交给用户', { ...where, reason: 'changed_meanwhile' });
   return null;
 }
 // 代批落定之后的审计行。**只放元数据**:类别、判据来源、有没有写理由、窗口里第几次 —— 命令摘录与 riskNote
@@ -962,10 +959,10 @@ async function stewardTaintThread(sessionId, taint) {
   const live = activeChildren.get(String(sessionId || ''));
   if (live) {
     if (!live.session || typeof live.session !== 'object') return false;
-    if (!live.session.stewardTaint) live.session.stewardTaint = taint;
+    live.session.stewardTaint = stewardTaintJoined(live.session.stewardTaint, taint);
     return true;
   }
-  const written = await mutateSession(sessionId, fresh => fresh.stewardTaint ? { abort: true } : void (fresh.stewardTaint = taint), { writer: 'steward_taint' }).catch(() => null);
+  const written = await mutateSession(sessionId, fresh => { const mark = stewardTaintJoined(fresh.stewardTaint, taint); return mark === fresh.stewardTaint ? { abort: true } : void (fresh.stewardTaint = mark); }, { writer: 'steward_taint' }).catch(() => null);
   return Boolean(written && (written.ok || written.value === true));
 }
 function stewardTaintUndeliverable(ctx, sessionId) {

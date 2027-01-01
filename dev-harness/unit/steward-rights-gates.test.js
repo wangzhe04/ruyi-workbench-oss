@@ -34,7 +34,7 @@ const NOWHERE = {
   steward_thread_new: { brief: { userText: 'x' }, cwd: path.join(root, 'gone') }, steward_quick_ask: { question: 'x', cwd: path.join(root, 'gone') }, steward_thread_continue: { sessionId: GONE, message: 'x' }, steward_thread_note: { sessionId: GONE, text: 'x' }, steward_thread_rename: { sessionId: GONE, title: 'x' },
   steward_thread_prioritize: { sessionId: GONE }, steward_thread_stop: { sessionId: GONE }, steward_run_action: { sessionId: GONE, runId: 'run_1', action: 'retry_node', nodeId: 'n' }, steward_skill_toggle: { sessionId: GONE, skills: [] },
   steward_thread_permission: { sessionId: GONE, permissionMode: 'plan' }, steward_schedule_create: { title: 'x', schedule: { kind: 'cron', expr: 'x' }, payload: { kind: 'reminder' } }, steward_schedule_pause: { id: 'sch_x' }, steward_schedule_resume: { id: 'sch_x' }, steward_schedule_run_now: { id: 'sch_x' }, steward_schedule_delete: { id: 'sch_x' },
-  steward_thread_workspace: { sessionId: GONE, cwd: other }, steward_config_set: { patch: { newLook: true } }, steward_decide: { missionId: GONE, interventionId: 'perm_x', action: 'allow' }, steward_thread_memory_set: { sessionId: GONE, give: [{ id: 'x' }] },
+  steward_thread_workspace: { sessionId: GONE, cwd: other }, steward_config_set: { patch: { newLook: true } }, steward_thread_memory_set: { sessionId: GONE, give: [{ id: 'x' }] }, steward_decide: { missionId: GONE, interventionId: 'perm_x', action: 'allow' },
 };
 const ASKS_ALSO_WHEN_SAID = ['steward_thread_workspace', 'steward_config_set', 'steward_decide', 'steward_thread_memory_set'];
 

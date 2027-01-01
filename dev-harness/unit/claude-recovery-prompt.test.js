@@ -22,7 +22,7 @@ async function assemble(session, { message = 'continue', resume = true, missing 
     EventStreamHooks, sessionDeleteTombstones: new Set(), backgroundJobText: job => job.text,
     withBackgroundJobOperation: (_, work) => work({ read: () => session.jobs || [] }),
     attachments: [], cwd: '', downstreamEvent() {}, driverAuto: false, agentTeam: false, executionOwner: {},
-    activeTraceId: '', workspaceTurnBaseline: null, messageMeta: {},
+    activeTraceId: '', workspaceTurnBaseline: null, messageMeta: {}, putIn: [],
   };
   const drain = bracedBlock(source('11-native-tools'), 'EventStreamHooks.drainAgentEnvelopesText =');
   const helpers = ['lastAssistantEngine', 'claudeProviderTailSince', 'buildClaudeRecoveryHistory'].map(name => functionBlock(runtime, name));

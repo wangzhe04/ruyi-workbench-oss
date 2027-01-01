@@ -126,6 +126,8 @@ async function applyConfigPatch(rawBody, options = {}) {
   const looking = options.selectFirstChatProvider === true && MigrationHooks.claudeCodeSought?.();
   if (looking) await looking;   // Otherwise enter the write queue in request order.
   const by = options.by, patched = await mutateConfig(async (current) => {
+    const refusal = options.stops?.(current);   // the steward (13l): may he still, by the settings as they are now? Nobody can change them before this one is stored.
+    if (refusal) throw Object.assign(new Error('the person has changed what the steward may do'), { code: 'steward.stopped', statusCode: 409, refusal });
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     const existing = current.providers || [];

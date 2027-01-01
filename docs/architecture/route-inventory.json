@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T10:45:50.794Z",
+  "generatedAt": "2027-01-01T12:10:45.934Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1306,6 +1306,7 @@
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\net-errors.test.js",
+        "dev-harness\\unit\\steward-rights-commands.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\upload-range.e2e.js"
       ]
@@ -1438,6 +1439,7 @@
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\settings-forms.test.js",
         "dev-harness\\unit\\settings-not-read-yet.test.js",
+        "dev-harness\\unit\\steward-rights-commands.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\usage-ledger.e2e.js",
         "dev-harness\\ux-walkthrough.browser.e2e.js",
@@ -1845,6 +1847,7 @@
         "dev-harness\\unit\\settings-forms.test.js",
         "dev-harness\\unit\\settings-not-read-yet.test.js",
         "dev-harness\\unit\\steward-free-hand.test.js",
+        "dev-harness\\unit\\steward-rights-commands.test.js",
         "dev-harness\\ux-walkthrough.browser.e2e.js",
         "dev-harness\\vision-loop.e2e.js",
         "dev-harness\\voice-learn.e2e.js",
@@ -3093,6 +3096,7 @@
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\new-task.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
+        "dev-harness\\unit\\thread-removal.test.js",
         "dev-harness\\unit\\tool-result-shrink.test.js",
         "dev-harness\\unit\\typing-and-switching.test.js",
         "dev-harness\\upload-range.e2e.js",
@@ -3331,6 +3335,7 @@
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
         "dev-harness\\steward-shell-pixels.browser.e2e.js",
@@ -5180,6 +5185,7 @@
         "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -5271,6 +5277,7 @@
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
+        "dev-harness\\unit\\thread-removal.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\turn-while-it-runs.test.js",
         "dev-harness\\unit\\typing-and-switching.test.js",
@@ -5611,6 +5618,7 @@
         "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -5702,6 +5710,7 @@
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
+        "dev-harness\\unit\\thread-removal.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\turn-while-it-runs.test.js",
         "dev-harness\\unit\\typing-and-switching.test.js",
@@ -5752,6 +5761,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\claude-permission-bridge-mode.e2e.js",
+        "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js"
@@ -5823,7 +5833,9 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
+        "dev-harness\\unit\\thread-removal.test.js",
         "dev-harness\\unit\\threads-deleted-together.test.js"
       ]
     },

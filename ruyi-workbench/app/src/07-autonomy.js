@@ -3135,16 +3135,16 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
-function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] } }) {
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] }, off }) {
   const modeNow = helperPermissionMode(parentSession, config, given);
   let bare = false;
-  const rights = (mode, now) => {
+  const rights = (mode, now, closed) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
     const folders = SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named); bare = folders.bare === true;
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...folders.deny])], hold: folders.hold };
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...(closed || claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })), ...folders.deny])], hold: folders.hold };
   };
-  return { began: rights(given, config), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
+  return { began: rights(given, config, off), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
     check: cliWriteCheck(config, [], async () => ({ session: parentSession, sessionId: parentSession?.id, config: await configAtCall(config, parentSession), given: second.dirs })) };
 }
 
@@ -3248,7 +3248,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
   const second = await claudeFolderRules(SecondFolderHooks.forClaude(parentSession, config), subagentId, cmdLineBudgetFor(fakeClaude ? process.execPath : claude));   // the second folder of the thread (03ab) belongs to its helpers as well
-  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -3262,7 +3261,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   await DesktopHandsHooks.ready?.(config);
-  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
+  // Asked once, for the arguments and for what it is told later (05a), or the two say different things about the desktop tools.
+  const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] });
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second, off });
+  const denied = [...new Set([...grant.deny, ...off, ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
@@ -3343,6 +3345,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
+  let unread = [];   // what was said to the last program and has not certainly reached its model: the next one is told (05a)
   const theirNotes = await secondNotesFor(parentSession, config, workingDir, true);   // of the second folder; Claude Code does not read them itself
   if (ctrl && ctrl.signal) { if (ctrl.signal.aborted) killed = true; else ctrl.signal.addEventListener('abort', onAbort, { once: true }); }
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
@@ -3382,7 +3385,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     // Idle watchdog - a wedged CLI must not hang the whole DAG run forever (per-attempt).
     const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
-    let stdinClosed = false, begun = false;
+    let stdinClosed = false, begun = false; const words = claudePutIn(unread);   // 05a
     const gone = () => letGo !== leaveIt || killed, leaveIt = letGo = () => { if (!rights.guarded()) return false; rights.dispose(); return true; };
     const rights = followClaudeRights(CLAUDE_RIGHTS_HOST, { ...liveRights, write: message => { if (stdinClosed || begun && rights.guarded() && gone()) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
       onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0 || saying !== null, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
@@ -3392,18 +3395,19 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       ending = true; if (!stdinClosed && !saying) rights.end(() => { if (rights.guarded() && gone()) return; stdinClosed = true; try { child.stdin.end(); } catch { /* already closed */ } });
     };
     // What the thread was given or lost meanwhile goes along with the words (13k2). That has to be looked up first; until then nothing else goes and its input stays open.
-    const say = (steers, news) => {
+    const say = news => {
       let delivered = 0;
-      for (const text of steers) {
+      for (const word of words.waiting()) {   // also what the program before this one was given and has not read
         if (stdinClosed || killed || settled) return delivered;
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
-        const envelope = buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')); if (news) envelope.message.content.push({ type: 'text', text: news.text });
+        const { message } = word.envelope, envelope = news ? { ...word.envelope, message: { ...message, content: [...message.content, { type: 'text', text: news.text }] } } : word.envelope;
         try {
           child.stdin.write(JSON.stringify(envelope) + '\n', 'utf8');
           news?.told(); news = null;
-          rights.tookMessage(); delivered += 1;
+          words.written(word.envelope); rights.tookMessage(); delivered += 1;
           lastEventAt = Date.now();
-          onEvent({ type: 'subagent_steered', subagentId, text });
+          if (!word.shown) onEvent({ type: 'subagent_steered', subagentId, text: word.text });
+          word.shown = true;
         } catch { /* the process may have completed between the queue drain and write */ }
       }
       return delivered;
@@ -3411,10 +3415,13 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const drainSteers = () => {
       if (stdinClosed || killed || !begun || typeof getSteer !== 'function') return 0;
       let steers = [];
-      try { steers = (getSteer() || []).map(raw => String(raw || '').trim()).filter(Boolean); } catch { steers = []; }
-      if (!steers.length || !memory) return say(steers, null);
-      const own = saying = (saying || Promise.resolve()).then(() => memory.news()).catch(() => null).then(news => { if (saying === own) saying = null; say(steers, news); if (ending) closeStdin(); });
-      return steers.length;
+      try { steers = getSteer() || []; } catch { steers = []; }
+      steers.forEach((raw, i) => { const text = String(raw || '').trim(); if (text) words.put({ text, own: i >= steers.kept, envelope: buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')) }, true); });   // own: a word of Ruyi (09 nodeSteerDesk)
+      const waiting = words.waiting().length;
+      if (!waiting || saying) return 0;
+      if (!memory) return say(null);
+      saying = memory.news().catch(() => null).then(news => { saying = null; say(news); if (ending) closeStdin(); });
+      return waiting;
     };
     const first = () => { begun = true; memory?.changed(); try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); memory?.handed(); } catch { /* ignore */ } };
     if (!rights.guarded()) first(); else void rights.ready().then(() => memory?.refresh()).then(() => {   // no work before it is sure that it asks; that can last some seconds
@@ -3450,7 +3457,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       if (!line.trim()) return;
       lastEventAt = Date.now();
       const evt = safeJsonParse(line);
-      if (!evt || rights.hear(evt)) return;
+      words.hear(evt); if (!evt || rights.hear(evt)) return;
       for (const ev of parseClaudeEvent(evt)) {
         if (ev.kind === 'text') {
           assistantText += ev.text;
@@ -3488,6 +3495,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     child.stdout.on('data', chunk => { stdoutFeeder.push(chunk); });
     let settled = false;
     const finish = exitCode => { if (settled) return; settled = true; rights.dispose(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null;
+      unread = words.left(exitCode === 0 && !killed && !rights.cut()).filter(word => !word.own);
       if (gotResult && saidSince()) resultText = [resultText, saidSince()].filter(Boolean).join('\n\n');   // it went while it was still saying something
       resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
@@ -3577,6 +3585,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
     ctrl?.signal?.removeEventListener?.('abort', onAbort);
+    for (const { text, state } of unread) onEvent({ type: 'subagent_steer_unread', subagentId, text, maybe: state === 'maybe' });   // nobody is started again
     // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts).
     // No parentSession → nothing to anchor a row to; skip. Zero-token rows are
     // dropped inside appendUsageLedger, so the 'CLI 未找到' early-return above (never reaches here anyway) needs

@@ -6,7 +6,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-lend-')));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const app = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'saveMemory', 'toolCall', 'createSession', 'loadSession', 'mutateSession', 'stewardMutateMemory', 'stewardCheckAction', 'projectKeyForCwd', 'storeThreadMemories', 'loadMemoryRegistry', 'activeChildren', 'RUYI_EVENTS', 'readConfig', 'stewardReplaceDeadDecideActs', 'threadMemoryRev', 'writeConfig', 'stewardCarryTaint', 'deleteMemory'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'saveMemory', 'toolCall', 'createSession', 'loadSession', 'mutateSession', 'stewardMutateMemory', 'stewardCheckAction', 'projectKeyForCwd', 'storeThreadMemories', 'loadMemoryRegistry', 'activeChildren', 'RUYI_EVENTS', 'readConfig', 'stewardReplaceDeadDecideActs', 'threadMemoryRev', 'writeConfig', 'stewardCarryTaint', 'stewardMarkTurnReadThreads', 'deleteMemory'], { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true });
 const HERE = path.join(root, 'here'), THERE = path.join(root, 'there'); fs.mkdirSync(HERE); fs.mkdirSync(THERE);
 const SMEM = n => 'smem_' + String(n).padStart(16, '0'), asked = [];
@@ -242,6 +242,15 @@ test('whether he may give a thread memories is said in one place, the table of r
     g.__word = word; const words = 'table ' + word + ' ' + (++seq), fresh = await thread(), set = await call('steward_thread_memory_set', { sessionId: fresh, give: [{ id: 'units' }] }), along = await call('steward_thread_continue', { sessionId: fresh, message: words, memories: [{ id: 'colour' }] }), opens = await call('steward_thread_new', { brief: { userText: 'new ' + words }, relatedSessionId: id, memories: [{ id: 'units' }] }, { session: wanted('new ' + words) });
     assert.deepEqual([set.ok ? 'do' : set.error, ...[along, opens].map(got => (got.memories?.given.length ? 'do' : got.memories?.skipped[0].reason || JSON.stringify(got)))], want, word); await quiet(fresh); await quiet(opens.sessionId);
   } } finally { app.__eval('stewardRight = globalThis.__right'); } await level('usual');
+});
+
+test('at "free", once a thread has told him something from outside, the rules of "usual" hold: what the person asks for is done, nothing else; and the last look counts', async () => {
+  const hears = with_ => { const at = ctx(with_); app.stewardMarkTurnReadThreads(at, 'outside'); return at; }, set = async (at, more = {}) => { const id = await thread(), done = await app.toolCall('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }], ...more }, at); return done.ok ? 'do' : done.reason || done.error; };
+  await level('free'); try { says = { asked: true, answered: true }; assert.equal(await set(ctx()), 'do'); const count = asked.length; assert.equal(await set(hears(), { userQuote: '给它季报的单位' }), 'do'); assert.equal(asked.length, count + 1, 'the person was asked for in the message');
+    says = { asked: false, answered: true }; assert.equal(await set(hears()), 'confirm_required'); assert.equal(await set(hears({ trigger: 'inbox' })), 'confirm_required', 'not while the person is away'); assert.equal(await set(ctx()), 'do', 'without it he does it');
+    // The person takes his rights back while the thread is looked up: the last look sees it.
+    app.__eval('globalThis.__needs = stewardMemoryNeedsPerson; stewardMemoryNeedsPerson = async (...args) => { const out = await globalThis.__needs(...args); await globalThis.__then?.(); return out; }'); const g = app.__eval('globalThis'); g.__then = async () => { g.__then = null; await level('careful'); };
+    try { assert.equal(await set(ctx()), 'changed_meanwhile'); } finally { app.__eval('stewardMemoryNeedsPerson = globalThis.__needs'); } } finally { await level('usual'); says = { asked: false, answered: true }; }
 });
 
 test('a button names what he asked for and what does not go; an argument that nobody knows makes it none; what the inbox brought from outside is said on it', async () => {

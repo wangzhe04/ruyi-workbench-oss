@@ -1197,7 +1197,7 @@ const MCP_TOOLS = [
         attachments: { type: 'array', maxItems: 12, description: '本次用户上传的附件记录(id/name)。仅目标空闲、可起新回合时支持;执行中、排队或待决时拒绝整次递送,不丢附件,等空闲再试。服务端重新核对文件存在及上传目录,不使用传入 path。', items: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } } },
         answerBasis: {
           type: 'object', additionalProperties: false,
-          description: '【只在代答时给】用户不在跟前、而目标线程正挂着一道给用户的提问时,这句话会被当成用户的答案答进去(通道 ①)。那种情况下必须说清答案的出处,否则一律转给用户。出处两种,给一种就够,都会被服务端核实:记忆条目 id(回库里查,必须仍有效)、委托书原文片段(逐字比对)。用户就在跟前时不用给 —— 那时递的是他的原话。',
+          description: '【只在代答时给】用户不在跟前、而目标线程正挂着一道给用户的提问时,这句话会被当成用户的答案答进去(通道 ①)。那种情况下必须说清答案的出处,否则一律转给用户(「放手」时没有出处就算你自己的判断,在 judgement 里写明理由)。出处两种,给一种就够,都会被服务端核实:记忆条目 id(回库里查,必须仍有效)、委托书原文片段(逐字比对)。用户就在跟前时不用给 —— 那时递的是他的原话。',
           properties: {
             memoryIds: { type: 'array', items: { type: 'string' }, description: '管家记忆条目 id(steward_memory_search 的 entries[].id)。必须真实存在、没被否决、没过期;编造的 id 会被当场驳回。' },
             briefQuote: { type: 'string', description: '目标线程委托书里【用户原话】的片段,逐字照抄(至少 8 个字);你自己补充的目标、约束不算。服务端按原文比对,改述、概括、翻译都不算。' },
@@ -1261,7 +1261,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_decide',
-    description: '替用户答复一条线程的待决(权限请求 permission / 提问 question / 计划 plan / 任务池 pool)。放行范围由【目标线程自己的权限档】决定,你没有独立档位:每步都问/只做计划 -> 一律只提议;改文件不问 -> 可放行 read/edit 级请求,交给你管的线程里还可放行「智能自动」本来就不会问的命令(列目录、跑测试这类);智能自动和全自动 -> 一般权限请求可代答，特殊操作按下方代批规则核对。命令是拼接、编码或求值出来的(看不出真正要跑什么),不在五类里也一样只能交给用户。新的付费生成(media_generate 不带 taskId,会向服务商计费)在任何档位都只能交给用户(blockedBy paid_generation);带 taskId 的续取不受此限。不该由你答的会返回 {ok:false,error:"propose_required",reason},此时【不要重试】,把这件事作为提议交给用户按。永久豁免(对外发送/支付/安装卸载/系统设置/关机格式化等不可撤销且外溢的动作)默认返回 propose_required。**拒绝类(action:deny / reject)不受上面这些闸限制**:拒绝只会让事情少发生,任何权限档、命中永久豁免的待决都可以直接拒(仍记决策日志);放行类(allow / approve / answer)一个字不松。代批例外:线程此刻按「智能自动」或「全自动」在跑、用户没说过这条别管(不论是你开的、定时任务开的还是用户自己开的),命令正文命中的是删数据/关程序/装卸载/推送远端/对外发送这几类里的非底线项(关机、格式化、改注册表、发邮件、支付等底线项永远不代批),全文须短于 1200 字(就是你看到的命令摘录,看不全不准批),删数据类的目标是相对路径(写了盘符、以 / 开头、~、$env:、%变量% 的一律不代批),命令里没有拼接/编码/求值这类间接构造,且你在 riskNote 里写了理由 —— 这时你可以判断后替用户放行。【只有】当这条命令明显是在做线程受托的那件事、只动它自己的工作文件夹、不碰密钥与凭据、推送或发送的目标正是任务里点名的那一个时才代批;拿不准就不代批,交给用户。推送远端/对外发送类在线程读过网页或外部工具结果之后一律不代批,每小时最多代批 60 次。不满足时工具会拒绝并在 blockedBy 里说是哪一条(switch_off 开关关/mode 线程当前不是智能自动或全自动/not_watched 用户说过这条别管/floor 含底线项/scan_limit 命令超过摘录长度或没扫全,你看不全/indirect_command 命令是拼接、编码或求值出来的,判不出真正要跑什么/absolute_target 删数据的目标写了绝对或家目录路径/tainted 读过外部内容/risk_note 没写理由/hourly_cap 本小时已满),此时不要重试、不要改写 riskNote 再试,把它作为提议交给用户按。代批成功会返回 exemptDelegation,工作台会给用户出一行回执、理由记进行动流水。何时用:收件箱出现 needs_you 且目标线程权限允许你代答 —— 智能自动和全自动线程的权限请求交给你审核,每条都要表态(放行、拒绝,或工具挡回 / 确实判断不了时交给用户并说清卡在哪),不要只说一句留给你。何时别用:你拿不准用户意图时——宁可提议。expectedVersion 省略则用当前版本(并发改动会返回 version_conflict,属正常,重读后再决定)。',
+    description: '替用户答复一条线程的待决(权限请求 permission / 提问 question / 计划 plan / 任务池 pool)。先看提示词里的「管家权限」:「谨慎」-> 放行一律只提议;「放手」-> 每步都问的线程也归你,范围以那一段为准;没有那一段就是「照现在」,放行范围由【目标线程自己的权限档】决定:每步都问/只做计划 -> 一律只提议;改文件不问 -> 可放行 read/edit 级请求,交给你管的线程里还可放行「智能自动」本来就不会问的命令(列目录、跑测试这类);智能自动和全自动 -> 一般权限请求可代答，特殊操作按下方代批规则核对。命令是拼接、编码或求值出来的(看不出真正要跑什么),不在五类里也一样只能交给用户。新的付费生成(media_generate 不带 taskId,会向服务商计费)在任何档位都只能交给用户(blockedBy paid_generation);带 taskId 的续取不受此限。不该由你答的会返回 {ok:false,error:"propose_required",reason},此时【不要重试】,把这件事作为提议交给用户按。永久豁免(对外发送/支付/安装卸载/系统设置/关机格式化等不可撤销且外溢的动作)默认返回 propose_required。**拒绝类(action:deny / reject)不受上面这些闸限制**:拒绝只会让事情少发生,任何权限档、命中永久豁免的待决都可以直接拒(仍记决策日志);放行类(allow / approve / answer)一个字不松。代批例外:线程此刻按「智能自动」或「全自动」在跑(「放手」时每步都问和改文件不问的也算)、用户没说过这条别管(不论是你开的、定时任务开的还是用户自己开的),命令正文命中的是删数据/关程序/装卸载/推送远端/对外发送这几类里的非底线项(关机、格式化、改注册表、发邮件、支付等底线项永远不代批),全文须短于 6000 字(就是你看到的命令摘录,看不全不准批),删数据类的目标是相对路径(写了盘符、以 / 开头、~、$env:、%变量% 的一律不代批),命令里没有拼接/编码/求值这类间接构造,且你在 riskNote 里写了理由 —— 这时你可以判断后替用户放行。【只有】当这条命令明显是在做线程受托的那件事、只动它自己的工作文件夹、不碰密钥与凭据、推送或发送的目标正是任务里点名的那一个时才代批;拿不准就不代批,交给用户。推送远端/对外发送类在线程读过网页或外部工具结果之后一律不代批,「照现在」时每小时最多代批 60 次(「放手」不计数)。不满足时工具会拒绝并在 blockedBy 里说是哪一条(switch_off 开关关/mode 线程当前不是智能自动或全自动/not_watched 用户说过这条别管/floor 含底线项/scan_limit 命令超过摘录长度或没扫全,你看不全/indirect_command 命令是拼接、编码或求值出来的,判不出真正要跑什么/absolute_target 删数据的目标写了绝对或家目录路径/tainted 读过外部内容/risk_note 没写理由/hourly_cap 本小时已满);reason 是 persons_own 的每次都归用户,shown_in_part 是你只看得到一部分,changed_meanwhile 是用户刚改了你的权限),此时不要重试、不要改写 riskNote 再试,把它作为提议交给用户按。代批成功会返回 exemptDelegation,工作台会给用户出一行回执、理由记进行动流水。何时用:收件箱出现 needs_you 且目标线程权限允许你代答 —— 智能自动和全自动线程的权限请求交给你审核,每条都要表态(放行、拒绝,或工具挡回 / 确实判断不了时交给用户并说清卡在哪),不要只说一句留给你。何时别用:你拿不准用户意图时——宁可提议。expectedVersion 省略则用当前版本(并发改动会返回 version_conflict,属正常,重读后再决定)。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['missionId', 'interventionId', 'action'],
       properties: {
@@ -1504,7 +1504,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_config_get',
-    description: '读如意的配置快照(掩码后,不是本次执行模型身份)。何时用:用户问「默认模型配了什么/管家多久看一次/并发几条」,或你要改设置前先确认当前值。何时别用:密钥、数据目录、命令与桌面工具放行这些【禁止经管家】的键读不到——它们只会出现在 omitted[] 里(连掩码值都不给),别再换个名字试第二遍。返回 {ok,values,tiers,help,omitted,settings}:settings 逐键说明作用域和生效时机；tiers 逐键给出 free(可直接改)/confirm(要用户按按钮)两档,help 逐键一句「是什么、单位、范围」,omitted 里的键是 forbidden。',
+    description: '读如意的配置快照(掩码后,不是本次执行模型身份)。何时用:用户问「默认模型配了什么/管家多久看一次/并发几条」,或你要改设置前先确认当前值。何时别用:密钥、数据目录、命令与桌面工具放行这些【禁止经管家】的键读不到——它们只会出现在 omitted[] 里(连掩码值都不给),别再换个名字试第二遍。返回 {ok,values,tiers,help,omitted,settings,rights}:settings 逐键说明作用域和生效时机；tiers 按【现在的管家权限】逐键给出 free(可直接改)/confirm(要用户点头)两档；rights 说现在是哪一档、几个单独开关此刻实际算开还是关(values 里的是存着的值,「谨慎」「放手」时以 rights 为准),help 逐键一句「是什么、单位、范围」,omitted 里的键是 forbidden。',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -1515,7 +1515,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_config_set',
-    description: '改如意的设置。绝大多数运行参数都能改(一百多个键),三级分级由 steward_config_get 的 tiers 逐键给出:free 级(界面语言/主题/风格、管家自己的节流、各种等待时长、显示与启停整洁度)直接生效;confirm 级(主端点与模型、子代理与语音端点、MCP 连接器与浏览器目标、新线程默认权限、管家总开关与自理清单、引擎与上下文旋钮、并发上限、模型清单、调度器与安静卡、管家注意力面)要用户点头:他在这条消息里亲口要改的,带上 userQuote 直接生效;否则返回 propose_required,放进 acts 由他按。其中连接器清单、浏览器目标、管家开关与自理清单、默认权限只认亲手按;forbidden 级(任何密钥/token、数据目录与工作区围栏、命令与桌面工具放行、提示词注入面、代批开关、簿记)整份拒绝 steward.forbidden,一个键都不写。改之前先 steward_config_get 看当前值与 help(每个键一句「是什么、单位、范围」)。何时用:用户明确说了要改某个设置。何时别用:① 不要为了绕开某条限制去改设置;② steward.forbidden【不要重试】,把话说给用户听;③ 值被 sanitize 判非法会回 invalid_request 并列出键名,换合法值再来。整份原子:任一键不合格就零写入。返回 {ok,applied,tiers,receipt,undoRef}，仅真实 receipt 表示已保存；说明对象、范围、实际值和时机。只改这条任务模型时，用 open_thread 导航到指定任务的顶部模型菜单，绝不改全局默认模拟；强弱或范围不清就先问。新任务默认需明确选择。stewardNotifyPerHour 是主动通知总上限，没有错误豁免，不能把调低它说成「只减少普通提醒、错误保留」；先说明限制和核对范围。权限含糊不推导为扩大权限。',
+    description: '改如意的设置。绝大多数运行参数都能改(一百多个键),三级分级由 steward_config_get 的 tiers 逐键给出,它已按现在的管家权限算好,与下面不同时以它为准(「谨慎」样样先问;「放手」只有少数几项还要问)。「照现在」时:free 级(界面语言/主题/风格、管家自己的节流、各种等待时长、显示与启停整洁度)直接生效;confirm 级(主端点与模型、子代理与语音端点、MCP 连接器与浏览器目标、新线程默认权限、管家总开关与自理清单、引擎与上下文旋钮、并发上限、模型清单、调度器与安静卡、管家注意力面)要用户点头:他在这条消息里亲口要改的,带上 userQuote 直接生效;否则返回 propose_required,放进 acts 由他按。其中连接器清单、浏览器目标、管家开关与自理清单、默认权限只认亲手按;forbidden 级(任何密钥/token、数据目录与工作区围栏、命令与桌面工具放行、提示词注入面、代批开关、簿记)整份拒绝 steward.forbidden,一个键都不写。改之前先 steward_config_get 看当前值与 help(每个键一句「是什么、单位、范围」)。何时用:用户明确说了要改某个设置。何时别用:① 不要为了绕开某条限制去改设置;② steward.forbidden【不要重试】,把话说给用户听;③ 值被 sanitize 判非法会回 invalid_request 并列出键名,换合法值再来。整份原子:任一键不合格就零写入。返回 {ok,applied,tiers,receipt,undoRef}，仅真实 receipt 表示已保存；说明对象、范围、实际值和时机。只改这条任务模型时，用 open_thread 导航到指定任务的顶部模型菜单，绝不改全局默认模拟；强弱或范围不清就先问。新任务默认需明确选择。stewardNotifyPerHour 是主动通知总上限，没有错误豁免，不能把调低它说成「只减少普通提醒、错误保留」；先说明限制和核对范围。权限含糊不推导为扩大权限。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['patch'],
       properties: {
@@ -1543,7 +1543,7 @@ const MCP_TOOLS = [
         scope: { type: 'string', enum: ['application', 'new_threads', 'thread'], description: '作用域。thread 不写全局，返回对应任务的设置入口；new_threads 仅新任务引擎默认。permissionMode 是全局缺省，未单独设置权限的已有任务也跟随。' },
         sessionId: { type: 'string', description: '仅此任务时指明目标；此工具不改线程模型，打开该任务顶部模型菜单。' },
         expected: { type: 'object', description: '可选。改前读到的现值，键必须与 patch 相同；落盘锁内不一致则整份 config.conflict，撤销不得覆盖后来修改。' },
-        undo: { type: 'boolean', description: '回执撤销入口使用；只允许 free 设置，必须带 expected，不因用户按下就放开 confirm 设置。' },
+        undo: { type: 'boolean', description: '回执撤销入口使用；必须带 expected。free 设置可直接撤；别的只有用户按下那张回执时才撤。' },
         basis: { type: 'object', description: '可选。依据(收件箱事件 seq / 记忆条目 id),进决策日志。' },
       },
     },

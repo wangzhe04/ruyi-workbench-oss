@@ -60,7 +60,7 @@ import { stewardEngineReady } from './steward-conversation.js';   // 走查 U12�
 // （全站唯一跳出式浮层：不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套。
 // 单开一条 import 行是刻意的：steward-board.static D4 逐字钉着上面那两行 steward-drawer 导入的写法，
 // 而 D4 要守的是「动作走抽屉同一段原语」这件事，不该为一次收编去动它（32 号文 §4 纪律 5）。
-import { confirmDanger } from './confirm-panel.js'; import { draftsOf } from './composer-drafts.js';
+import { confirmDanger } from './confirm-panel.js'; import { draftsOf } from './composer-drafts.js'; import { notePutAway } from './new-task.js';
 import { createHitRows, createRailSearch, nameGuess, railSearchFilter, searchLines } from './rail-search.js';
 // 121 走查1-②：行尾那枚「⋯」点开的是【同一份】动作表，开合走两壳共用的浮层原语（layer 模式：
 // 不新建 .popover、不外挂 body，节点与挂载点都是行上现成的那两个）—— Esc／点外／同一时刻只允许
@@ -291,7 +291,7 @@ function quietCalls(api, t, stopSteward, removeThreads) {
   return { stopSteward, remove: removeThreads, sure: names => confirmDanger({ name: 'threadsDelete', bodyParams: { n: names.length }, listItems: [...names.slice(0, 12), ...(names.length > 12 ? [t('rail.pick.more', { n: names.length - 12 })] : [])] }),
     attach: (id, task, from) => member('attach', id, task, from), detach: (id, task) => member('detach', id, task), dissolve: (task, title) => post('/api/missions/' + encodeURIComponent(task) + '/threads', { action: 'dissolve', title }),
     unsent: id => Boolean(draftsOf(doc()?.getElementById('promptInput'))?.unsent(id)),
-    archive: (sessionIds, archived, alone) => post('/api/session/archive', { sessionIds, archived, ...(alone && { alone }) }), archived: more => api('/api/missions?limit=200&archived=only&older=' + more),
+    archive: async (sessionIds, archived, alone) => { const got = await post('/api/session/archive', { sessionIds, archived, ...(alone && { alone }) }); notePutAway([...got.done, ...got.same || []], archived); return got; }, archived: more => api('/api/missions?limit=200&archived=only&older=' + more),
     make: async title => (await post('/api/missions', { title })).mission.missionId,
     seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }),
     stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),

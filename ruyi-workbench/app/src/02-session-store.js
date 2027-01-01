@@ -2068,14 +2068,29 @@ const sessionSeenHighWater = new Map();
 // (rebaseStaleSessionBody), and here what belongs to them: without the number the thread would count as put away again, and as not gone on since.
 const sessionRoundHighWater = new Map();
 const SESSION_ROUND_FIELDS = ['turnSeq', 'seenTurnSeq', 'stewardLastTurn', 'stewardTaint', 'claudeSessionId', 'claudeSessionRouteKey', 'claudeSessionRequestedModel', 'claudeSessionModel', 'claudeSessionCwd', 'claudeMemoryTold', 'injectedIndexHash'];
-async function sessionCatchUpRound(session) {
-  if (!((Number(session.turnSeq) || 0) < sessionRoundHighWater.get(session.id))) return false;
+// The head on the disk, if a later round stands there than this copy has; {} if there is none to ask, then what this process remembers counts. undefined: this copy has
+// the latest. null: nobody is ahead of it, so it is no old copy, although the process remembers a later round (sessionOlderFile).
+async function sessionLaterRound(session) {
+  const round = Number(session.turnSeq) || 0;
+  if (!(round < sessionRoundHighWater.get(session.id))) return undefined;
   const now = safeJsonParse(await readForUpdate(sessionPath(session.id), () => readSessionHeadText(session.id)), null);
-  if (now?.id !== session.id || !(Number(now.turnSeq) > (Number(session.turnSeq) || 0))) return false;
-  for (const field of SESSION_ROUND_FIELDS) if (now[field] === undefined) delete session[field]; else session[field] = now[field];
-  logEvent({ kind: 'session_stale_round_kept', sessionId: session.id, turnSeq: session.turnSeq });
-  return true;
+  if (now?.id !== session.id) return {};
+  if (Number(now.turnSeq) > round) return now;
+  sessionOlderFile(now); return null;
 }
+// `now` is the head as it is on the disk, and nobody is writing. If the process remembers a later round or a later rewind than that, an older file was put in the place
+// of this thread's while the program runs (a copy from another day). What came later is not about that file. Taken for a fact it would make an old copy of every save: the
+// model would not get the new words, or nothing would be saved any more, and the new answers would count as seen and the thread as put away.
+function sessionOlderFile(now) {
+  const id = now.id, last = Number(now.turnSeq) || 0, gen = Number(now.rewindGen) || 0, seen = Number(now.seenTurnSeq);
+  if (!(last < sessionRoundHighWater.get(id) || gen < sessionRewindGenHighWater.get(id))) return;
+  if (sessionRoundHighWater.has(id)) sessionRoundHighWater.set(id, last);
+  if (gen) sessionRewindGenHighWater.set(id, gen); else sessionRewindGenHighWater.delete(id);
+  if (sessionSeenHighWater.get(id) > last) if (seen >= 0) sessionSeenHighWater.set(id, seen); else sessionSeenHighWater.delete(id);
+  notePlace(id, { archivedTurnSeq: now.archivedTurnSeq ?? null, missionId: now.missionId });   // for the copies that were read before this moment
+  logEvent({ kind: 'session_older_file_taken', sessionId: id, turnSeq: last, rewindGen: gen });
+}
+function sessionTakeFields(session, now, fields) { for (const field of fields) if (now[field] === undefined) delete session[field]; else session[field] = now[field]; }
 // 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
 // list again by itself (sessionMeta says which). missionId is the task it belongs to (moveThreadToMission). Both are written into the head at once, also while
 // the thread runs, and noted here: a copy that was read before and is saved later (the running round holds one) takes the note, and does not take it back.
@@ -4025,9 +4040,9 @@ function noteOthersInFolder(summary, folder, workingDir) {
   return summary;
 }
 
-// 插话的标记。unheard:引擎还没读到(05)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
-const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
-const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 插话的标记。unheard:true 是引擎没有读到;'maybe' 是给过程序、不知道模型读到没有(05a claudePutIn)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用;heardMaybe:那之前就可能给过一次。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { const maybe = row.unheard === 'maybe'; delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) { row.heardIn = turnSeq; if (maybe) row.heardMaybe = true; } } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; } };
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
 const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
@@ -4621,6 +4636,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
   if (session.id == null) session.id = id;
   ProgressLedger.note(session, ProgressLedger.look(session), writeSeqAtRead);
   setSessionPrefixCache(session, session.prefixCache);
+  if (session.id === id && sessionDiskWriteSeqOf(id) === writeSeqAtRead && !sessionWriteChains.has(id)) sessionOlderFile(session);   // read and still so: nobody wrote since, nobody is writing
   // 107-F7b:读到的撤回代数低于进程内高水位 = 这次读恰好落在「撤回已抬水位、它那一存还没落盘」的窗口里
   // (saveSession 抬水位与入链是同一拍,所以此刻撤回那一存一定已经在写链里)。拿着这份旧副本出去的人,
   // 它之后的每一次 save 都会被代数闸丢掉 —— 对撤回【之后】才来读的人,这就是凭空丢数据。所以不交出去:
@@ -4787,7 +4803,7 @@ function rebuildSessionHead(id) {
     if (!permission && !steward) head.permissionMode = 'default';
     const highest = rows => rows.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), 0);
     // 下一问的编号不能和说过的、撤回过的任何一轮相同(检查点按它认);撤回代数低于进程里的高水位,之后的每一次保存都会被当成旧副本丢掉。
-    head.turnSeq = Math.max(Number(head.turnSeq) || 0, highest(said.entries), highest(await journalReadIndex(id).catch(() => null) || []));
+    head.turnSeq = Math.max(Number(head.turnSeq) || 0, highest(said.entries), highest(await journalReadIndex(id).catch(() => null) || []), sessionRoundHighWater.get(id) || 0);
     // The same for what it is given to remember: as it was stored last, or as the head still says it. If neither, what was taken away is not known, and it gets nothing.
     const stored = threadMemoryStored.get(id), memory = !!stored || typeof front.memoriesExplicit === 'boolean' && Array.isArray(front.memories) && Array.isArray(front.memoryExclusions);
     if (stored || !memory) putThreadMemory(head, stored || THREAD_MEMORY_NONE);
@@ -4846,17 +4862,25 @@ async function loadSessionDamagedHead(id, repaired = 0) {
   dropSessionBodyState(id);
   return loadSessionV1Backup(id, backup, bodies, seenAt);
 }
-// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件里的回合数与接续位置跟着走 ——
+// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件之后撤回过的,只认正文:它更短,却是新的。旧文件里的回合数与接续位置跟着走 ——
 // 回合数不跟,下一问会和已经说过的一轮同号,撤回时一起被撤掉;接续位置不跟,下一回合会把转换之后的话再给模型抄一遍。
 async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const backup = record === undefined ? await readSessionV1BackupRecord(id) : record;
   if (!backup || backup.unreadable) return null;
   const parsed = safeJsonParse(backup.text, null);
   if (!sessionV1BackupShape(parsed, id)) return null;
+  const rewound = (sessionRewindGenHighWater.get(id) || 0) > (Number(parsed.rewindGen) || 0) && !!bodies[0] && !bodies[0].corrupt && bodies[0].entries.length > 0;
   const longer = (body, own) => body && !body.corrupt && body.entries.length > (own || []).length ? body.entries : null;
   const said = longer(bodies[0], parsed.messages), told = bodies[0] && !bodies[0].corrupt ? longer(bodies[1], parsed.providerHistory) : null;
   if (said) { parsed.messages = said; parsed.turnSeq = said.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), Number(parsed.turnSeq) || 0); }
   if (told) { parsed.providerHistory = told; delete parsed.providerHistoryCursor; }
+  if (rewound) {
+    parsed.messages = bodies[0].entries; parsed.providerHistory = bodies[1] && !bodies[1].corrupt ? bodies[1].entries : [];
+    if (parsed.providerHistory.length) delete parsed.providerHistoryCursor; else parsed.providerHistoryCursor = 0;   // 撤回把给模型的那一份清空,下一回合从会话里重抄
+  }
+  // 进程里记着的回合数与撤回代数同此:低于它们,接下来的存盘会被当成旧副本(见 rebuildSessionHead)。
+  parsed.turnSeq = Math.max(Number(parsed.turnSeq) || 0, sessionRoundHighWater.get(id) || 0);
+  if (sessionRewindGenHighWater.get(id)) parsed.rewindGen = Math.max(Number(parsed.rewindGen) || 0, sessionRewindGenHighWater.get(id));
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
@@ -5038,11 +5062,10 @@ async function saveSession(session, opts) {
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
-    if (state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory, (Number(session.turnSeq) || 0) < sessionRoundHighWater.get(id))) {
-      payload = buildHeadPayload();
-      metaSnapshot = sessionMeta(session);
-    }
-    if (!rewindBump && await sessionCatchUpRound(session)) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
+    const later = rewindBump ? undefined : await sessionLaterRound(session);
+    const rebased = state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory, Boolean(later));
+    if (later?.id) { sessionTakeFields(session, later, SESSION_ROUND_FIELDS); logEvent({ kind: 'session_stale_round_kept', sessionId: id, turnSeq: session.turnSeq }); }
+    if (rebased || later !== undefined) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
     const msgPlan = state && state.bodiesOk ? planSessionBodyAppend(messages, state.msg) : null;
     const provPlan = state && state.bodiesOk ? planSessionBodyAppend(providerHistory, state.prov) : null;
     if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
@@ -5384,7 +5407,7 @@ function sanitizeImportedSessionMessages(raw) {
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
     // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
-    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
+    .map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 // 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
@@ -7793,7 +7816,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
   const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
   // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
-  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // A sequence gap can be a checkpoint explicitly kept in a previous rewind.
   const discarded = new Set();
   let unnumbered = false;

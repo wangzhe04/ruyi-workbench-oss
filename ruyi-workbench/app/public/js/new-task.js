@@ -6,6 +6,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { sessionHeadTitle } from './thread-facts.js';
+import { workspaceKey } from './util.js';
 
 export const NEW_TASK = 'new-task';
 export const newTaskOpen = () => state.newTask === true && !state.currentSession;
@@ -26,8 +27,9 @@ export async function threadForTask() {
 // What is being chosen for a thread, or for the new task (NEW_TASK), and is not saved yet. A message to it waits for that: it is to be answered by the model, with the
 // rights and in the folder on the page. Where that could not be saved it has been said on the spot, and the message stays in the box.
 const choices = new Map();
+let count = 0; export const choicesMade = () => count;   // since the page came up
 export function choosing(id, work) {
-  const one = Promise.resolve(work).then(Boolean, () => false); choices.set(id, (choices.get(id) || new Set()).add(one));
+  count += 1; const one = Promise.resolve(work).then(Boolean, () => false); choices.set(id, (choices.get(id) || new Set()).add(one));
   void one.then(() => { for (const [key, of] of choices) if (of.delete(one) && !of.size) choices.delete(key); });
   return work;
 }
@@ -37,17 +39,34 @@ export const choicesSaved = async (id = draftId()) => (await Promise.all([...cho
 export function untouched(row, openedBy = () => '') {
   const said = Array.isArray(row?.messages) ? row.messages.length : row?.messageCount;
   return Boolean(row?.id) && said === 0 && !row.turnSeq && !sessionHeadTitle(state.displayTitles, row, '') && !row.pinned && !row.relatedSessionId && !row.mission && !row.brief && row.kind !== 'mission' && row.kind !== 'steward' && !row.rawKind
-    && !['steward', 'schedule'].includes(row.origin || openedBy(String(row.id)));
+    && !['steward', 'schedule'].includes(row.origin || openedBy(String(row.id))) && !putAway(row);
+}
+// Put away by the person: a whole thread has the round at which that was, and its next one ends it (02 sessionMeta); a row of the list has the word.
+const putAway = row => (Number.isSafeInteger(row.archivedTurnSeq) ? (Number(row.turnSeq) || 0) <= row.archivedTurnSeq : row.archived === true);
+// The list on the left has put these away, or back: what this page holds of them knows it at once.
+export function notePutAway(ids, away) {
+  for (const row of [...state.sessions || [], state.currentSession]) if (row && ids.includes(row.id)) Object.assign(row, { archived: away, archivedTurnSeq: away ? Number(row.turnSeq) || 0 : undefined });
+}
+// It works in another folder than a new task would, or its memories were chosen: the next task is not to get them without being asked.
+export function ownPlace(row) {
+  const usual = state.config?.defaultWorkspace || state.status?.homeDir || '';
+  return Boolean(row.cwd && usual && workspaceKey(row.cwd) !== workspaceKey(usual) || row.memoriesExplicit || row.memoryPins?.length || row.memoryExclusions?.length);
 }
 
-// blank(): shows the page without a thread; on it, it gives up the thread that is being opened. waits(): something is written or added for the new task.
-export function createNewTask({ blank, open, focus = () => {}, waits = () => false, openedBy }) {
+// blank(): shows the page without a thread; on it, it gives up the thread that is being opened. waits(): something is written or added for the new task; begun(id): for that thread.
+export function createNewTask({ blank, open, focus = () => {}, waits = () => false, begun = () => false, openedBy }) {
   return async function newTask() {
     const now = state.currentSession, free = row => untouched(row, openedBy), leaving = state.sessionRemoval?.pending;
-    if (!state.openingThread && (newTaskOpen() || now && !state.streaming && free(now))) { focus(); return null; }
-    const empty = !state.openingThread && !waits() && (state.sessions || []).filter(row => free(row) && row.id !== now?.id && !leaving?.has?.(row.id)).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0];
-    // The list can be older than the thread: in another window somebody may have written in it, or taken it away.
-    const still = empty && await api('/api/sessions/' + encodeURIComponent(empty.id)).then(answer => free(answer.session), () => false);
+    if (!state.openingThread && (newTaskOpen() || now && !state.streaming && free(now))) {
+      focus(); if (!now) return null;
+      const away = await api('/api/sessions/' + encodeURIComponent(now.id)).then(({ session }) => putAway(session), () => false);   // put away in another window
+      if (away && state.currentSession?.id === now.id && !state.openingThread && !state.streaming && !begun(now.id)) { await blank(); focus(); }
+      return null;
+    }
+    const empty = !state.openingThread && !waits() && (state.sessions || []).filter(row => free(row) && !ownPlace(row) && row.id !== now?.id && !leaving?.has?.(row.id)).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0];
+    // The list can be older than the thread, and does not say everything: somebody may have written in it in another window, or given it folders or memories.
+    const still = empty && await Promise.all([api('/api/sessions/' + encodeURIComponent(empty.id)), api('/api/session/second-folder?' + new URLSearchParams({ sessionId: empty.id }))])
+      .then(([{ session }, { folders }]) => free(session) && !ownPlace(session) && !folders?.length, () => false);
     if (empty && (state.currentSession?.id !== now?.id || state.openingThread)) return null;   // another one was chosen meanwhile
     if (still) { try { await open(empty.id); } catch { await blank(); } } else await blank();
     if (!still || newTaskOpen() || state.currentSession?.id === empty.id) focus();

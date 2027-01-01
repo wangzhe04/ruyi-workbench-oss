@@ -258,8 +258,11 @@ try {
     }
     return null;
   };
-  const relayViaTool = (sessionId, message) => request('POST', '/api/steward/act',
-    { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId, message } } }, hdr);
+  // 4.0:按钮带着它是对哪道题说的(做成按钮时它在等的那一道);没有题就不带,那时线程若在等回答会被退回。
+  const relayViaTool = async (sessionId, message) => {
+    const q = (await pendingOf(sessionId)).find(iv => iv.type === 'question');
+    return request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId, message }, ...(q ? { asks: { id: q.id, version: q.interventionVersion || 0 } } : {}) } }, hdr);
+  };
 
   /* ═════════ (A) answer 通道 ═════════ */
   console.log('── (A) answer 通道:线程在等回答时,递话 = 回答 ──');

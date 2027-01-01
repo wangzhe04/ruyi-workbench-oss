@@ -31,11 +31,16 @@ test('typed words do not answer a question the person has not seen', async () =>
   }
 });
 
-test('they do once it was on the page, and a button of the steward does as before', async () => {
-  for (const act of [{ typed: true, asked: ['q_delete'] }, {}]) {
+test('they do once it was on the page, and a button of the steward that was made for this question', async () => {
+  for (const act of [{ typed: true, asked: ['q_delete'] }, { asks: { id: 'q_delete', version: 0 } }]) {
     s.stewardRunAct.seen = null;
     assert.equal((await send(act)).channel, 'answer');
     assert.equal(s.stewardRunAct.seen.interventionId, 'q_delete');
+  }
+  // One that was made while the thread asked nothing, or for another question, answers none (4.0).
+  for (const [act, error] of [[{}, 'thread.waits_answer'], [{ asks: { id: '' } }, 'thread.waits_answer'], [{ asks: { id: 'q_other', version: 0 } }, 'question_changed']]) {
+    s.stewardRunAct.seen = null;
+    assert.equal((await send(act)).error, error); assert.equal(s.stewardRunAct.seen, null, 'nothing was answered');
   }
 });
 

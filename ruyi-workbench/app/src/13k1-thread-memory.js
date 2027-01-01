@@ -192,15 +192,20 @@ function planThreadMemory({ session, cwd, registry }, choices, { give = [], take
 }
 // May he do these steps himself? The table of rights says it (06i STEWARD_RIGHTS.memory), for the tool, for a list with a message and for one with a new thread.
 // null: yes. Otherwise the reason why the person has to press a button that lists them:
-//   read_from_outside   he has read something from outside in this turn or for his answer before it
-//   ask_first           careful: always. usual: unless the person said it: in this message (13p1 looks), or the turn is the person's and the thread is opened for what
+//   read_from_outside   he has read something from outside himself, in this turn or for his answer before it
+//   ask_first           careful: always. usual, and free after he has heard something from outside through a thread (13j stewardTurnHeardOutside): unless the person said it: in this message (13p1 looks), or the turn is the person's and the thread is opened for what
 //                       he asked. Never of his own accord. free: he does it, and tells
+function stewardMemoryFreely(ctx, config) {
+  const level = stewardRightsLevel(config), present = stewardUserDirected(ctx), taint = String(stewardCarryTaint(ctx)?.by || ''), read = taint !== '' && !taint.startsWith(STEWARD_TAINT_HEARD), heard = stewardTurnHeardOutside(ctx, config).length > 0;
+  const right = stewardRight('memory', level, { present, tainted: read || heard });
+  return { present, read, free: right === 'do', asUsual: right === 'rules' || level === 'free' && heard };
+}
 async function stewardMemoryNeedsPerson(steps, { sessionId = '', opening = false, quote }, ctx, config) {
-  const level = stewardRightsLevel(config), present = stewardUserDirected(ctx), tainted = Boolean(stewardCarryTaint(ctx)), right = stewardRight('memory', level, { present, tainted });
-  if (tainted) return { reason: 'read_from_outside' };
-  if (right === 'do') return null;
-  // 'rules': what the cell of the table says holds here. Not a word of it is true while the person is away.
-  if (right !== 'rules' || STEWARD_RIGHTS.memory[STEWARD_RIGHTS_LEVELS.indexOf(level)] !== 'said' || !present) return { reason: 'ask_first' };
+  const { present, read, free, asUsual } = stewardMemoryFreely(ctx, config);
+  if (read) return { reason: 'read_from_outside' };
+  if (free) return null;
+  // What the cell of 'usual' says holds here, where that may be done at all. Not a word of it is true while the person is away.
+  if (!asUsual || STEWARD_RIGHTS.memory[STEWARD_RIGHTS_LEVELS.indexOf('usual')] !== 'said' || !present) return { reason: 'ask_first' };
   if (opening) return opening.userSaid === true ? null : { reason: 'ask_first' };
   const says = act => steps.filter(step => step.act === act).map(step => step.says), check = await StewardHooks.userAskedFor(ctx, quote, { kind: 'memory', sessionId, give: says('give'), take: says('take') });
   return check.asked ? null : { reason: 'ask_first', unanswered: check.answered === false };
@@ -289,11 +294,12 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   const not = pressed ? null : await stewardMemoryNeedsPerson(plan.steps, { sessionId: session.id, quote: args.userQuote ?? '' }, ctx, config);
   if (not) return stewardFail('propose_required', not.reason === 'read_from_outside' ? '你刚读过外部内容,改线程的记忆要用户按按钮:按钮会逐条写出来。把它交给他,不要重试' : '改一条已有线程的记忆要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为按钮交给他,不要重试',
     { reason: 'confirm_required', ...(not.unanswered ? { unanswered: true } : {}), askable: ctx?.trigger === 'user' && not.reason !== 'read_from_outside', sessionId: session.id });
+  const late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config); if (late) return late;
   const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }), skipped = [...plan.skipped, ...kept];
   if (!given.length && !takenBack.length) return kept.some(row => row.reason === 'changed_since_shown') ? stewardFail('memory_changed', STEWARD_MEMORY_CHANGED, { sessionId: session.id }) : stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
   const undoRef = { kind: 'thread_memory', sessionId: session.id, before };
   stewardAppendDecision({ tool: STEWARD_MEMORY_SET, pressed: ctx?.userPressed, args: { give: given.map(row => row.id), take: takenBack.map(row => row.id) }, targetSessionId: session.id,
-    permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user', undoRef, basis: stewardBasisOf(args) });
+    permissionMode: stewardThreadPermissionMode(head, config), mayAct: pressed || !stewardMemoryFreely(ctx, config).free ? 'user' : 'auto', undoRef, basis: stewardBasisOf(args) });
   return { ok: true, sessionId: session.id, given, takenBack, ...(skipped.length ? { skipped } : {}), count: (await threadMemoryView(after, config)).count, undoRef };
 }
 

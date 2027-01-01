@@ -540,6 +540,21 @@ test('the thread that the press made goes again when there is no folder, unless 
   assert.equal(await press(closed, { meanwhile: () => { state.currentSession = { id: 'other', messages: [] }; } }), '', 'the person is somewhere else');
 });
 
+test('a thread that is being made for something else is taken, not a second one, and it stays without a folder', async () => {
+  const { openPage } = require('../lib/page-dom'), at = '2027-01-01T00:00:00.000Z', gone = []; let more = {}, chosen = null;
+  let reading = () => {}, fails = false, no = false;
+  const page = openPage({ api: (url, { body }) => { if (body) { if (fails) throw new Error('the connection is gone'); if (no) return Response.json({ ok: false, error: { code: 'second_folder.own', message: 'refused', params: { path: 'C:/main' } } }, { status: 409 }); if (chosen) choosing('new', chosen); return { ok: true, folders: [], cancelled: true }; } if (url.startsWith('/api/sessions/')) reading(); return url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'new', updatedAt: at, messages: [], ...more } } : { ok: true, folders: [] }; } });
+  for (const id of ['promptInput', 'toastTray']) document.getElementById(id)?.remove(); page.add('div', 'toastTray'); page.add('textarea', 'promptInput'); const host = page.add('div', 'secondFolderLine');
+  const { state } = await page.load('state.js'), { createSecondFolder } = await page.load('second-folder.js'), { choosing } = await page.load('new-task.js'); Object.assign(state, { config: { defaultWorkspace: 'C:/main' }, attachments: [], uploading: 0 });
+  const press = async making => { gone.length = 0; state.currentSession = null; await createSecondFolder({ host, making: () => making, newSession: async () => (state.currentSession = { id: 'new', cwd: 'C:/main', updatedAt: at, messages: [] }), removeSession: async (id, how) => { gone.push([id, how]); state.currentSession = null; } }).add(); return gone; };
+  assert.deepEqual(await press(null), [['new', { resting: true, turnSeq: 0 }]], 'made here: it goes, unless it is at work by then'); assert.deepEqual(await press(Promise.resolve()), [], 'a model was being chosen for it');
+  more = { memoryPins: [{ id: 'm' }] }; assert.deepEqual(await press(null), [], 'a memory was given to it'); more = {};
+  chosen = new Promise(() => {}); assert.deepEqual(await press(null), [], 'a model is on its way to it'); chosen = null;
+  reading = () => choosing('new', Promise.resolve({})); assert.deepEqual(await press(null), [], 'chosen while the thread was looked at'); reading = () => {};
+  fails = true; assert.deepEqual(await press(null), [], 'no answer: a folder can have been added'); fails = false; assert.equal((await press(null)).length, 1);
+  no = true; assert.equal((await press(null)).length, 1, 'the service said no: there is none');
+});
+
 test('the line: how many were added, the keyboard stays in it when one goes, and after an error it is read again', async () => {
   const { openPage, tick } = require('../lib/page-dom'), page = openPage({ api: () => ({ ok: true }) }), row = name => ({ name, path: 'C:/' + name, state: 'ok', edit: true });
   let folders = [], answer = null; page.api = async (url, { body } = {}) => { const { action, path: at } = body || {}; if (answer && action) return Response.json(answer, { status: 409 }); if (action === 'add') folders = ['one', 'two', 'three'].map(row); if (action === 'remove') folders = folders.filter(item => item.path !== at); return Response.json({ ok: true, folders, ...(action === 'add' ? { added: folders.map(item => item.path) } : {}) }); };

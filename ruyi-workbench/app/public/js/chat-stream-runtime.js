@@ -100,7 +100,7 @@ let lastPress = 0;
 async function sendOnceThere({ $, state, t, toast }, coming, said, send, confirmed = () => true) {
   if (!said.trim() && !state.attachments.length && !state.uploading) return undefined;
   const press = ++lastPress, seen = new Set(state.attachments), there = await coming, now = $('promptInput').value;
-  if (press !== lastPress) return undefined;
+  if (press !== lastPress || there?.id && there.id !== state.currentSession?.id) return undefined;   // it waited for its model, and the person has gone on: the words stand in that thread
   if (there && confirmed() && now === said && state.attachments.every(file => seen.has(file))) return send();
   if (there && (now.trim() || state.attachments.length)) toast(t('ownCopy.notSent'));
   return undefined;

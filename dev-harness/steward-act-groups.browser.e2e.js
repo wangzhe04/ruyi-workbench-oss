@@ -12,6 +12,7 @@ require('./lib/self-isolate-home');
 //   G10 同一条线程的几枚:只有互为另一个答案的(同一条请求的放行与拒绝、同一项设置的两个值、「先不用」)一起落定,「去线程里看」一直在;
 //   G11 英文界面里,改线程权限的按钮、确认行、回执都是英文;G12 替用户答提问的按钮先摆出题目与答案,确认键叫「就这么答」;
 //   G13 线程在等一个选择、话递不进去:说清要在卡片上选,按钮换成打开这条线程。
+//   G15 他自己调工具做的、被挡回来的、摆不下成按钮的(4.0):回答下面各有一行,写着是哪条线程;摆不下的超过三件,其余合成一行写明几件。刷新以后一样。
 //   G14 改一条线程的记忆:先逐条摆出给它记住哪句、不再给它哪句,取消就一个请求都不发;不说成「放行」。
 const fs = require('fs');
 const path = require('path');
@@ -21,11 +22,14 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
 
 (async () => {
   let ids = {}, sched = {}, pending = '';
+  const asks = [{ permissionMode: 'default' }, { stewardAutoActions: { retry: false } }, { activeProvider: 'other' }, { enableMcpDropIn: true }, { engineMode: 'print' }, { compactModel: 'm3' }, { stewardThreadBriefV1: true }, { subagentPreferredModel: 'm4' }, { browserAutomation: { target: 'edge' } }, { agentCliType: 'kimi' }, { compactProviderId: 'other' }];
+  const told = () => [['steward_thread_rename', { sessionId: ids.ledger, title: '对账第三版' }], ['steward_run_action', { missionId: ids.weekly, runId: 'run_none', action: 'pause' }], ...asks.map(patch => ['steward_config_set', { patch }])];
   const reply = body => JSON.stringify({ why: '看了两条线程', acts: [], actions: [], ...body });
   const fx = await startBrowserFixture({
     prefix: 'ruyi-actgroup-', ok, config: { permissionMode: 'auto', stewardEnabledV1: true, stewardPollMs: 120000, uiMode: 'pro', stewardThreadBriefV1: false, onboarding: { completedAt: '2026-09-13T00:00:00.000Z', version: 1, skipped: false } },
     provider(c) {
-      const last = String(JSON.stringify(c.messages.at(-1)?.content) || '');
+      const last = String(JSON.stringify(c.messages.at(-1)?.content) || ''), from = c.messages.findLastIndex(m => m.role === 'user');
+      if (/TOLDALL/.test(JSON.stringify(c.messages[from]?.content) || '')) { const step = told()[c.messages.slice(from).filter(m => m.role === 'tool').length]; if (step) return c.toolCall(...step, 'told_' + c.messages.length); c.text(reply({ say: '理好了。' })); return c.stop(); }
       if (/MANY/.test(last)) c.text(reply({ say: '周报和对账两条都在等你。', acts: [
         { label: '去线程里看', kind: 'open_thread', sessionId: ids.weekly }, { label: '去线程里看', kind: 'open_thread', sessionId: ids.ledger },
         { label: '接着办', kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: ids.weekly, title: '周报第二版' }, primary: true },
@@ -169,6 +173,11 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     got = await lab([tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers, confirmItems: remembers.map(f => f.value) })], '改这条线程的记忆', { ok: true }, 'cancel');
     ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它,提醒' && got.panel.values[0] === remembers[0].value && /外部内容|外面/.test(got.panel.values[2]) && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
 
+    const LINES = "(() => { const row = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.textContent.includes('理好了')).at(-1); return row ? { lines: [...row.querySelectorAll('.steward-receipt')].map(x => x.textContent), acts: row.querySelectorAll('.steward-act').length } : null; })()";
+    await ev("document.querySelectorAll('.confirm-panel, .toast').forEach(x => x.remove())"); await say('TOLDALL');
+    const live = await ev(LINES);
+    ok(live && live.acts === 6 && live.lines.length === 6 && /^已办：.*对账第三版/.test(live.lines[0]) && /^没有做：.*周报/.test(live.lines[1]) && /^还有 2 件要你点头/.test(live.lines[5]) && !/steward_|sess_/.test(live.lines.join()), `G15a 做成的、被挡回来的、摆不下的都有一行(${JSON.stringify(live)})`);
+    if (process.env.ACT_GROUPS_OUT) fs.writeFileSync(path.join(process.env.ACT_GROUPS_OUT, 'told.png'), Buffer.from((await fx.cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
     const inEnglish = [tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers.map((f, i) => ({ ...f, value: f.valueKey ? '中文' : 'words ' + i })), confirmItems: ['中文'] })];
     got = await lab(null, await ev(`(() => { window.__lab.show(${JSON.stringify(inEnglish)}); return window.__lab.see().acts[0]; })()`), { ok: true }, 'cancel');
@@ -186,6 +195,9 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     await ev(`import('/js/i18n.js').then(m => m.setLocale('zh-CN'))`);
     const zhName = await ev(`(() => { window.__lab.show(${JSON.stringify([wide('权限改成全自动', { permissionMode: 'bypass' }, ['这条任务的权限改成「全自动」'])])}); return window.__lab.see().acts[0]; })()`);
     ok(zhName === '权限改成全自动', `G11d 中文界面照旧(${zhName})`);
+    await ev('location.reload()'); await fx.waitForEval("document.readyState === 'complete' && !!document.querySelector('#stewardFeed')", ROUND); await fx.setLens('steward');
+    const again = await fx.waitForEval(`(() => { const x = ${LINES}; return x && x.lines.length ? x : null; })()`, ROUND);
+    ok(again && JSON.stringify(again.lines) === JSON.stringify(live.lines), `G15b 刷新以后还是这几行(${JSON.stringify(again)})`);
   } catch (error) { ok(false, '未预期异常:' + (error && error.stack || error)); }
   await fx.close();
   runner.done({ exit: true });
