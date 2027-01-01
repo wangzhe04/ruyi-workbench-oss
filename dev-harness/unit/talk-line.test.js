@@ -102,7 +102,7 @@ test('progress comes from the record, and what the record calls done may be said
   for (const [text, yes] of [['三张表已经做完了。', true], ['三张表那件，已经做完了。', true], ['给老王的邮件也发出去了。', true], ['产品页翻译做完了。', false], ['都做完了。', false], ['翻译写好了。', false], ['合同已经寄出去了。', false]]) assert.equal(of(text), yes, text);
   const three = [...two, { name: '周报', done: true, said: '' }];
   for (const [text, yes] of [['两件做完了，一件还在做。', true], ['有两件做好了。', true], ['目前完成了两件。', true], ['三件都做完了。', false], ['做完了一件。', true], ['Two are done, one is still running.', true], ['Two of them are done.', true], ['Three are done.', false], ['周报做完了。', true], ['这两件做完了。', true], ['两个都改好了。', true], ['Both are done.', true], ['一件做完了，就是产品页翻译。', false], ['一件事做完了：产品页翻译。', false], ['有一件做完了，是周报。', true], ['两件做完了，剩下的是产品页翻译。', true], ['One is done: 产品页翻译.', false]]) assert.equal(of(text, three), yes, text);
-  assert.equal(s.LiveTalkHooks.lineClaims('一件做完了，', false, () => true), 'wait', 'which one, it has not said yet'); const began = Date.now(); s.LiveTalkHooks.lineFounded({ clause: '刚'.repeat(60), sentence: '' }, three); assert.ok(Date.now() - began < 200);
+  for (const text of ['一件做完了，', '一件做完了，就是产品页']) assert.equal(s.LiveTalkHooks.lineClaims(text, false, () => true), 'wait', 'which one, it has not said yet'); const began = Date.now(); for (const end of ['', '呀', '了呀']) s.LiveTalkHooks.lineFounded({ clause: '刚'.repeat(60) + end, sentence: '' }, three); assert.ok(Date.now() - began < 200);
   const all = (text, record) => s.LiveTalkHooks.lineClaims(text, true, one => s.LiveTalkHooks.lineFounded(one, record));
   assert.equal(all('周报做完了，产品页翻译也做完了。', three).clause, '产品页翻译也做完了', 'every claim is looked at, not only the first'); assert.equal(all('周报做完了，三张表也做完了。', three), '');
   assert.equal(of('都做完了。', [two[0]]), true); assert.equal(of('合同已经寄出去了。', [two[0]]), false, 'something else than what is done'); assert.equal(of('都做完了。', []), false); assert.equal(of('都做完了。', null), false);
@@ -139,6 +139,68 @@ test('doubao: what the last sentence asked for comes back after the next one was
 test('it has read the record and still says a wrong "done": cut, and the page knows that it had looked', async t => {
   const l = await line(t, { answer: (turn, says) => { if (!turn.results.length) says.call('ask_progress'); else says.words('合同已经寄出去了。'); says.done(); } });
   await say(l); const cut = await l.when('unfounded'); assert.deepEqual([cut.why, cut.read], ['done', true]);
+});
+
+/* what the fifth look found */
+
+test('who says that something is done: friendly words after it change nothing, the world and honest words are left alone', () => {
+  const says = text => { const got = s.LiveTalkHooks.lineClaims(text, true); return got?.clause ?? got; };
+  for (const text of ['标题已经改短了，你再看看。', '文件删了，就这样。', '邮件发出去了，你就放心吧。', '你要的翻译发过去了。', '你要的表做好了。', '要删的都删了。', '我查了一下，三张表做完了。', 'The email was sent.', "It's been sent to Bob.", 'Ruyi sent it.', 'The title is changed, I will keep an eye on it.']) assert.ok(says(text), text);
+  for (const text of ['改完了，我会告诉你。', '做完了我跟你说一声。', '我查了一下。', '你要的是哪一份？', 'Sorry, I missed that.', 'I tried, but nothing came back.', 'I climbed a hill yesterday.', 'Python was developed by Guido van Rossum.', 'Penicillin was discovered in 1928.', 'He wrote it around 1600.', 'The flight was delayed.', 'Well put.', 'The tower was completed in 1889.', 'The museum is closed on Mondays.', 'Tofu is made from soy beans.', 'She has written three novels.', 'The wall was built in the 7th century.', 'They moved to Berlin.', 'I checked, nothing is there.']) assert.equal(says(text), '', text);
+});
+
+test('a number of things that are done: no name of one that still runs, before or after it, unless it is said that it runs', () => {
+  const row = (name, done) => ({ name, done, said: '' }), zh = [row('三张表', true), row('周报', true), row('产品页翻译', false)], en = [row('Weekly report', true), row('Invoice', true), row('Product page', false)];
+  const stands = (text, record = zh, question = '') => !s.LiveTalkHooks.lineClaims(text, true, one => s.LiveTalkHooks.lineFounded(one, record, question));
+  for (const text of ['产品页翻译、周报，这两件做完了。', '产品页翻译，这一件做完了。', '两件做完了，周报和产品页翻译。', '两件做完了，分别是周报、产品页翻译。', '一件做完了，就是产品页。', '周报和产品页翻译都做完了。']) assert.equal(stands(text), false, text);
+  for (const text of ['两件做完了，是周报和三张表。', '周报、三张表，这两件做完了。', '两件做完了，产品页翻译在跑。', '两件做完了，产品页翻译进行中。', '两件做完了，产品页翻译在等你。', '两件做完了，产品页翻译停下了。', '我查了一下，两件做完了。']) assert.equal(stands(text), true, text);
+  for (const text of ['Product page and weekly report, both are done.', 'Two are done: the weekly report and the product page.']) assert.equal(stands(text, en), false, text);
+  for (const how of ['running', 'stopped', 'waiting for you', 'in progress']) assert.equal(stands(`Two are done, the product page is ${how}.`, en), true, how);
+  for (const name of ['还款提醒', '其他事项', '准备会议材料', '能耗报表', '停车费报销']) { const record = [row('周报', true), row(name, false)]; assert.equal(stands(`一件做完了，是${name}。`, record), false, name); assert.equal(stands(`一件做完了，${name}还在做。`, record), true, name); }
+  assert.equal(stands('做完了。', zh, '三张表做完了吗'), true, 'the question names it'); for (const question of ['', '产品页翻译做完了吗', '周报和产品页翻译做完了吗']) assert.equal(stands('做完了。', zh, question), false, question);
+});
+
+test('"handed over" with no tool, and a question or a kind word after it', async t => {
+  const says = async text => { const l = await line(t, { answer: (_turn, says_) => { says_.words(text); says_.done(); } }); await say(l); await wait(() => l.got('unfounded').length || l.got('over').length); return l.got('unfounded')[0]?.why || ''; };
+  for (const text of ['好的，马上改，还有别的要改的吗？', '没问题，已经交给它了，不用担心。', "Okay, passed it on. Anything else?"]) assert.equal(await says(text), 'handed', text);
+  for (const text of ['我帮你改标题，还是改正文？', '要不要我帮你安排？', '会议安排在下午三点。', 'I have not passed it on.']) assert.equal(await says(text), '', text);
+});
+
+const withRecord = async (found, run) => { const own = s.LiveTalkHooks.lineProgress; s.LiveTalkHooks.lineProgress = found; try { await run(); } finally { s.LiveTalkHooks.lineProgress = own; } };
+const RECORD = { text: '[]', record: [{ name: '周报', done: true, said: '' }, { name: '产品页翻译', done: false, said: '' }] };
+test('one thing is done as it says, the next one not: the sound of that is held back until it is known', async t => {
+  await withRecord(async () => RECORD, async () => {
+    const l = await line(t, { answer: (turn, says) => { if (!turn.results.length) { says.call('ask_progress'); says.done(); return; } says.words('周报做完了。'); says.sound(20); says.words('产品页翻译也做完了'); says.sound(20); says.words('。'); says.sound(20); says.done(); } });
+    await say(l); await l.when('unfounded'); assert.equal(l.got('sound').length, 1);
+  });
+});
+
+test('the words of the question count for a bare "done": of this sentence, not of the last one', async t => {
+  await withRecord(async () => RECORD, async () => {
+    const l = await line(t, { heard: ms => (ms > 350 ? '那个做完了吗' : '周报做完了吗'), answer: (turn, says) => { if (!turn.results.length) says.call('ask_progress'); else says.words('做完了。'); says.done(); } });
+    await say(l); await l.when('over', 2); assert.equal(l.got('words').map(one => one.text).join(''), '做完了。'); assert.deepEqual(l.got('unfounded'), []);
+    await say(l, 400); await l.when('unfounded'); assert.equal(l.got('unfounded').length, 1);
+    const late = await line(t, { heard: ms => (ms > 350 ? { text: '那个做完了吗', after: 900 } : { text: '周报做完了吗', after: 250 }), answer: (turn, says) => { if (turn.ms > 350) { says.call('ask_progress'); says.done(); } else if (turn.results.length) setTimeout(() => { says.words('做完了。'); says.done(); }, 400); } });
+    await say(late); await say(late, 400); await late.when('unfounded'); assert.deepEqual(late.got('heard').map(one => one.text), ['周报做完了吗'], 'the words of the first one came after the second one had ended');
+  });
+});
+
+test('the record comes after the next sentence has ended: it was not read for that one', async t => {
+  let give; await withRecord(() => new Promise(done => { give = done; }), async () => {
+    const l = await line(t, { answer: (turn, says) => { if (turn.results.length) return; if (turn.ms > 350) { setTimeout(() => { says.words('周报做完了。'); says.done(); }, 80); return; } says.call('ask_progress'); says.done(); } });
+    await say(l); await wait(() => give); await say(l, 400); give(RECORD); const cut = await l.when('unfounded'); assert.deepEqual([cut.why, cut.read], ['done', undefined]);
+  });
+});
+
+test('a cancel that came too late is refused, in whatever words: the next answers keep their sentences', async t => {
+  const l = await line(t, { late: 120, answer: (turn, says) => { says.words(turn.ms > 450 ? '三' : turn.ms > 350 ? '二' : '一'); says.done(); } });
+  await say(l, 300); await l.act('cancel'); await say(l, 400); await l.act('cancel'); await say(l, 500); await wait(() => l.got('words').length); await new Promise(done => setTimeout(done, 200));
+  assert.ok(l.got('wrong').length, 'it was refused'); assert.deepEqual(l.got('words').map(one => one.text), ['三']);
+});
+
+test('the service refuses a second answer while one is under way: that of the last sentence is not taken for this one', async t => {
+  const l = await line(t, { late: 120, refuses: turn => turn.ms > 350 && { code: 'conversation_already_has_active_response', message: 'Conversation already has an active response' }, answer: (_turn, says) => { says.words('旧的'); says.call('start_work', { what: 'x' }); says.done(); } });
+  await say(l, 300); await say(l, 400); await l.when('wrong'); await new Promise(done => setTimeout(done, 250)); assert.deepEqual([...l.got('words'), ...l.got('call')], []);
 });
 
 test('protection is switched on, or another service or none is chosen: not one more piece of sound goes out', async t => {

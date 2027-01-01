@@ -39,9 +39,9 @@ test('what the loudspeakers have just said is an echo, a lone "stop" never is', 
 });
 
 test('yes, no, and "wrong one"', () => {
-  for (const text of ['好的。', '可以', '删吧', '删除吧', '确认', '同意', 'OK', 'Go ahead!', '嗯', '发吧', '没问题', '好的删吧', '可以，发吧', '嗯，好的', '对对对']) { assert.equal(words.saysYes(text), true, text); assert.equal(words.saysNo(text), false, text); }
+  for (const text of ['好的。', '可以', '删吧', '删除吧', '确认', '同意', 'OK', 'Go ahead!', '嗯', '发吧', '没问题', '好的删吧', '可以，发吧', '嗯，好的', '对对对', '做吧', '可以做']) { assert.equal(words.saysYes(text), true, text); assert.equal(words.saysNo(text), false, text); }
   for (const text of ['不要', '不删', '先别删', '别发', '算了吧', '不行', '取消', 'No.', "Don't", '不可以']) { assert.equal(words.saysNo(text), true, text); assert.equal(words.saysYes(text), false, text); }
-  for (const text of ['好的那就把标题改短', '不要用红色', '可以看看南京吗', '不错']) { assert.equal(words.saysNo(text), false, text); assert.equal(words.saysYes(text), false, text); }
+  for (const text of ['好的那就把标题改短', '不要用红色', '可以看看南京吗', '不错', '做好了', '做完了', '是对的']) { assert.equal(words.saysNo(text), false, text); assert.equal(words.saysYes(text), false, text); }
   for (const text of ['不对', '错了', '不是给它的', '先别交', '算了']) assert.equal(words.saysWrong(text), true, text);
   assert.equal(words.saysWrong('不对称的那张图删掉'), false);
 });
@@ -54,8 +54,8 @@ test('the first sentences', () => {
 });
 
 test('a question about what nobody can take back', () => {
-  for (const text of ['现在给他打电话吗', '转给财务吗', '归档这几份？', '开放端口吗', '改线上配置？', '投简历吗', '拉黑他吗', '解散这个群？', '缓存清了吗', 'Archive it?', 'Accept the terms?', 'Run the script now?', 'Call him?', '要把旧的那份删掉吗', '现在发送给客户？', '付款方式', 'Submit the form?', '覆盖原来的文件', '要把这封邮件发送给客户吗', '发给王总吗', '这几行删不删', '移除旧的版本', '清理缓存', '给它授权吗', '要汇款吗', '撤销上次的改动', '发吗', 'Remove the old one?', 'Send it to Kim?', 'Reset the branch?', 'Discard the changes?', 'Drop the table?', 'Grant access permission?', 'E-mail it now?', '订哪一班机票', '买哪个套餐', '合同现在签吗', '要不要回复客户', '通知大家吗', '旧的丢掉吗', '停用这个账号？', '允许访问吗', '执行这条命令？', 'Order it now?', 'Cancel the booking?', 'Reply to her?', 'Turn off the firewall?', 'Install the update?', 'Go live today?']) assert.equal(words.isHard(text), true, text);
-  for (const text of ['用哪一版？甲 乙', '标题用红色还是蓝色', 'Which colour?', '', '开发用哪个框架', '发现的问题放前面吗', '沙发那张图用大的吗', '合并三张表时按哪一列', '先做哪一件', '标签放左边还是右边', '修订到第几版', 'Which order looks better?']) assert.equal(words.isHard(text), false, text);
+  for (const text of ['一并发给老王', '合并发送给客户', '导出发给客户', '整理发给老板', '从头发一遍', '把开发的版本发出去', '下单', '转五百给老王', '打五百块给他', '打钱给他', '结账', '把报告交上去', '处理掉', '下架', 'Mail it to Bob', 'ship it', 'wire him 500', 'hand it in', '现在给他打电话吗', '转给财务吗', '归档这几份？', '开放端口吗', '改线上配置？', '投简历吗', '拉黑他吗', '解散这个群？', '缓存清了吗', 'Archive it?', 'Accept the terms?', 'Run the script now?', 'Call him?', '要把旧的那份删掉吗', '现在发送给客户？', '付款方式', 'Submit the form?', '覆盖原来的文件', '要把这封邮件发送给客户吗', '发给王总吗', '这几行删不删', '移除旧的版本', '清理缓存', '给它授权吗', '要汇款吗', '撤销上次的改动', '发吗', 'Remove the old one?', 'Send it to Kim?', 'Reset the branch?', 'Discard the changes?', 'Drop the table?', 'Grant access permission?', 'E-mail it now?', '订哪一班机票', '买哪个套餐', '合同现在签吗', '要不要回复客户', '通知大家吗', '旧的丢掉吗', '停用这个账号？', '允许访问吗', '执行这条命令？', 'Order it now?', 'Cancel the booking?', 'Reply to her?', 'Turn off the firewall?', 'Install the update?', 'Go live today?']) assert.equal(words.isHard(text), true, text);
+  for (const text of ['开发一个页面', '研发部的那份', '头发短一点', '出发时间写早上', '并发数调到八', '发票放前面', '打开第二个方案给我看', '转成蓝色', '处理第二张表', 'the wired look', '用哪一版？甲 乙', '标题用红色还是蓝色', 'Which colour?', '', '开发用哪个框架', '发现的问题放前面吗', '沙发那张图用大的吗', '合并三张表时按哪一列', '先做哪一件', '标签放左边还是右边', '修订到第几版', 'Which order looks better?']) assert.equal(words.isHard(text), false, text);
 });
 
 test('a question as the server keeps it: what it says counts, not what its fields are called', () => {

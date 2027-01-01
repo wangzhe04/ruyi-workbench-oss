@@ -1,7 +1,7 @@
 'use strict';
 // A stand-in for a service that listens and speaks at once (4.0 live talk): a WebSocket server of a page and a half with the messages that Qwen or Doubao
 // document. What it says is written by the test: answer(turn, says) is called when a sentence has ended or a tool has answered.
-//   startFakeTalk({ kind: 'qwen' | 'doubao', answer, refuse, silent, late, refuses(turn) }) → { url, received, opened, sound(), drop(), close() }
+//   startFakeTalk({ kind: 'qwen' | 'doubao', answer, refuse, silent, late, refuses(turn) → true or an error, heard(ms) → text or { text, after } }) → { url, received, opened, sound(), drop(), close() }
 //   says.words(text), says.sound(ms), says.call(name, args) → id, says.done(). turn: { ms (of sound), results: [text] }
 const http = require('node:http'), crypto = require('node:crypto');
 
@@ -23,7 +23,7 @@ function frames(onText, onClose) {
 }
 const frame = text => { const body = Buffer.from(text), head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 255]) : (() => { const h = Buffer.alloc(10); h[0] = 0x81; h[1] = 127; h.writeBigUInt64BE(BigInt(body.length), 2); return h; })(); return Buffer.concat([head, body]); };
 
-async function startFakeTalk({ kind = 'qwen', answer = () => {}, refuse = 0, silent = false, late = 0, refuses = () => false } = {}) {
+async function startFakeTalk({ kind = 'qwen', answer = () => {}, refuse = 0, silent = false, late = 0, refuses = () => false, heard = () => '听到了' } = {}) {
   const received = [], opened = [], live = new Set(), server = http.createServer((req, res) => { res.writeHead(404); res.end(); }); let calls = 0;
   server.on('connection', socket => { live.add(socket); socket.on('close', () => live.delete(socket)); });
   server.on('upgrade', (req, socket) => {
@@ -32,7 +32,7 @@ async function startFakeTalk({ kind = 'qwen', answer = () => {}, refuse = 0, sil
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + '\r\n\r\n');
     const send = message => { if (!socket.destroyed) socket.write(frame(JSON.stringify(message))); };
     let bytes = 0, busy = null, results = [];
-    const speak = turn => { if (refuses(turn)) send({ type: 'error', error: { code: 'too_many', message: 'not now' } }); else if (late) setTimeout(() => begin(turn), late); else begin(turn); };
+    const speak = turn => { const no = refuses(turn); if (no) send({ type: 'error', error: no === true ? { code: 'too_many', message: 'not now' } : no }); else if (late) setTimeout(() => begin(turn), late); else begin(turn); };
     const begin = turn => {
       const mine = busy = {}, on = () => busy === mine; send({ type: 'response.created', response: { id: 'r' } });
       const says = { words: text => on() && send(kind === 'qwen' ? { type: 'response.audio_transcript.delta', delta: text } : { type: 'response.output_text.delta', delta: text }),
@@ -48,9 +48,9 @@ async function startFakeTalk({ kind = 'qwen', answer = () => {}, refuse = 0, sil
       else if (type === 'session.create') send({ type: 'session.created', session: { id: 's' } });
       else if (type === 'input_audio_buffer.append') bytes += Buffer.from(message.audio, 'base64').length;
       else if (type === 'input_audio_buffer.clear') bytes = 0;
-      else if (type === 'input_audio_buffer.commit') { const turn = { ms: Math.round(bytes / 32), results: [] }; bytes = 0; send({ type: 'conversation.item.input_audio_transcription.completed', transcript: '听到了' }); if (kind === 'doubao') speak(turn); else results = turn; }
+      else if (type === 'input_audio_buffer.commit') { const turn = { ms: Math.round(bytes / 32), results: [] }; bytes = 0; const words = heard(turn.ms), understood = transcript => send({ type: 'conversation.item.input_audio_transcription.completed', transcript }); if (words.after) setTimeout(() => understood(words.text), words.after); else understood(words); if (kind === 'doubao') speak(turn); else results = turn; }
       else if (type === 'response.create') { const turn = Array.isArray(results) ? { ms: 0, results } : results; results = []; speak(turn); }
-      else if (type === 'response.cancel') { if (!busy) send({ type: 'error', error: { code: 'nothing_to_cancel', message: 'no answer is being given' } }); else { busy = null; send(kind === 'qwen' ? { type: 'response.done', response: { status: 'cancelled' } } : { type: 'response.canceled' }); } }
+      else if (type === 'response.cancel') { if (!busy) send({ type: 'error', error: { code: 'invalid_request', message: 'There is no response in progress' } }); else { busy = null; send(kind === 'qwen' ? { type: 'response.done', response: { status: 'cancelled' } } : { type: 'response.canceled' }); } }
       else if (type === 'conversation.item.create') { const got = message.items ? message.items.map(item => item.content[0].text) : [message.item.output]; if (kind === 'doubao') speak({ ms: 0, results: got }); else results = [...(Array.isArray(results) ? results : []), ...got]; }
       else if (type === 'session.close') socket.end();
     }, () => socket.end()));
