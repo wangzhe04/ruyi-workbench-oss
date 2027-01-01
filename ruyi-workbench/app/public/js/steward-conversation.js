@@ -186,16 +186,44 @@ function recordedLaunch(row) {
 
 // 一件被挡下来的事，屏上正好画着它自己的那一枚按钮（同一个工具、同样的参数），就只留按钮：再写一行「没有做，要你点」是自相矛盾。
 // 拿不准的两样都留着 —— 挡下来的事一件也不能不说：参数不一样的是另一件；没画出来的（超过六枚、本机记不住按过没有）不算有按钮；
-// 「去线程里看」不是它的按钮，那一行换一句话说。press：按下去做的不是它刚才想做的那一步（服务端给的，13o1）。answered：按钮他已经按过、答过了，那一行照实说，不再叫他去点。
+// 「去线程里看」不是它的按钮，那一行换一句话说。press：按下去做的不是它刚才想做的那一步（服务端给的，13o1）。answered：按钮他已经按过、答过了，那一行照实说，不再叫他去点；
+// unsure：按过了，可没有等来「办成了」（没办成、没回音、页面当时就关了），那一行不能说成答过了。
 const plainArgs = args => { const { userQuote, ...rest } = args || {}; return JSON.stringify(rest, (_, value) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)); };
-export function stewardUnofferedActions(actions, drawn, answered = []) {
+export function stewardUnofferedActions(actions, drawn, answered = [], unsure = []) {
   const among = (acts, action) => action?.result?.error === 'propose_required' && action.result.reason !== 'permanently_exempt'
     && acts.some(act => act?.kind === 'tool' && act.tool === action.tool && plainArgs(act.args) === plainArgs(action.result.press || action.args));
-  return (Array.isArray(actions) ? actions : []).filter(action => !among(drawn, action)).map(action => (among(answered, action) ? { ...action, answered: true } : action));
+  return (Array.isArray(actions) ? actions : []).filter(action => !among(drawn, action)).map(action => (among(unsure, action) ? { ...action, answered: 'unsure' } : among(answered, action) ? { ...action, answered: true } : action));
 }
 // 一条回复里真画得出来的那几枚：画按钮的（renderActs）和决定哪几行不写的读同一份。
 function actsDrawn(acts, reply, visible = () => true) {
   return (Array.isArray(acts) ? acts : []).filter((act, index) => visible(act, index) && !hasLaunchReceipt(reply, act, index)).slice(0, STEWARD_ACTS_MAX);
+}
+
+// 落盘的回复里没有「哪一枚按过」，所以由本机记：回复的时刻 → 已经按过的是第几枚（跟着它收起的另一个答案也算）。记两样：n ＝ 办成了、答过了；
+// −1−n ＝ 发出去了，没有等来「办成了」。切一次视角、刷新一次页面，没按过的还在，按过的不回来。记不下来就照旧只画「去看线程」那一类 ——
+// 宁可少一枚，也不让同一件事被按出第二遍。
+function pressedBook(KEY = 'wcw.stewardPressedActs', REPLIES_MAX = 60) {
+  let lost = false;
+  function read() {
+    if (lost) return null;
+    try { return JSON.parse(globalThis.localStorage.getItem(KEY)) || {}; } catch { return null; }
+  }
+  const of = at => read()?.[at] || [];
+  return {
+    read,
+    done: (at, index) => of(at).includes(index),
+    was: (at, index) => of(at).includes(index) || of(at).includes(-1 - index),
+    // drawn：第几枚 → 它现在怎样（'open' 还按得动，'done' 办成了，别的都是没有着落）。
+    note(at, drawn) {
+      const all = at ? read() : null;
+      if (!all) return;
+      const before = all[at] || [], mine = index => drawn.has(index < 0 ? -1 - index : index);
+      all[at] = before.filter(index => !mine(index)).concat([...drawn].filter(([, now]) => now !== 'open').map(([index, now]) => (now === 'done' || before.includes(index) ? index : -1 - index)));
+      if (!all[at].length) delete all[at];
+      for (const old of Object.keys(all).sort().slice(0, -REPLIES_MAX)) delete all[old];
+      try { globalThis.localStorage.setItem(KEY, JSON.stringify(all)); } catch { lost = true; }
+    },
+  };
 }
 
 function launchProposal(act) {
@@ -1561,49 +1589,32 @@ export function createStewardConversation({
   }
   const actButtons = new WeakMap();   // 按钮 → { choice, need, stays }；stays = 去看线程、开引导这类按不完的
   // 落定一枚：它和它的另一个答案收起，换成一行回执。整排都没有要做的事了才整排换掉；「去线程里看」始终留着。
-  function settleAct(actsRow, btn, text) {
+  function settleAct(actsRow, btn, text, done = true) {
     const mine = actButtons.get(btn), box = actsRow && actsRow.parentNode;
     if (!box) return;
     if (!mine) return settleRow(actsRow, text);
     const left = () => [...actsRow.children].filter(node => actButtons.has(node));
-    for (const node of left()) if (actButtons.get(node).choice === mine.choice) node.remove();
+    for (const node of left()) if (actButtons.get(node).choice === mine.choice) { actButtons.get(node).done = done; node.remove(); }
     // 事情都办完了，剩下的「知道了 / 先不用」没有什么好答的了。
     if (!left().some(node => !actButtons.get(node).stays && !actButtons.get(node).dismiss)) for (const node of left()) if (actButtons.get(node).dismiss) node.remove();
     if (!actsRow.children.length) return settleRow(actsRow, text);
     if (!left().some(node => actButtons.get(node).need)) [...box.children].find(node => node.classList.contains('steward-act-need'))?.remove();
     return box.insertBefore(el('p', 'steward-receipt', text), actsRow);
   }
-  // 落盘的回复里没有「哪一枚按过」，所以由本机记：回复的时刻 → 已经按过、答过的是第几枚（跟着它收起的另一个答案也算）。
-  // 切一次视角、刷新一次页面，没按过的还在，按过的不回来。记不下来就照旧只画「去看线程」那一类 —— 宁可少一枚，
-  // 也不让同一件事被按出第二遍。
-  const PRESSED_ACTS_KEY = 'wcw.stewardPressedActs', PRESSED_REPLIES_MAX = 60;
-  let pressedLost = false;
-  function pressedActs() {
-    if (pressedLost) return null;
-    try { return JSON.parse(globalThis.localStorage.getItem(PRESSED_ACTS_KEY)) || {}; } catch { return null; }
-  }
+  const pressed = pressedBook();
   // 同一条回复也可能画在另一个窗口里：按下去的这一刻再看一眼记录，在那边按过的，这里不再办第二遍。
   function pressedElsewhere(row, btn) {
-    const pressed = pressedActs()?.[row.dataset.createdAt] || [];
     for (const other of row.querySelectorAll('.steward-act')) {
-      if (actButtons.has(other) && pressed.includes(actButtons.get(other).at)) { other.disabled = true; other.classList.remove(STEWARD_PRIMARY_CLASS); }
+      if (actButtons.has(other) && pressed.was(row.dataset.createdAt, actButtons.get(other).at)) { other.disabled = true; other.classList.remove(STEWARD_PRIMARY_CLASS); }
     }
     return btn.disabled;
   }
-  function notePressed(row, drawn) {
-    const at = row.dataset.createdAt, all = at ? pressedActs() : null;
-    if (!all) return;
-    const open = [...row.querySelectorAll('.steward-act')].filter(btn => !btn.disabled && actButtons.has(btn)).map(btn => actButtons.get(btn).at);
-    all[at] = [...(all[at] || []).filter(index => !drawn.includes(index)), ...drawn.filter(index => !open.includes(index))];
-    if (!all[at].length) delete all[at];
-    for (const old of Object.keys(all).sort().slice(0, -PRESSED_REPLIES_MAX)) delete all[old];
-    try { globalThis.localStorage.setItem(PRESSED_ACTS_KEY, JSON.stringify(all)); } catch { pressedLost = true; }
-  }
+  const notePressed = (row, drawn) => pressed.note(row.dataset.createdAt, new Map([...drawn].map(([at, btn]) => [at, actButtons.get(btn).done ? 'done' : btn.isConnected && !btn.disabled ? 'open' : ''])));
   const actLabel = act => { const own = permissionActText(act, state, t); return own ? own.label : serverActText(act, t); };
   function renderActs(row, acts, onSettled, visible = () => true, reply = null) {
     const said = Array.isArray(acts) ? acts : [], list = actsDrawn(said, reply, visible);
     if (!row || !list.length) return null;
-    const drawn = list.filter(act => act && act.kind === 'tool').map(act => said.indexOf(act));
+    const drawn = new Map();   // 第几枚 → 它的按钮
     // 每样东西一组：线程的组头写明是哪条，按下一枚只落定这一组，别的组留着。只有一枚、又只是去看线程时不加组头。
     const groups = new Map();
     list.forEach((act, index) => { const key = actSubject(act, index); groups.set(key, [...(groups.get(key) || []), act]); });
@@ -1636,10 +1647,11 @@ export function createStewardConversation({
       const btn = button('steward-act', label, () => {
         if (pressedElsewhere(row, btn)) { showActProblem(actsRow, t('stewardShell.chat.errHandled')); return; }
         rowPressed(row, Infinity);   // 还没落定（也许正等着确认）：这一行谁也不拿走
-        const pressed = runAct(act, actsRow, btn, onSettled, origin);
-        notePressed(row, drawn);
-        void pressed.finally(() => { rowPressed(row); notePressed(row, drawn); });
+        // 真的发出去的那一刻才记：确认面板开着时关掉页面，这一枚没有按成，回来还要在。面板开着的工夫别的窗口也许已经办了，再看一眼。
+        const goes = () => { const free = !pressed.was(row.dataset.createdAt, at); if (free) notePressed(row, drawn); return free; };
+        void runAct(act, actsRow, btn, onSettled, origin, goes).finally(() => { rowPressed(row); notePressed(row, drawn); });
       });
+      if (act?.kind === 'tool') drawn.set(at, btn);
       actButtons.set(btn, { at, choice: choices.get(original), need: act && act.need, stays: stays(act), dismiss: act?.kind === 'dismiss' });
       // 主动作只有一个（后端已归一过 primary；这里再守一道，防手工构造的 acts 出现第二个金色按钮）。
       if (act && act.primary === true && !primaryTaken) { btn.classList.add(STEWARD_PRIMARY_CLASS); primaryTaken = true; }
@@ -1674,7 +1686,7 @@ export function createStewardConversation({
   function launchLink(sessionId) {
     return button('steward-act', t('stewardShell.chat.openThread'), () => openThread(sessionId));
   }
-  async function runAct(act, actsRow, btn, onSettled, origin) {
+  async function runAct(act, actsRow, btn, onSettled, origin, goes = () => true) {
     if (!act || typeof act !== 'object') return;
     act = captureStopAct(act); // Freeze the observed target before the asynchronous confirmation.
     if (act.kind === 'dismiss' && isChangeAct(act)) { focusComposerForChange(); return; }
@@ -1698,6 +1710,7 @@ export function createStewardConversation({
       const agreed = await confirmDanger({ name: act.confirm !== 'decide' ? 'stewardActConfirm' : act.args?.action === 'answer' || act.tool === 'steward_thread_continue' ? 'stewardAnswerConfirm' : 'stewardDecideConfirm', fields, listItems: items });
       if (!agreed) { if (btn) btn.disabled = false; return; }
     }
+    if (!goes()) { showActProblem(actsRow, t('stewardShell.chat.errHandled')); return; }
     try {
       const payload = { act: schedule ? { ...schedule, scheduleFullAutoConfirmed: true } : act };
       if (origin) payload.origin = origin;
@@ -1728,7 +1741,7 @@ export function createStewardConversation({
         const message = (stewardErrorCode(result.error) === 'invalid_request' ? sayable(stewardErrorText(result.message), t) : stewardErrorCode(result.error) === 'value_invalid' ? apiErrorSentence({ code: 'question.value_invalid', params: result.params }, t) : '') || stewardActErrorMessage(result.error, t)
           || t('stewardShell.chat.errGeneric', { error: stewardResultReason(result, t) });
         // 这条请求别处已经答过、或者过期了：再按多少次都一样，把它的按钮收起来。
-        if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message); return; }
+        if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message, false); return; }
         showActProblem(actsRow, message); if (btn && stewardErrorCode(result.error) === 'choose_by_option') { btn.replaceWith(launchLink(result.sessionId)); return; }   // 这句话再按也递不进去：那张卡在线程里
         if (btn) {
           btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed'].includes(result.error);
@@ -2565,7 +2578,7 @@ export function createStewardConversation({
       const stopReceipt = row.tool === 'steward_thread_stop' ? stewardStopReceiptOf(row.result) : null;
       const state = stopReceipt ? (stopReceipt.ok ? 'done' : (stopReceipt.outcome === 'failed' ? 'failed' : 'no_receipt'))
         : stewardActionReceiptState(row.result);
-      out.push({ state: row.answered ? 'answered' : state, text: receiptText(row, state), ...(stopReceipt ? { stopOutcome: stopReceipt.outcome } : {}) });
+      out.push({ state: row.answered === 'unsure' ? 'no_receipt' : row.answered ? 'answered' : state, text: receiptText(row, state), ...(stopReceipt ? { stopOutcome: stopReceipt.outcome } : {}) });
     }
     return out;
   }
@@ -2574,7 +2587,7 @@ export function createStewardConversation({
     if (uncertainLaunch(row.tool, result)) return t('stewardShell.chat.launchUnconfirmed');
     const launch = launchReceiptText(row.tool, result, t);
     if (launch) return launch;
-    if (row.answered) return t('stewardShell.chat.actionAnswered', { tool: toolLabelOf(row) });
+    if (row.answered) return t(row.answered === 'unsure' ? 'stewardShell.chat.actionUnsure' : 'stewardShell.chat.actionAnswered', { tool: toolLabelOf(row) });
     if (settingsReceiptOf(result)) return settingsReceiptText(result.receipt, t); if (row.tool === 'steward_agreement' && state === 'done' && result.kind) return agreedReceiptText(result, t);
     // 三态各自的那半句。failed 那一档仍然把后端的错误人话原样带出来（诚实优先，不归一成一句）。
     const stateText = row.tool === 'steward_thread_stop' ? stewardStopReceiptText(stewardStopReceiptOf(result), t)
@@ -3055,9 +3068,9 @@ export function createStewardConversation({
       if (!failedLaunches.length && failure && failure.signature === lastFailureKind) { inboxSource = null; inboxTurnSeq = 0; continue; }
       lastFailureKind = failure ? failure.signature : '';
       // 落盘的按钮哪几枚还画：见下面 renderActs 那一段。
-      const pressed = stamp ? pressedActs() : null, answered = (act, index) => Boolean(pressed?.[stampAt]?.includes(index)) || hasLaunchReceipt(stamp, act, index);
-      const open = (act, index) => isNavigationAct(act) || Boolean(pressed && act && act.kind === 'tool' && !answered(act, index));
-      const actions = stamp ? stewardUnofferedActions(stamp.actions, actsDrawn(stamp.acts, stamp, open), Array.isArray(stamp.acts) ? stamp.acts.filter(answered) : []) : failedLaunches;
+      const kept = stamp ? pressed.read() : null, over = (act, index) => pressed.was(stampAt, index) || hasLaunchReceipt(stamp, act, index), done = (act, index) => pressed.done(stampAt, index) || hasLaunchReceipt(stamp, act, index);
+      const open = (act, index) => isNavigationAct(act) || Boolean(kept && act && act.kind === 'tool' && !over(act, index)), among = which => (Array.isArray(stamp.acts) ? stamp.acts.filter(which) : []);
+      const actions = stamp ? stewardUnofferedActions(stamp.actions, actsDrawn(stamp.acts, stamp, open), among(done), among((act, index) => over(act, index) && !done(act, index))) : failedLaunches;
       const row = appendSteward(failure ? '' : String((stamp && stamp.say) || stewardReadableContent(message.content) || (stamp ? '' : t('stewardShell.chat.unreadable'))), stamp ? stamp.why : '',
         actionWhyLines(actions));
       // 124-P3：回放这条路也要有可见回执 —— 刷新一次页面就看不见「它到底做成了没有」，
@@ -3108,7 +3121,7 @@ export function createStewardConversation({
       // dismiss／tool 是一次性的，点完这一枚就该消失。同一条裁决在 runAct 里管「点完落不落回执」，
       // 在这里管「回放要不要重画」，判据是同一个 isNavigationAct，不新造第二张表。
       // 3.2.1：要你按一下才办的那几枚（tool）也回来 —— 管家先开口的那条、离开看了一眼工作台再回来的那条，字还写着「按一下」，
-      // 按钮却没了。按过没有由 pressedActs 记着；「知道了」这类表态照旧不重画。
+      // 按钮却没了。按过没有由 pressedBook 记着；「知道了」这类表态照旧不重画。
       if (stamp) renderActs(row, stamp.acts, null, open, stamp);
       // 123-P1 ①：契约不完整那一轮的灰字系统回执，回放这条路也要有（live 在 finishReply 里）。
       // 用户刷新一次页面就看不见「这一轮它什么都没做」，等于兜底只兜了一半。

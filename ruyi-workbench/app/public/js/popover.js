@@ -15,19 +15,21 @@
 //       必须等它进了文档）。
 //   opts.onClose()  —— 任何关闭路径（Esc／点外／自己 close／被下一个浮层顶掉）都回调一次（3.0 用它
 //       把自己从 Esc 栈里摘掉）。
+//   opts.stays()    —— 回 true ＝ 焦点就在该在的地方，关的时候一下也别挪（管家的「@」列表：人正在输入框里用输入法拼字，
+//       焦点到锚点上转一圈回来，拼了一半的字就断了）。
 import { el } from './util.js';
 
 let activePopover = null;
 export function closePopover() {
   if (!activePopover) return;
-  const { node, anchor, onKey, onDown, onScroll, onClose, keep } = activePopover;
+  const { node, anchor, stays, onKey, onDown, onScroll, onClose, keep } = activePopover;
   activePopover = null;
   document.removeEventListener('keydown', onKey, true);
   document.removeEventListener('mousedown', onDown, true);
   window.removeEventListener('resize', onScroll, true);
   window.removeEventListener('scroll', onScroll, true);
   if (keep) node.hidden = true; else node.remove();
-  if (anchor && typeof anchor.focus === 'function') { try { anchor.focus(); } catch { /* ignore */ } }
+  if (!stays?.() && anchor && typeof anchor.focus === 'function') { try { anchor.focus(); } catch { /* ignore */ } }
   if (typeof onClose === 'function') { try { onClose(); } catch { /* ignore */ } }
 }
 export function popoverAnchor() { return activePopover ? activePopover.anchor : null; }
@@ -71,7 +73,7 @@ export function popover(anchorEl, buildContent, opts = {}) {
   document.addEventListener('mousedown', onDown, true);
   window.addEventListener('resize', onScroll, true);
   window.addEventListener('scroll', onScroll, true);
-  activePopover = { node, anchor: anchorEl, onKey, onDown, onScroll, onClose: opts.onClose, keep };
+  activePopover = { node, anchor: anchorEl, stays: opts.stays, onKey, onDown, onScroll, onClose: opts.onClose, keep };
   if (typeof opts.onOpen === 'function') { try { opts.onOpen(node); } catch { /* ignore */ } }
   return { node, close };
 }

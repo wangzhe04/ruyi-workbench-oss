@@ -1826,6 +1826,37 @@ test('coming back: a button that is drawn stands for its line, one that was pres
   assert.equal(notDone().length, 2, 'no buttons: both lines');
 });
 
+test('pressed without a success, or only looked at: the page that comes back does not say that it was answered', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' }, unsure = [t('stewardShell.chat.actionUnsure', { tool: 'A' })];
+  page.history.push(stored(at, { actions: [held('schedule_delete', a)], acts: [offer('schedule_delete', a, { confirmItems: ['A'] })] }));
+  const agree = async () => { document.querySelectorAll('[data-confirm="ok"]').at(-1).click(); await tick(); };
+  for (const act of [() => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }), () => { throw new Error('the line is down'); }, () => new Promise(() => {})]) {
+    localStorage.removeItem('wcw.stewardPressedActs'); await open();
+    page.act = act; page.press('A'); await tick();
+    // The question whether he really wants it is open, nothing has been sent: closing the page here is no answer.
+    const asked = page.calls.filter(([route]) => route === '/api/steward/act').length;
+    assert.equal(localStorage.getItem('wcw.stewardPressedActs'), null);
+    await agree(); assert.equal(page.calls.filter(([route]) => route === '/api/steward/act').length, asked + 1);
+    await open();
+    assert.deepEqual([notDone(), page.buttons()], [unsure, []]);
+    assert.equal(page.feed.lastElementChild.querySelector('[data-receipt="action"]').dataset.receiptState, 'no_receipt');
+  }
+  localStorage.removeItem('wcw.stewardPressedActs'); await open(); page.act = null;
+  page.press('A'); await tick(); await agree(); await open();
+  assert.deepEqual([notDone(), page.buttons()], [[t('stewardShell.chat.actionAnswered', { tool: 'A' })], []]);
+});
+
+test('the question "really?" stands open here while another window does it: it is not done twice', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' };
+  page.history.push(stored(at, { actions: [held('schedule_delete', a)], acts: [offer('schedule_delete', a, { confirmItems: ['A'] })] }));
+  await open(); page.press('A'); await tick();
+  localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [0] }));
+  document.querySelector('[data-confirm="ok"]').click(); await tick();
+  assert.equal(page.calls.some(([route]) => route === '/api/steward/act'), false);
+  assert.ok(page.feed.lastElementChild.textContent.includes(t('stewardShell.chat.errHandled')));
+  assert.deepEqual(JSON.parse(localStorage.getItem('wcw.stewardPressedActs')), { [at]: [0] }, 'what the other window noted stays');
+});
+
 // ── The place in the talk ─────────────────────────────────────────────────────────────────────────────────────────────────
 async function longVisit() {
   page.visit = { ...isBack('2026-12-26T06:00:00.000Z'), newVisit: false };
@@ -1888,9 +1919,13 @@ test('new words below the place they came back to are announced at the edge, and
   sign().click(); await tick(2);
   assert.ok(first.getBoundingClientRect().top < 200 && feed.scrollTop > 60, 'it is in sight');
   assert.equal(sign(), null);
-  // By itself, while somebody reads further up; whoever scrolls there alone needs no button any more. At the end nothing is announced.
-  feed.scrollTop = 60; await tick(1); news('12', 'by itself');
+  // A round in which he had nothing to say leaves a grey line: no new words.
+  feed.scrollTop = 60; await tick(1); page.history.push(stored('2026-12-26T07:11:30.000Z', { say: '', quiet: 1, trigger: { kind: 'inbox' } }));
   await page.conversation.appendSince('2026-12-26T07:11:00.000Z'); await tick(2);
+  assert.deepEqual([feed.lastElementChild.dataset.quiet, sign()], ['1', null]);
+  // By itself, while somebody reads further up; whoever scrolls there alone needs no button any more. At the end nothing is announced.
+  news('12', 'by itself');
+  await page.conversation.appendSince('2026-12-26T07:11:30.000Z'); await tick(2);
   assert.ok(sign());
   feed.scrollTop = end(); await tick(2);
   assert.equal(sign(), null);
@@ -1902,8 +1937,8 @@ test('new words below the place they came back to are announced at the edge, and
   news('15', 'right after'); await page.conversation.appendSince('2026-12-26T07:14:00.000Z'); await tick(2);
   assert.ok(sign() === null && feed.scrollTop >= end(), 'followed');
   // A new conversation has nothing below.
-  feed.scrollTop = 0; await tick(1); news('16', 'the last one'); await page.conversation.appendSince('2026-12-26T07:15:00.000Z'); await tick(2);
-  assert.ok(sign());
+  feed.scrollTop = 0; await tick(1); news('16', 'the last one'); words = en;
+  try { await page.conversation.appendSince('2026-12-26T07:15:00.000Z'); await tick(2); assert.equal(sign()?.textContent, en['stewardShell.chat.newBelow'], 'in the language of now'); } finally { words = zh; }
   page.reset = { ok: true, startedAt: '2026-12-26T08:00:00.000Z' }; document.getElementById('stewardNewConversation').click(); await tick();
   assert.equal(sign(), null);
 });
@@ -1994,6 +2029,19 @@ test('opened with the button: the present receiver is marked, words close the li
   chip.click(); await tick(); press('ArrowDown', {}, chip);
   assert.equal(press('Tab', {}, chip).defaultPrevented, true); assert.match(page.target(), /Weekly/, 'chosen with the arrows');
   chip.click(); await tick(); assert.equal(markedRow(), 'Weekly');
+});
+
+test('the list closes under somebody who is typing without moving the keyboard: an input method would lose its letters', async () => {
+  page.sessions = threads('Weekly');
+  const chip = document.getElementById('stewardTarget'), moved = [], { focus } = chip;
+  chip.focus = function (...how) { moved.push('chip'); return focus.apply(this, how); };
+  page.composer.openPicker(); await tick(); type('n'); await tick();
+  assert.deepEqual([list().hidden, moved, document.activeElement === page.input], [true, [], true]);
+  type('@Wee'); await tick(); assert.equal(list().hidden, false); type('@Wee ni'); await tick();
+  assert.deepEqual([list().hidden, moved], [true, []]);
+  // Opened from the button and shut there, the keyboard goes back to the button.
+  type(''); chip.focus(); chip.click(); await tick(); chip.click(); await tick();
+  assert.deepEqual([list().hidden, document.activeElement === chip], [true, true]);
 });
 
 test('Escape holds for this "@" until it is deleted; where no thread fits a sentence, no list stands over it', async () => {

@@ -5910,6 +5910,7 @@
   ,"stewardShell.chat.errInThread": "Please do this in that thread."
   ,"stewardShell.chat.newBelow": "New words below"
   ,"stewardShell.chat.actionAnswered": "You already answered this: {{tool}}"
+  ,"stewardShell.chat.actionUnsure": "You pressed this, but no result came back: {{tool}}. Please check it first"
   ,"stewardShell.acts.need.confirm_required": "This takes effect once you press it."
   ,"stewardShell.acts.need.self_serve_off": "Settings do not let the steward do this by itself, so it needs your press."
   ,"stewardShell.acts.need.target_permission": "This task’s permission level needs you to press it."

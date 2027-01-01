@@ -91,7 +91,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     later(() => { for (const tab of tabs.querySelectorAll('button')) { tab.removeAttribute('tabindex'); tab.setAttribute('aria-selected', String(tab.classList.contains('active'))); } });
   }
   let mode = '', shown = '', owner, language, number, due = true, counting, timer, signature, opener, elapsed, helpers = '', latest, cwd;
-  const book = resultBook({ make, button, acts, session, detail, count: n => { number = n; due = false; paint(); } });
+  const book = resultBook({ make, button, acts, session, detail, count: n => { number = n; due = false; counted.delete(owner); paint(); } });   // the list has read it anew (a file was taken back): what was known before is out of date
   const counted = new Map();   // the number of every thread that was counted, and what it looked like then: opening it again asks nothing
   add(book.host, pane, overview);
   set(pane, 'aria-labelledby', 'lookProcessBtn');
@@ -171,7 +171,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   }
   listen(doc, 'ruyi:side-refresh', refresh);
   listen(globalThis, 'focus', () => {
-    book.invalidate();
+    book.invalidate(); counted.clear();   // another window may have taken a file back: that leaves no trace in the talk
     if (shown === 'result' && session() && !doc.hidden && pane.getClientRects().length) book.load(true, true);
   });
   listen(doc, 'ruyi:thread-shown', paint);

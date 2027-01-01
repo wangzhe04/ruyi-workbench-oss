@@ -232,7 +232,7 @@ export function feedPlace({ feedEl, t }) {
       show(); byId('stewardComposerInput')?.focus({ preventScroll: true });
     });
     sign.dataset.i18n = 'stewardShell.chat.newBelow';
-    if (!sign.isConnected) feedEl().after(sign);
+    if (!sign.isConnected) { sign.textContent = t('stewardShell.chat.newBelow'); feedEl().after(sign); }   // the language may have changed while it was away
   }
   return {
     toEnd,
@@ -273,7 +273,7 @@ export function feedPlace({ feedEl, t }) {
     // Something was added, or all of it was taken away ('' then). since: the time of the last row they had.
     came(since) {
       mark ||= since || '';
-      if (mark && !news?.isConnected) news = [...feedEl().children].find(row => row.classList.contains('steward-msg-ruyi') && String(row.dataset.createdAt || '') > mark) || null;
+      if (mark && !news?.isConnected) news = [...feedEl().children].find(row => row.classList.contains('steward-msg-ruyi') && !row.dataset.quiet && String(row.dataset.createdAt || '') > mark) || null;   // the grey line of a round in which he had nothing to say is no news
       show();
     },
   };

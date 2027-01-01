@@ -389,7 +389,7 @@ export function createStewardComposer({
     const paint = inInput => { targetList.begin(typed, inInput); targetList.fill(picker); };
     if (popoverAnchor() === chip) { paint(typed); return; }
     popover(chip, () => { paint(typed || doc().activeElement === byId('stewardComposerInput')); }, {
-      layer: { mount: picker.parentNode, node: picker },
+      layer: { mount: picker.parentNode, node: picker }, stays: () => doc().activeElement === byId('stewardComposerInput'),
       onOpen: () => {
         chip.setAttribute('aria-expanded', 'true');
         chip.setAttribute('aria-controls', 'stewardTargetPicker');
