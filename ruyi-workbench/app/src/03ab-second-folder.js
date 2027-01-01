@@ -49,8 +49,8 @@ const SecondFolder = (() => {
   let disk = onDisk;
   const real = p => disk.real(p);
   // The same answer without a call that all of Ruyi waits for (03 cliHeldPlace): what is not known yet is fetched beside, then it is worked out once more.
-  // fetch: { real(p), link(p) }, promises of the same. Whatever they throw (too late) goes through.
-  async function beside(work, fetch) {
+  // look: { real(p), link(p) }, promises of the same. Whatever they throw (too late) goes through.
+  async function beside(work, look) {
     await store.read();
     const known = new Map(), from = kind => p => { const name = kind + '|' + p; if (!known.has(name)) throw { name, kind, p, unknown: known }; return known.get(name); };
     const noted = { real: from('real'), link: from('link') };
@@ -58,7 +58,7 @@ const SecondFolder = (() => {
       let want;
       disk = noted;
       try { return work(); } catch (no) { if (no?.unknown !== known) throw no; want = no; } finally { disk = onDisk; }
-      known.set(want.name, await fetch[want.kind](want.p));
+      known.set(want.name, await look[want.kind](want.p));
     }
   }
   // Every call of a tool asks about every folder of its thread, and there can be 200: names are compared first, and only a folder that has to do with it is looked at.
