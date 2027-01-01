@@ -74,6 +74,16 @@ test('批准和答题:说话之后才冒出来的那件,不能拿前面那句当
   assert.match(fake.checks[1].facts, /在问:旧备份还要吗\? 选项:1\. 全部删除 2\. 保留\n把答案「保留」告诉这项任务/);
 });
 
+test('说出来的话(实时对话)只能拒绝,或者答一道不碰删除、付款这类事的题;放行、放宽权限、改设置都要亲手按', async () => {
+  const early = new Date(Date.now() - 60000).toISOString(), aloud = said => { const c = turn(said); c.session.messages[0].meta = { spoken: true }; return c; };
+  const ask = async (want, said) => (await s.StewardHooks.userAskedFor(aloud(said), said, { sessionId: weekly, ...want })).asked, pending = { type: 'permission', toolName: 'powershell_run', input: { command: 'npm install' }, requestedAt: early };
+  assert.equal(await ask({ kind: 'approve', pending }, '放行'), false); assert.equal((await widen('', '改成智能自动', {}, aloud('把周报改成智能自动'))).ok, false); assert.equal(await mode(weekly), 'default');
+  assert.equal((await s.StewardHooks.configSet({ patch: { schedulerEnabledV1: false }, userQuote: '把定时任务关掉' }, aloud('把定时任务关掉'))).ok, false); assert.equal((await s.readConfig()).schedulerEnabledV1, true);
+  const question = (text, ...labels) => ({ requestedAt: early, questions: [{ question: text, options: labels.map(label => ({ label })) }] });
+  assert.equal(await ask({ kind: 'answer', answer: '保留', pending: question('旧备份还要吗?', '全部删除', '保留') }, '保留'), false); assert.equal(fake.checks.length, 0, '这些连问都不用问');
+  assert.equal(await ask({ kind: 'answer', answer: 'CSV', pending: question('用哪种格式?', 'CSV', 'Excel') }, 'CSV'), true); assert.equal(await ask({ kind: 'deny', pending }, '不要装'), true);
+});
+
 test('线程问的题能不能自己定:听核对的;答案本身就是删除、付款这类的,不问也留给用户;没答上来也留给用户', async () => {
   const may = (question, options, answer) => s.StewardHooks.mayJudgeAsk(turn('x'), { questions: [{ question, options: options.map(label => ({ label })) }], context: '我看完了三份表。' }, answer);
   assert.equal(await may('用哪种格式?', ['CSV', 'Excel'], 'CSV'), true); assert.match(fake.checks[0].facts, /用哪种格式.*\n选项:1\. CSV 2\. Excel\n## 任务提问前写的\n"我看完了三份表。"\n## 助手打算这么答\n"CSV"/); assert.equal(fake.checks[0].kind, 'own');

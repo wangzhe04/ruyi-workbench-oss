@@ -84,6 +84,16 @@ const DesktopHands = (() => {
     return stopped;
   }
   const status = () => ({ stopped: look(), share: shared() });
+  const inUse = () => now() < until || working().some(one => one?.usedDesktop);
+  // 13ce: the person said "stop". Mouse and keyboard are let go as when the person takes them: no turn ends, and the button lets Ruyi go on. Only
+  // while something of ours has its hands there; otherwise the word was about the voice. The component sees the file before its next movement.
+  // true: the file is there, so it is so.
+  async function quiet() {
+    if (look() || !inUse()) return false;
+    pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
+    await keeping;
+    return !unkept;
+  }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
@@ -97,9 +107,9 @@ const DesktopHands = (() => {
     if (why === 'key' && given.desktop) void back('desktop');
     // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
     // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
-    const idle = why === 'person' && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
+    const idle = why === 'person' && row.said !== true && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
     note = { ...row, why, at };
-    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
+    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString(), ...(why === 'person' && row.said === true ? { said: true } : {}) };
     if (!row.kept) keep();
     if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
@@ -152,7 +162,7 @@ const DesktopHands = (() => {
     clearTimeout(timer); timer = null;
     if (!stopped) over();
     takenBack();
-    const busy = !stopped && (now() < until || held() || working().some(one => one?.usedDesktop));
+    const busy = !stopped && (inUse() || held());
     if (!busy && !stopped && !serving) return;
     slow = !busy;
     timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
@@ -172,7 +182,7 @@ const DesktopHands = (() => {
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
   const refusal = () => look() && { ok: false, stopped_by_person: true, ...(stopped.why === 'person' ? { person_took_over: true } : {}),
-    error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
+    error: (stopped.said ? '用户说了「停」,如意先松开了鼠标和键盘。' : stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
   // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
   const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
   function use(sessionId, runId) {
@@ -477,5 +487,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();

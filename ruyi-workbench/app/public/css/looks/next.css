@@ -451,6 +451,34 @@
 :root[data-look="next"] .composer-voice-text { position: absolute; z-index: 2; left: 44px; top: -11px; max-width: calc(100% - 60px); height: 20px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; background: var(--bg); font-size: var(--fs-xs); line-height: 20px; color: var(--ink-2); pointer-events: none; }
 :root[data-look="next"] .composer-voice[data-state="error"] .composer-voice-text { color: var(--danger-fg); }
 :root[data-look="next"] .composer-voice[data-state="warming"] .composer-voice-text::before { content: none; }
+/* live talk (4.0, js/talk-face.js): to whom, and whether it listens, on the same edge; the words lie over the field; the ring is thin while only the name is listened for */
+:root[data-look="next"] .talk-edge { position: absolute; z-index: 3; left: 44px; top: -17px; display: flex; align-items: center; max-width: calc(100% - 60px); height: 32px; padding: 0 8px; background: linear-gradient(transparent 6px, var(--bg) 6px 26px, transparent 26px); font-size: var(--fs-xs); line-height: 20px; color: var(--ink-2); white-space: nowrap; }
+:root[data-look="next"] .talk-lead { flex: none; }
+:root[data-look="next"] .talk-to { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; height: 32px; min-height: 32px; margin: 0 4px 0 0; padding: 0 4px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); line-height: 20px; color: var(--ink); }
+:root[data-look="next"] .talk-to:hover { background: none; color: var(--accent); }
+:root[data-look="next"] .talk-to:focus-visible { box-shadow: var(--ring); }
+:root[data-look="next"] .talk-to .ic { flex: none; }
+:root[data-look="next"] .talk-name { overflow: hidden; text-overflow: ellipsis; }
+:root[data-look="next"] .talk-state { flex: none; }
+:root[data-look="next"] .talk-words { position: absolute; z-index: 2; box-sizing: border-box; padding: 4px; overflow: hidden; background: var(--bg); font-size: var(--fs-base); line-height: 28px; color: var(--ink); overflow-wrap: anywhere; pointer-events: none; }
+:root[data-look="next"][data-theme="dark"] .talk-words { background: var(--panel-2); }
+:root[data-look="next"] .talk-words.is-pale { color: var(--muted); }
+:root[data-look="next"] .composer-voice[data-talk] { border-radius: 50%; color: var(--accent); box-shadow: inset 0 0 0 1px var(--look-line-2); }
+:root[data-look="next"] .composer-voice[data-talk="open"] { box-shadow: inset 0 0 0 2px var(--accent); }
+:root[data-look="next"] .composer-voice[data-talk="held"] { background: var(--look-on); box-shadow: inset 0 0 0 2px var(--accent); }
+:root[data-look="next"] .look-above > .talk-line { order: 10; display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 36px; font-size: var(--fs-sm); line-height: 22px; color: var(--ink-2); }
+:root[data-look="next"] .look-above.is-talk > :is(.look-knock, .turn-activity) { display: none; }
+:root[data-look="next"] .talk-line-text { flex: 1 1 auto; min-width: 0; }
+:root[data-look="next"] .talk-line.is-quiet { color: var(--muted); }
+:root[data-look="next"] .talk-line > .look-word { flex: none; min-height: 36px; padding: 0 8px; }
+:root[data-look="next"] .talk-list { display: flex; flex-direction: column; width: 264px; max-height: 384px; overflow: auto; }
+:root[data-look="next"] .talk-list > .look-item { flex: none; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="next"] .talk-ways { width: 336px; }
+:root[data-look="next"] .talk-ask { margin: 0; padding: 4px 12px 8px; font-size: var(--fs-sm); color: var(--muted); }
+:root[data-look="next"] .talk-ways > .look-item { padding: 8px 12px; white-space: normal; }
+:root[data-look="next"] .talk-ways b, :root[data-look="next"] .talk-ways small { display: block; line-height: 22px; }
+:root[data-look="next"] .talk-ways b { font-size: var(--fs-md); font-weight: 600; color: var(--ink); }
+:root[data-look="next"] .talk-ways small { font-size: var(--fs-xs); line-height: 20px; color: var(--ink-2); }
 
 /* below it: the model and its level, the rights, the folder, and at the right end what is left of the context. Each opens something. */
 :root[data-look="next"] .look-say { position: relative; display: flex; align-items: center; height: 40px; margin: 0 -8px; max-width: calc(var(--look-lane) + 16px); }

@@ -1,5 +1,9 @@
 # M1 外发清册原型：源码审阅与离线变更门
 
+> **2027-01-01：这份是历史记录，不再跟着代码更新。** 现行的外传清单是 [`docs/architecture/privacy-egress-inventory.md`](../../../docs/architecture/privacy-egress-inventory.md)，由 `node dev-harness/egress-inventory.js` 生成，
+> 谁收到、收到什么、什么时候写在 `dev-harness/lib/egress-places.js`，`privacy-egress-inventory.static.e2e.js` 逐字核对。这里的做法把 650 份源码的指纹都记进去，改一个字就要人工重审，2026-12-26 起没有人跟得上
+> （1354 条待审）；扫描器也漏过两处真的外发：对话回合的模型请求（读到模板串后错位）和发去识别的录音（写在 `? :` 里）。下面的文字、`manifest.json` 与 `--check` 保留作当时的审阅记录；`--write` 已去掉。
+
 日期：2026-10-21。清点器本身不修改产品源码，不实现完整披露策略，不将任何新通道标成 `protected`。M2/A3 产品发送边界收敛及策略切换修复独立验收，本清册同步记录其调用关系。它给后续 M2 接收方合同提供可比较的源码清单；它不是运行时网络监视器或“全部出口已覆盖”的证明。
 
 ## 使用

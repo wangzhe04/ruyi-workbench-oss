@@ -94,6 +94,7 @@ const CODE_COPY = new Set([
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
 
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
+  'talk.off', 'talk.no_ear', 'talk.too_long', 'talk.no_line', 'talk.line_gone',   // live talk (13ce, 13cf)
   'desktop_lifetime.closing', 'desktop.resume_failed', 'desktop.nothing_asked', 'desktop.give_failed',   // the last three: the stop key, and what is handed to Ruyi (13by)
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',

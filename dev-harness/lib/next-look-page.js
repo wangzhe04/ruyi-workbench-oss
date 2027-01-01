@@ -25,9 +25,9 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
 // The thread beside the steward is the workbench itself, standing at the right of his talk or over it (js/thread-beside.js): the id of that thread, or ''.
 const BESIDE = `(document.documentElement.matches('[data-shell-mode="steward"][data-beside]') && document.getElementById('promptInput').checkVisibility({ visibilityProperty: true }) ? window.state.currentSession?.id || '' : '')`;
 
-async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
+async function openNextLookPage({ ok, prefix, config = {}, observeRequest, provider: own, ...more }) {
   const ids = {};
-  const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: ctx => { observeRequest?.(ctx.body); return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config },
+  const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: async ctx => { observeRequest?.(ctx.body); if (await own?.(ctx)) return undefined; return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config }, ...more,
     prepare: async f => {
       const make = async (title, cwd = f.work) => (await f.request('POST', '/api/sessions', { title, cwd }))?.json?.session?.id;
       for (const title of ['旧事一', '旧事二', '独自一条']) { ids[title] = await make(title); await f.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '说一句', cwd: f.work }, 60000); }

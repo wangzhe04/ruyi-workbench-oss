@@ -215,6 +215,10 @@
       "note": "58 号方案批 1: 服务商线协议登记表 PROVIDER_WIRE_PROTOCOLS(chat/responses 的端点、请求头、请求体编码、推理强度、工具、流式/非流式解码、用量归一、落历史字段)与唯一的协议值归一 normalizeProviderApiStyle/providerWireProtocol;Responses 翻译(toResponsesContent/buildResponsesInputItems/toResponsesTools/responsesHistoryWithCompleteToolPairs)自 07、推理强度(PROVIDER_REASONING_EFFORTS/providerReasoningEffort/applyProviderReasoningEffort)自 05 纯搬家;只引用 04h,环内工具经 ProviderWireHooks 由 07 延迟绑定,不进任何环"
     },
     {
+      "file": "04ig-talk-wire.js",
+      "note": "4.0: live talk: how a talking service is spoken to over a WebSocket, one row per service (TalkWire.of): address, key header, first messages, sound, end of a sentence, results of tools; and what comes back in one language. Pure"
+    },
+    {
       "file": "04ib-model-sight.js",
       "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc."
     },
@@ -736,6 +740,14 @@
     {
       "file": "13cg-thread-archive.js",
       "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive"
+    },
+    {
+      "file": "13ce-live-talk.js",
+      "note": "4.0: live talk: what the open microphone hears goes to a speech component of this computer only; to whom a sentence was said (a rule, the thread in view, the steward's model) before anything enters a thread; stop lets go of mouse and keyboard; fills LiveTalkHooks (00-boot), no incoming edges"
+    },
+    {
+      "file": "13cf-talk-line.js",
+      "note": "4.0: live talk with a service that answers at once (off until one is chosen): the line between the page and the service, five tools and none of them does the work, progress from the record only, no way to say yes; fills LiveTalkHooks, no incoming edges"
     },
     {
       "file": "13ab-privacy-api.js",

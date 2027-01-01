@@ -67,6 +67,9 @@ const STEWARD_CHECK_PERSONS = `一位助手在替用户看管一项任务,任务
 const STEWARD_ANSWER_PERSONS_RE = /密码|口令|验证码|密钥|付款|支付|购买|下单|转账|订阅|清空|格式化|强制推送|强推|回收站|(?:关掉|关闭|停用|绕过|跳过)[^,，。;；]{0,12}(?:防火墙|杀毒|保护|校验|验证|检查)|\b(?:passwords?|passcode|(?:api|access|secret|private)[ _-]?keys?|(?:api|access|auth|bearer)[ _-]?token|credentials?|pay|payment|buy|purchas\w*|subscrib\w*|force[ -]?push|push --force|format (?:the )?(?:drive|disk)|empty (?:the )?(?:trash|recycle)|(?:disable|turn off|bypass|skip)[\w ]{0,20}(?:firewall|antivirus|protection|verification|checks?))\b/i;
 // 答案本身就在说这几件事的,不劳核对,直接留给用户(小模型看走眼时的最后一道)。
 const STEWARD_ANSWER_HARD_RE = /删除|删掉|清空|格式化|覆盖|付款|支付|购买|下单|转账|卸载|上线|发布|推送|\b(?:delet|eras|wip|overwrit|format (?:the )?(?:drive|disk)|pay|buy|purchas|uninstall|publish|deploy|push)\w*/i;
+// Live talk: what a voice does not answer (public/js/talk-words.js HARD, the same list; unit/talk-words.test.js compares them). Wider than the one above: a voice may have been misheard.
+const STEWARD_VOICE_HARD_RE = /删|移除|清[空理除掉了]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿理]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|下单|下架|捐|报名|预[约定]|结[账帐]|交(?:上去|上来|出去|给)|转[^，。,.]{1,6}给|(?:[转汇]|打(?![开印]))[^，。,.]{0,8}(?:[钱十百千万块元]|\d{2}|卡[上里]|账[上户号])|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|转给|转发|打给|打电话|归档|端口|线上|投递|投简历|拉黑|解散|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|[发打转汇递寄交][^，。,.!?！？]{0,8}(?:给(?!我(?:看|听|讲|念|读|[，。,.!?！？\s]|$))|过去|出去|上去)|给(?!我[发打转])[^，。,.!?！？]{1,8}(?:[转汇递寄]|发(?![现票音])|打(?=$|[，。,.!?！？\s]))|发(?:给|送|往)|(?<![开研启激突])发(?:出|到|一)|(?<![开研沙头突启激]|(?<![一合])并|(?<![整处清管])理|(?<![导输])出)发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|archiv|accept|run(?:ning)? (?:the|this|it|a )|call(?:ing)? (?:him|her|them|the|back)\b|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|(?:e-?)?mail|ship|wir(?:e|ing)\b|hand(?:ing|ed)?(?: \w+){0,2} in\b|turn(?:ing|ed)?(?: \w+){0,2} in\b|deliver|repl(?:y|ies)|giv(?:e|ing)\b[^.?!]{0,20}(?:\d|money|dollars|euros)|forward|tweet|messag|post(?:ing)? (?:it|this|to)|submit|upload|shar(?:e|ing)|grant|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
+const STEWARD_VOICE_YES_RE = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;   // the YES of the same file: a bare yes says nothing of what it allows
 const STEWARD_CHECK_MODES = Object.freeze({ auto: '智能自动」(用户说的「全自动」「自动」「放开」「别再问我」都是它', acceptEdits: '改文件不问」(也叫「接受编辑」', default: '每步都问」(', plan: '只做计划」(' });
 
 // 一次小请求:管家自己的端点和模型,不带历史、不带工具。答得不成形回 null。
@@ -145,10 +148,19 @@ async function stewardCheckContext(ctx, want, row) {
 }
 // 用户在【这一条消息】里是不是亲口要这件事。quote 是管家引的原话,不在消息里就不用问。
 // 回 { asked, answered }:answered === false = 问了但没答上来(超时、端点报错),与「答了:不是他要的」是两回事,对用户的说法也不同。
+// Live talk (13ce): a voice may have been misheard, or be somebody else's. It can refuse, and answer a question that is about nothing dangerous; whatever is
+// allowed, widened or set needs a hand on a button.
+function stewardVoiceMay(want) {
+  if (want.kind === 'deny') return true;
+  if (STEWARD_VOICE_YES_RE.test(String(want.answer || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''))) return false;
+  const wordsIn = value => (value && typeof value === 'object' ? Object.values(value).map(wordsIn).join('\n') : typeof value === 'string' ? value : '');       // what it says, not what its fields are called (allowOther)
+  return want.kind === 'answer' && !STEWARD_VOICE_HARD_RE.test(wordsIn([want.answer, want.pending?.questions]));
+}
 async function stewardUserAskedFor(ctx, quote, want) {
   const no = { asked: false };
   if (!ctx || !want || stewardTurnTaintedBy(ctx).length) return no;
   const row = want.kind === 'answer' && want.relay ? await stewardSpokenRow(ctx) : await stewardCurrentUserMessage(ctx);
+  if (row?.meta?.spoken && !stewardVoiceMay(want)) return no;
   const said = String(row?.content || ''), flat = text => String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
   if (!said.trim() || said.length > STEWARD_CHECK_MESSAGE_CHARS || quote !== undefined && (!flat(quote) || !flat(said).includes(flat(quote)))) return no;
   if (want.kind === 'answer' && String(want.answer || '').length > STEWARD_CHECK_ANSWER_CHARS || String(want.note || '').length > STEWARD_CHECK_ANSWER_CHARS) return no;   // 核对看不全的,不算核过

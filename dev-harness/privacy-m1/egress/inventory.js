@@ -250,11 +250,7 @@ function formatJson(value) {
 }
 function cli(args = process.argv.slice(2)) {
   const result = scan(), manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8'));
-  const rendered = render(result, manifest), json = formatJson(rendered), md = markdown(rendered);
-  const jsonPath = path.join(ROOT, 'docs/architecture/privacy-egress-inventory.json'), mdPath = path.join(ROOT, 'docs/architecture/privacy-egress-inventory.md');
-  if (args.includes('--write')) { fs.writeFileSync(jsonPath, json); fs.writeFileSync(mdPath, md); }
-  const errors = [...rendered.reviewErrors];
-  if (args.includes('--check') && (!fs.existsSync(jsonPath) || fs.readFileSync(jsonPath, 'utf8') !== json || !fs.existsSync(mdPath) || fs.readFileSync(mdPath, 'utf8') !== md)) errors.push('generated-inventory-stale');
+  const errors = validate(result, manifest);   // the list in docs/architecture is made by dev-harness/egress-inventory.js now
   // Source excerpts, literal payloads, headers and configured recipients are never printed.
   console.log(JSON.stringify({ sourceFiles: result.sources.length, candidates: result.findings.length, errors }, null, 2));
   if (errors.length) process.exitCode = 1;

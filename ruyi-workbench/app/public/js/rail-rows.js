@@ -16,7 +16,8 @@ import { fmtTokens } from './util.js';
 //   the page    createQuietRail: the four numbers on top (4.0, each one shows its threads alone), the list below them, "stop all" and the use of today at the foot
 
 // Whoever wants to know what the threads have come to: all rows, each time they are read anew, and the word of each (js/look-knock.js).
-export const rowNews = { hear: () => {} };
+// talk: the same for live talk (js/talk-page.js).
+export const rowNews = { hear: () => {}, talk: () => {} };
 
 /* ═════ the word ═════ */
 export const ROW_WORDS = Object.freeze({ wait: 'rail.word.wait', run: 'rail.word.run', queue: 'rail.word.queue', done: 'rail.word.done', review: 'mission.state.review', fail: 'rail.word.fail', stopped: 'rail.word.stopped' });
@@ -316,12 +317,13 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   const tell = (text, of = 'threads') => { told = text ? of : ''; note(text); };
   const say = (text, of) => { tell(text, of); if (byId('stewardBoardNote')?.checkVisibility?.({ visibilityProperty: true }) === false) toast(text); };
   function foot(rows) {
-    rowNews.hear(rows.filter(row => row.older !== true), row => {
+    const wordOf = row => {
       const state = stateOf(row), shown = rowWord(row, state, known.has(row));
       // A read receipt clears the rail mark. The report still needs the actual result.
       const current = shown.word ? shown : rowWord(row, state);
       return { ...current, need: shown.need, activity: state === 'running' ? activity(row, current.mark) : '' };
-    });
+    };
+    const fresh = rows.filter(row => row.older !== true); rowNews.hear(fresh, wordOf); rowNews.talk(fresh, wordOf);
     rowsNow = rows; count(rows); archived();
     const live = byId('railLive'); if (!live) return 0;
     use(rows);

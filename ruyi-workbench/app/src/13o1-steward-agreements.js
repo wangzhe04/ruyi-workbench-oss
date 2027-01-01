@@ -383,7 +383,7 @@ const stewardAgreementSays = async entry => ({ id: entry.id, kind: entry.kind, t
 async function stewardAgreementsHeard(ctx, config) {
   if (!STEWARD_GO_HINT_RE.test(ctx.said || '')) return [];
   const holds = await stewardAgreementsRead().then(all => all.filter(one => one.kind === 'hold' && stewardAgreementHolds(one)), () => null), row = !holds || holds.length ? await stewardSpokenRow(ctx) : null, heard = [];
-  if (!row || row.attachments?.length) return [];
+  if (!row || row.attachments?.length || row.meta?.spoken) return [];   // said, not written (13ce): a voice lets nothing go on that he holds back
   const sessions = await listSessions(), said = stewardPlain(row.content), named = meta => meta.kind !== 'steward' && [sessionDisplayTitle(meta), meta.title].some(name => stewardIsName(stewardPlain(name)) && said.includes(stewardPlain(name)));
   for (const entry of holds || sessions.filter(named).map(meta => ({ sessionId: meta.id }))) if (stewardLetsGo(row.content, await stewardThreadNames(entry.sessionId, config, sessions))) heard.push(entry);
   if (heard.length !== 1) return [];

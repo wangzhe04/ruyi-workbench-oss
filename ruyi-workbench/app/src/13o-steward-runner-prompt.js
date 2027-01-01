@@ -416,6 +416,9 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
   // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
   const startNew = stewardRunnerRuntime.inflight?.startNew;
+  if (stewardRunnerRuntime.inflight?.spoken) parts.push(english
+    ? 'The user said this message aloud: words may have been misheard, and your say is read to them, so begin with the answer in one to three short sentences. A voice cannot allow a waiting request, widen a permission or change a setting: put the button into acts instead.'
+    : '这一句是用户说出来的:听写可能有错字,你的 say 会念给他听,先说结果,一到三句短话。光凭声音不能放行、放宽权限或改设置:把按钮放进 acts 让他按。');
   if (startNew) parts.push(english
     ? `The user pressed "${startNew.missionId ? '+ Thread' : 'Start a task'}" before writing this message: open a new thread for it with steward_thread_new, ${startNew.missionId ? `missionId="${startNew.missionId}"` : 'without missionId'}. Do not answer it yourself or continue an existing thread instead, unless the message itself says otherwise.`
     : `用户是先按了「${startNew.missionId ? '＋ 线程' : '另起一件'}」再说的这一句:用 steward_thread_new 为它新开一条线程,${startNew.missionId ? `missionId="${startNew.missionId}"` : '不带 missionId'}。不要自己作答,也不要接到已有线程上,除非这句话本身另有说法。`);

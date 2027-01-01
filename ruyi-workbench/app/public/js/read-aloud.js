@@ -11,6 +11,7 @@
 //   ④ 重画不打断：同一条消息的行被重画（切语言、接着说话）时按 messageDomKey 认回来，新按钮直接是「停止」。
 // 上半是纯函数（unit/read-aloud.test.js），下半碰 DOM 和声音（read-aloud.browser.e2e.js）。
 import { t } from './i18n.js';
+import { firstSentences } from './talk-words.js';
 import { el, toast } from './util.js';
 
 export const READ_ALOUD_WATCH_MS = 150;
@@ -217,6 +218,9 @@ function savePrefs(patch) {
 
 const synth = () => globalThis.speechSynthesis;
 let reading = null;   // { key, chunks, index, voices, spoken, watch, late }
+let heardLast = { text: '', at: 0 };
+// Live talk (js/talk.js) wants to know when the voice begins and ends.
+export const readingNews = { changed: () => {} };
 
 // 这条回答此刻在屏上的那一行（藏起来的视角里那一份不算）。
 function rowFor(key) {
@@ -239,7 +243,7 @@ export function stopReading() {
   reading = null;
   clearInterval(was.watch); clearTimeout(was.late);
   try { synth()?.cancel(); } catch { /* 声音服务已经不在 */ }
-  repaint();
+  repaint(); readingNews.changed(false);
 }
 // 念着的时候「停止」一直够得着：这条回答的开头滚出去了，按钮就跟到看得见的地方。
 function keepInReach(key) {
@@ -264,6 +268,7 @@ function speakNext(now) {
   const voice = voicesNow().find(one => one.voiceURI === now.voices[chunk.language]?.voiceURI && one.localService === true);
   if (!voice) { failReading(now); return; }
   const utterance = new SpeechSynthesisUtterance(chunk.text);
+  heardLast = { text: `${now.chunks[now.index - 2]?.text || ''} ${chunk.text}`, at: Date.now() };
   utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = now.rate;
   utterance.onstart = () => { clearTimeout(now.late); now.late = setTimeout(() => failReading(now), START_WAIT_MS + chunk.text.length * CHAR_WAIT_MS / now.rate); };
   utterance.onend = () => { clearTimeout(now.late); speakNext(now); };
@@ -287,14 +292,16 @@ function whenVoices() {
   });
 }
 
-async function startReading(key) {
+const say = { code: () => t('readAloud.code'), chart: () => t('readAloud.chart'), image: alt => (alt ? t('readAloud.imageOf', { alt }) : t('readAloud.image')), table: count => t('readAloud.table', { count }) };
+const answerText = key => answerBubbles(rowFor(key)).map(node => visibleText(node, say)).join('\n');
+// key: the answer it belongs to, its button says "stop" and it ends when the answer is gone from the page. '': words that stand nowhere.
+async function startReading(key, words = answerText(key)) {
   stopReading();
   const now = { key, chunks: [], index: 0, voices: {}, rate: 1, spoken: null, watch: 0, late: 0 };
   reading = now;
   repaint();
-  const say = { code: () => t('readAloud.code'), chart: () => t('readAloud.chart'), image: alt => (alt ? t('readAloud.imageOf', { alt }) : t('readAloud.image')), table: count => t('readAloud.table', { count }) };
-  now.chunks = speechChunks(answerBubbles(rowFor(key)).map(node => visibleText(node, say)).join('\n'));
-  const quit = message => { if (reading === now) { stopReading(); toast(message, ''); } };
+  now.chunks = speechChunks(words);
+  const quit = message => { if (reading === now) { stopReading(); if (key) toast(message, ''); } };   // nobody pressed a button for the words of live talk: they stand on the page as well
   if (!now.chunks.length) return quit(t('readAloud.nothing'));
   const voices = await whenVoices();
   if (reading !== now) return undefined;
@@ -311,11 +318,29 @@ async function startReading(key) {
     if (!now.chunks.length) return quit(message);
     toast(message, '');
   }
-  now.watch = setInterval(() => { if (rowFor(key)) keepInReach(key); else stopReading(); }, READ_ALOUD_WATCH_MS);
-  // 刚停过上一段就立刻交新的，Windows 上会被一起取消掉：等一拍。
-  setTimeout(() => speakNext(now), 60);
+  proceed(now);
   return undefined;
 }
+function proceed(now) {
+  if (now.key) now.watch = setInterval(() => { if (rowFor(now.key)) keepInReach(now.key); else stopReading(); }, READ_ALOUD_WATCH_MS);
+  readingNews.changed(true);
+  // 刚停过上一段就立刻交新的，Windows 上会被一起取消掉：等一拍。
+  setTimeout(() => speakNext(now), 60);
+}
+
+/* ═══════════════ live talk (4.0, js/talk.js): silent at once, on from there, the first sentences ═══════════════ */
+const ECHO_MS = 3000;   // so long after a sentence the microphone may still bring its echo
+export const talkReader = Object.freeze({
+  reading: () => Boolean(reading),
+  // What the loudspeakers have said a moment ago.
+  heard: () => (reading || Date.now() - heardLast.at < ECHO_MS ? heardLast.text : ''),
+  hush() { const was = reading; if (!was) return null; heardLast.at = Date.now(); stopReading(); return was.chunks.length ? { ...was, index: Math.max(0, was.index - 1) } : null; },
+  resume(mark) { if (!mark || mark.key && !rowFor(mark.key)) return; stopReading(); reading = { ...mark, spoken: null, watch: 0, late: 0 }; repaint(); proceed(reading); },
+  words: text => { void startReading('', text); },
+  answer(key, most) { if (rowFor(key)) void startReading(key, firstSentences(answerText(key), most)); },
+  // The last answer on the page.
+  last: () => Array.from(document.querySelectorAll('#messages .message .read-aloud')).at(-1)?.dataset.key || '',
+});
 
 // 那枚按钮。key 是这条消息的 messageDomKey，重画以后靠它认回来。
 export function readAloudButton(key) {

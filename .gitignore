@@ -53,6 +53,7 @@ Thumbs.db
 /%SystemDrive%/
 # Unresolved Windows-generated state from isolated probes; never publish it.
 /dev-harness/Microsoft/
+/ruyi-workbench/Microsoft/
 # Same PowerShell ModuleAnalysisCache fallback (LOCALAPPDATA missing in some probe's env, cwd = repo root);
 # first seen 2026-11-18, origin not yet identified (151 phase 0). Ignored, not deleted.
 /Microsoft/

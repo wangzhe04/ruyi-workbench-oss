@@ -44,7 +44,8 @@ function steerDeliverySelect(delivery, btn) {
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use|turn_failed)"|"movedTo":"sess_/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
-function unsentWords({ t, toast, words, threadId, title, draft, key, sendId, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
+// spoken: what somebody said (js/talk-page.js). It never stood in the box, so it does not go back there from here: back(error) is told.
+function unsentWords({ t, toast, words, threadId, title, draft, key, sendId, here, undo, turnSeq, api, halted, renew, unknown, replaced, spoken }) {
   const { text: message, attachments: sentAttachments, work } = draft;
   const read = () => api('/api/sessions/' + threadId + '?view=transcript');
   const end = async execution => {
@@ -55,6 +56,7 @@ function unsentWords({ t, toast, words, threadId, title, draft, key, sendId, her
   };
   const back = (reason, err) => {
     undo(err);
+    if (spoken) return spoken.back(err || new Error(reason || t('chat.notSent')));
     const kept = key ? words.back(threadId, draft, key) : words.offer(threadId, draft);
     toast(here() ? reason || t('chat.notSent') : t(kept ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason }), 'err');
   };
@@ -134,7 +136,8 @@ function finishAwaySteer(words, { sessionId, draft, superseded }, composer, chan
   if (superseded) words.release?.(sessionId, draft, true, true);
   else words.release?.(sessionId, draft);
 }
-function steerFailed({ state, words, toast, t, apiErrText }, { sessionId, draft, superseded }, composer, title, error) {
+function steerFailed({ state, words, toast, t, apiErrText }, { sessionId, draft, superseded }, composer, title, error, spoken) {
+  if (spoken) return spoken.back(error);
   if (composer) words.release?.(sessionId, draft, true, superseded);
   const reason = apiErrText(error);
   const message = state.currentSession?.id !== sessionId ? t(composer ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason })
@@ -841,9 +844,9 @@ export function createChatStreamRuntime(deps = {}) {
       ready = true;
     } finally { if (!ready && composer) words?.release?.(home, draft); sendPreflight = null; prepared(); }
 
-    const turnSessionId = state.currentSession.id, turnTitle = state.currentSession.displayTitle || state.currentSession.title || '', begun = composer ? options.begun ?? words.begun(turnSessionId) : undefined;
+    const turnSessionId = state.currentSession.id, turnTitle = state.currentSession.displayTitle || state.currentSession.title || '', begun = composer ? options.begun ?? words.begun(turnSessionId) : options.spoken?.begun;
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
-    const agentTeam = composer && agentTeamTurnEnabled && agentTeamAvailable();
+    const agentTeam = (composer || Boolean(options.spoken)) && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
@@ -880,7 +883,7 @@ export function createChatStreamRuntime(deps = {}) {
     syncStreamingUi();
     renderSessions();
     const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, draft, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, api, halted: () => appendStoppedNote(turnState.main, turnState.live), unknown: text => appendMsgError(turnState.main, turnState.live, text),
-      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, sendId, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following,
+      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, sendId, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following, spoken: options.spoken,
       undo: err => {
         optimisticUserRow.remove(); if (err && privacyFailure(err)) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
         if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
@@ -892,6 +895,7 @@ export function createChatStreamRuntime(deps = {}) {
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
+      options.spoken?.taken();
       if (!said.stream) throw Object.assign(new Error('said'), { said });   // 手上的快照旧了:它在跑或在等回答,话已经递进去了
       turnState.waiting = false;
       // Keep a bounded normalized event log for background replay. Returning to this session while
@@ -939,7 +943,7 @@ export function createChatStreamRuntime(deps = {}) {
           noteDisplayTitle(turnSessionId, s.displayTitle);
         }
       }).catch(() => {});
-      if (!turnState.landed && !err.status && !err.said) void unsent.unanswered(!stopped ? '' : unanswered ? 'now' : 'told');   // 流断在它落进线程之前：也问线程
+      if (!turnState.landed && !err.status && !err.said) { const asked = unsent.unanswered(!stopped ? '' : unanswered ? 'now' : 'told'); if (options.spoken) options.spoken.until = asked; }   // 流断在它落进线程之前：也问线程
     } finally {
       // A later turn may already own the same session.
       release(); const ownsTurn = activeTurns.get(turnSessionId) === turnState;
@@ -1051,7 +1055,7 @@ export function createChatStreamRuntime(deps = {}) {
   const pendingSteers = new Set();
   async function steerPrompt(draft, composer, options) {
     const { text: rawText, attachments: sentAttachments, work: workRef } = draft;
-    const sessionId = state.currentSession.id, begun = composer ? words.begun(sessionId) : undefined;
+    const sessionId = state.currentSession.id, begun = composer ? words.begun(sessionId) : options.spoken?.begun;
     const press = { sessionId, draft, at: sessionSelectionSeq(), key:steerAttachmentKey(sentAttachments) };
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === press.at;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
@@ -1082,6 +1086,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (!sameSelection() || !activeTurns.has(sessionId) || activeTurns.get(sessionId) === turn) break;
       }
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
+      if (r.channel !== 'turn') options.spoken?.taken();
       const receipt = acceptSteerReceipt(press, r, ownQueued);
       if (receipt.queued && composer) words.queued?.(sessionId, r.queueId, draft);
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
@@ -1096,7 +1101,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (composer && (words.owns?.(sessionId, draft) ?? true)) announceSent(deps, text);
       took(); updateSendBtn();
       showSaid(r, text, draft, receipt);
-    } catch (e) { steerFailed(deps, press, composer, title, e); }
+    } catch (e) { steerFailed(deps, press, composer, title, e, options.spoken); }
     finally { pendingSteers.delete(press); }
   }
   function showSaid(r, text, draft, { queued, seen } = {}) {

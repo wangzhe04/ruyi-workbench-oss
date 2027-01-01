@@ -2254,10 +2254,14 @@ export function createStewardConversation({
     // 离开壳时正在跑的那条流仍会走到 finally，于是清队列恰好发生在它收尾的那一刻。
     if (!isStewardMode()) {
       // 连同还排在后面的那几行一起摘掉「排队中」—— 它们永远不会被发出去了，留着那枚小标是撒谎。
-      const unsent = [next, ...sendQueue];
-      for (const row of [next, ...sendQueue]) markQueued(row.row, false);
+      // What was said to him from the page of a thread (js/talk.js) still goes: whoever said it was never in this view, and was told that he has it.
+      const all = [next, ...sendQueue], spoken = all.filter(item => item.opts?.spoken), unsent = all.filter(item => !item.opts?.spoken);
+      for (const item of unsent) markQueued(item.row, false);
       sendQueue.length = 0;
       takeBack(unsent);
+      if (!spoken.length) return;
+      sendQueue.push(...spoken.slice(1)); markQueued(spoken[0].row, false);
+      void runSend(spoken[0].message, spoken[0].opts, spoken[0].row);
       return;
     }
     markQueued(next.row, false);
@@ -2324,15 +2328,15 @@ export function createStewardConversation({
 
   async function sendToSteward(text, opts = {}) {
     const message = String(text || '').trim();
-    if (!message || resetBusy) return null;
+    if (!message || resetBusy) return false;   // false: not taken. null: it did not arrive, and its own line says so
     if (streaming) {
-      if (sendQueue.length >= STEWARD_SEND_QUEUE_MAX) { composerNote(t('stewardShell.chat.queueFull')); return null; }
+      if (sendQueue.length >= STEWARD_SEND_QUEUE_MAX) { composerNote(t('stewardShell.chat.queueFull')); return false; }
       const row = appendUser(message);
       markQueued(row, true);
       sendQueue.push({ message, opts: opts || {}, row });
       toEnd();
       appendAttachLine(row, opts && opts.attachments);
-      return null;
+      return { queued: true };
     }
     return runSend(message, opts, null);
   }
@@ -2374,7 +2378,7 @@ export function createStewardConversation({
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
       await beforeSend(); const res = await fetch('/api/steward/message', {
-        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) }),
+        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}), ...(opts && opts.spoken ? { spoken: true } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
       const takeLine = line => {

@@ -2363,7 +2363,7 @@ function quickSpeech(config, contentType) {
   const provider = resolveProvider(config, 'toolbox-asr-stream'), model = provider?.models?.find(m => m?.caps?.includes('asr'));
   return model ? { provider, asrModel: model.id } : null;
 }
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal, onProcessor }) {
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, listening, hyperlink, sessionId, signal, onProcessor }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
@@ -2480,7 +2480,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
     // 不是出错。快的那个听不成,再请原来的用处理器听一次,成不成都以那一次为准。
     logEvent({ kind: 'asr_no_room', provider: provider.id, model: asrModel, durationMs });
-    const given = { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal };
+    const given = { audio, contentType, filename, language, prompt, warmup, listening, hyperlink, sessionId, signal };
     const heard = await transcribeAudioViaProvider(quick.provider, quick.asrModel, given).catch(error => ({ failure: error }));
     return heard.failure ? transcribeAudioViaProvider(provider, asrModel, { ...given, onProcessor: true }) : heard;
   }
@@ -2516,7 +2516,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     text = parsed.text;
     outLanguage = typeof parsed.language === 'string' && parsed.language.trim() ? parsed.language.trim().slice(0, 40) : '';
   }
-  if (warmup) return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: true };
+  // listening (13ce): the open microphone asks some times a second, and only a component of this computer. No row in the log or the bill for each.
+  if (warmup || listening) return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: true };
   // 记账(26 号文 §1):kind:'aux', note:'asr'。上游带 usage 用真值;否则按字节/文本长度保守估算并
   // 标 estimated:true(估算只是让这条 aux 在看板里有个量级,不是精确账单 —— appendUsageLedger 会
   // 跳过零 token 行,估算同时保证这条支出不凭空消失)。
