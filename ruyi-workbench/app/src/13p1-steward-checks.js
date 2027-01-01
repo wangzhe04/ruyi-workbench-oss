@@ -107,7 +107,7 @@ function stewardCheckTail(value, chars) {
 const STEWARD_CHECK_NONE_RE = /^(?:(?:没有|无)(?:任何)?(?:问题|不一致|对不上|不符|站不住)(?:的?地方|之处)?|没问题|无|没有|none|no problem|n\/a|no)(?=$|[\s。.,，;；:：—\-(（、!！])(?!\s+(?:of|with|in|that)\b)(?![\s\S]*(?:但|不过|然而|只是|除了|其实|没说|不是|\bbut\b|however|except|although|only|\bnot\b|different|instead))/i;
 // 准备做的事,由服务端按参数写。want:
 //   { kind:'widen', sessionId, mode, desktop }、{ kind:'setting', keys, patch, config }、
-//   { kind:'approve'|'deny', sessionId, pending }、{ kind:'answer', sessionId, pending:{ questions }, answer:'要递的话' }
+//   { kind:'memory', sessionId, give:[那几句], take:[那几句] }、{ kind:'approve'|'deny', sessionId, pending }、{ kind:'answer', sessionId, pending:{ questions }, answer:'要递的话' }
 async function stewardCheckAction(want) {
   const title = want.sessionId ? stewardCheckText(await stewardDisplayTitleOf(want.sessionId), 80) : '', task = `任务「${title}」`;
   if (want.kind === 'widen') return (want.mode ? '(一次只能改一条;用户要改的是多条或全部时,这是其中一条)' : '') + [want.mode && `把${task}的权限改成「${STEWARD_CHECK_MODES[want.mode] || want.mode + '」('})`.replace(/\(\)$/, ''), want.desktop && `允许${task}控制用户的电脑桌面(说鼠标、键盘、屏幕、桌面控制中的任何一样都是它)`].filter(Boolean).join('\n并且 ');
@@ -117,6 +117,7 @@ async function stewardCheckAction(want) {
     const note = key === 'model' ? '(也叫默认模型、主模型、现在用的模型)' : key !== 'schedulerEnabledV1' ? '' : want.patch[key] ? '(也叫调度器;只说「打开定时任务」「开启调度器」、没点名哪一条的,说的就是它;用户要排提醒或定时任务,就需要它开着,算同一件事)' : '(也叫调度器;关掉后所有定时任务都不跑。只停某一条任务不是它)';
     return `把设置「${stewardCheckText(stewardConfigHelpFor(key, 'zh').split(/[;；]/)[0], 120) || key}」(内部名 ${key})从 ${plain(want.config[key])} 改成 ${plain(want.patch[key])}${note}`;
   }).join('\n并且 ');
+  if (want.kind === 'memory') return [[want.give, `让${task}记住(以后它每一轮都带着)`], [want.take, `不再让${task}带着`]].filter(([list]) => list.length).map(([list, says]) => says + ':' + list.map(text => `「${stewardCheckText(text, 160)}」`).join('、')).join('\n并且 ');
   if (want.kind === 'answer') {
     const asked = (want.pending?.questions || []).filter(Boolean).map(one => `${stewardCheckText(one.question || one.header, 300)}${!one.from && (one.options || []).length ? ' 选项:' + one.options.map((option, i) => `${i + 1}. ${stewardCheckText(option?.label ?? option, 80)}`).join(' ') : ''}`);
     return `${task}在问:${asked.join('\n另一题:') || '(题目读不到)'}${stewardCheckAsked(want.pending)}\n把答案「${stewardCheckText(want.answer, STEWARD_CHECK_ANSWER_CHARS)}」告诉这项任务`;

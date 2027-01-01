@@ -63,6 +63,7 @@ const CSS_PAYLOAD_GROUPS = Object.freeze([
   // .quiet-card classes). Appended last for the same reason.
   'css/views/migration.css',
   'css/views/hyperlink.css',
+  'css/views/thread-memory.css',
 ]);
 const CSS_ROUTES = Object.freeze(CSS_PAYLOAD_GROUPS.flatMap(group => Array.isArray(group) ? group : [group]));
 // The new look (3.5 面1) stands behind all of them and is NOT part of the payload below: every rule of it is held under :root[data-look="next"] (next-look.static), so the pin
@@ -195,7 +196,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 4.0 卡顿复核：views/steward-avatar.css 会重复的动作加 forwards（播完没被画出来时脚本还找得到它，接着排下一轮）。其余层未动；替回 HEAD 复现前值 05eda447…。
 // 4.0 folders: the line of folders under the box (.folder-row) in views/workspace.css. Restoring HEAD reproduces 66590dfa… .
 // 4.0 走查：管家输入框「@」列表的行改成 36px、两栏，问句行 .steward-act-ask；续钉（前值 43d5c197…，替回 HEAD 已复现）：「有新的话」小药丸 .steward-new-below，列表里文件夹先让（都在 css/views/steward-conversation.css）。
-const LEGACY_STYLES_SHA256 = '6e664e7b15fec6f677b4079f9fb6e9f9eaab3329555f1259d9b3cef2cf12883c';
+// 4.0 线程的记忆：多了一层 views/thread-memory.css（右栏「这条线程用的记忆」和那枚「记忆 3」）。其余层未动，拿掉这一层即前值 66590dfa…。
+// 4.0 线程的记忆（复核）：只动 views/thread-memory.css——名单套一层 .thread-memory-body、「全部显示」那枚、点「记忆 N」时标题不落到页签底下。替回修前的这一层即前值 a8a7ca8c…。
+const LEGACY_STYLES_SHA256 = 'b4e44d0d42f54c861e743f5e158caed2c06d76cec7e913638dac073939d3d706';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

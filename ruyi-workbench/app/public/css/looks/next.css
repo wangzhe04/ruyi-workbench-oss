@@ -1245,7 +1245,11 @@
 :root[data-look="next"] .tool-pane .usage-bar-name { font-weight: 400; }
 :root[data-look="next"] .tool-pane .usage-bar-svg { height: 3px; }
 :root[data-look="next"] .tool-pane .memory-project-info { padding-right: 96px; }
-:root[data-look="next"] #tab-memory > .memory-toolbox-head { position: absolute; top: -4px; right: 0; margin: 0 -8px 0 0; }
+/* What this thread is given comes first; the buttons of the library stand beside the name of its project, below that list. */
+:root[data-look="next"] #tab-memory > .memory-toolbox-head { position: relative; top: 0; z-index: 1; display: flex; justify-content: flex-end; height: 0; margin: 0 -8px 0 0; overflow: visible; }
+:root[data-look="next"] .thread-memory { border-bottom: 0; }
+:root[data-look="next"] .thread-memory :is(.thread-memory-link, .thread-memory-x, .thread-memory-choices button):hover { background: var(--look-hover); }
+:root[data-look="next"] .look-say .thread-memory-chip.steward-chip::after { content: none; }   /* it opens a page, no menu */
 :root[data-look="next"] .tool-pane .memory-overview { margin: 0 0 8px; padding: 0; border: 0; background: none; }
 :root[data-look="next"] .tool-pane .memory-overview-top { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: var(--fs-xs); }
 :root[data-look="next"] .tool-pane .memory-metric { display: flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: none; }

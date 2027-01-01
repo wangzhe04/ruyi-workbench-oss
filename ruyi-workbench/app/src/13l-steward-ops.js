@@ -1541,7 +1541,7 @@ async function stewardImplFileRead(args, ctx, config) {
 }
 
 // 30) steward_thread_artifact_read —— 读一条线程【自己做出来的】那些文件。有验收账本的认它盖章时列的清单;没有账本的(管家开的线程都没有)
-// 认交付卡那一份(13k stewardProducedFiles)。修前只认账本,普通线程交付了文件管家也读不到,清单总是空的。
+// 认交付卡那一份(13aa stewardProducedFiles)。修前只认账本,普通线程交付了文件管家也读不到,清单总是空的。
 async function stewardImplThreadArtifactRead(args, ctx, config) {
   const sessionId = safeSessionId(args && args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');

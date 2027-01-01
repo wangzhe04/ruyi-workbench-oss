@@ -3045,7 +3045,7 @@ function stewardRuyiOwnedPath(rawPath, config, dataRootPath, aliases = []) {
   const rows = Array.isArray(config && config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [];
   return rows.some(row => row && row.adopted !== true && norm(row.path) === target);
 }
-// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13k stewardProducedFiles。
+// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13aa stewardProducedFiles。
 // 不是「它 cwd 里的任何文件」—— 那等于把线程的工作目录整个开给管家看。
 function stewardThreadArtifactFiles(head) {
   const rows = (head && head.mission && head.mission.result && Array.isArray(head.mission.result.artifacts))
@@ -3600,6 +3600,8 @@ function threadVisible(head, input) {
 //              是前向边,所以与 cancelQueuedTurn 同款走这个命名空间。开关关时实现直接返回 false。)
 //           (插队与仲裁器快照【不】进命名空间:它们的消费者全在 13h 内部 —— 两条
 //            /api/steward/arbiter* 路由、steward_thread_prioritize 实现、并进 state 的 runnerState)
+//   线程的记忆(4.0,由 13k1-thread-memory.js 填充):
+//           threadMemories(args,ctx)(tier read,工具 steward_thread_memories)、threadMemorySet(args,ctx)(tier edit,工具 steward_thread_memory_set)
 //   说好的事(170-6,由 13o1-steward-agreements.js 填充):
 //           agreement(args,ctx)(tier edit,工具 steward_agreement:记一条 / 收掉一条)
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
