@@ -58,11 +58,11 @@ async function clickWhenReady(selector, text = '') {
     await clickWhenReady('#stewardDrawerFullTextBtn', '查看交付');
     ok(await fx.evaluate(`document.querySelectorAll(${JSON.stringify(card)}).length===1`), '重复打开定位现有交付而不重复插卡');
     if (!await fx.waitForEval(`document.querySelector(${JSON.stringify(card + ' .steward-deliverable-more')})`)) throw new Error('history delivery body did not load');
-    const body = `document.querySelector(${JSON.stringify(card + ' .steward-deliverable-body')})`, seen = () => fx.evaluate(`({ nodes: ${body}.querySelectorAll('*').length, end: ${body}.textContent.includes('最后一句'), folded: ${body}.matches('.is-clamped'), more: ${body}.scrollHeight > ${body}.clientHeight * 1.5, link: ${body}.querySelector('a')?.getAttribute('href') || '' })`);
-    const folded = await seen(); ok(folded.folded && folded.more && !folded.end && folded.link === 'https://example.invalid/one', '折着的长交付只画看得见的那几行和一点余量，链接照样有地址 ' + JSON.stringify(folded));
+    const body = `document.querySelector(${JSON.stringify(card + ' .steward-deliverable-body')})`, seen = () => fx.evaluate(`({ nodes: ${body}.querySelectorAll('*').length, end: ${body}.textContent.includes('最后一句'), folded: ${body}.matches('.is-clamped'), rests: getComputedStyle(${body}).contentVisibility === 'auto' && Math.abs(${body}.clientHeight - 12.8 * parseFloat(getComputedStyle(${body}).fontSize)) < 2, more: ${body}.scrollHeight > ${body}.clientHeight * 1.5, link: ${body}.querySelector('a')?.getAttribute('href') || '' })`);
+    const folded = await seen(); ok(folded.folded && folded.rests && folded.more && !folded.end && folded.link === 'https://example.invalid/one', '折着的长交付只画看得见的那几行和一点余量，链接照样有地址 ' + JSON.stringify(folded));
     ok(asked.some(url => url.includes(`/api/sessions/${sid}?view=transcript&turnSeq=1`)), '交付卡只取这一个回合，不把整条线程再读一遍');
     await clickWhenReady(card + ' .steward-deliverable-more');
-    const whole = await seen(); ok(!whole.folded && whole.end && whole.nodes > folded.nodes * 3, '展开就是到最后一句的全文 ' + JSON.stringify(whole));
+    const whole = await seen(); ok(!whole.folded && !whole.rests && whole.end && whole.nodes > folded.nodes * 3, '展开就是到最后一句的全文 ' + JSON.stringify(whole));
     ok(await fx.evaluate(`document.querySelector(${JSON.stringify(card + ' .steward-deliverable-more')}).getAttribute('aria-expanded')==='true'`), '重开的历史交付可展开全文');
     // The card body renders before the delivery API response paints its revision control.
     await clickWhenReady(card + ' .steward-delivery-revise');

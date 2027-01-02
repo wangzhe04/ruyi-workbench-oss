@@ -2186,7 +2186,7 @@ export function createStewardConversation({
     paintSay(body, folded);   // 与管家的话【同一条】渲染＋净化路径（highlightIn 只在这里跑一次）
     // 折叠：行数超顶就折（判据不依赖版面，Node/隐藏容器里也成立），另加一道真实溢出的兜底。
     // F4 之后这一段搬进 clampIfLong；117y-S3 撤掉管家正文那一路之后，这里是它【唯一】的调用方。
-    const longEnough = clampIfLong(body, found.text);
+    const longEnough = clampIfLong(body, found.text); body.classList.toggle('is-long', longEnough);
     block.appendChild(deliverableActs(body, source, longEnough, true, folded === found.text ? null : () => paintSay(body, found.text)));
     attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision, threadOf: threadOfWorks });
     return body;
