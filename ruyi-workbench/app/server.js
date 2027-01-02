@@ -50584,8 +50584,11 @@ function memoryPreflightMustPropagate(error) {
 // 恢复副本里,带过的文件写名字和位置,不带内容。
 const recoveryCopy = rows => buildClaudeRecoveryHistory(rows, files => buildAttachmentPrompt(files, { past: true, names: true }));
 // 外部压缩的摘要只到压缩的那一刻。那之后的话(排队时停下的、没有开始的回合)接在摘要后面,不然模型一个字都不知道。
+// 压缩时还没读到的插话,摘要里没有(10 agentSummaryRow);之后才读到的(heardIn 比压缩前的最后一回合还晚)也接上。
 function recoveryAfterSummary(messages) {
-  const copy = recoveryCopy(messages.slice(messages.findLastIndex(m => m?.source === 'compact' && m.compactKind === 'external') + 1));
+  const from = messages.findLastIndex(m => m?.source === 'compact' && m.compactKind === 'external') + 1, before = messages.slice(0, from);
+  const last = before.reduce((seq, m) => Math.max(seq, Number(m?.turnSeq) || 0), 0);
+  const copy = recoveryCopy([...before.filter(m => Number(m?.heardIn) > last), ...messages.slice(from)]);
   return copy && '\n' + copy;
 }
 

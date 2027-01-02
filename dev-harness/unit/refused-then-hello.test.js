@@ -184,6 +184,24 @@ test('Claude Code hears of a sentence that was kept: with its file, also a long 
   }
 });
 
+// A summary leaves out what was put in and not read (10). The next turn says it, and is stopped: the summary still stands for the time before, and nothing but these words tells of them
+// once the program's own conversation cannot be taken up again (another endpoint, another folder).
+test('words from before a summary that were read after it are not lost when the next conversation begins from that summary', async () => {
+  const first = await engines.run('claude', { message: 'Words from the beginning.', script });
+  await app.mutateSession(first.id, session => {
+    session.messages.push({ role: 'user', content: 'Use the figures of May.', steered: true, unheard: true, turnSeq: session.turnSeq, createdAt: 'w' });
+    session.agentRecoverySummary = 'WHAT HAPPENED BEFORE'; session.claudeSessionId = null;
+    session.messages.push({ role: 'system', source: 'compact', compactKind: 'external', content: 'compacted', createdAt: 'x' });
+  });
+  const turn = await engines.run('claude', { session: await app.loadSession(first.id), message: 'Go on.', end: 'stop', script: { ...script, says: 'I have begun.' } });
+  assert.match(given('claude'), /Use the figures of May\./); assert.equal(turn.session.agentRecoverySummary, 'WHAT HAPPENED BEFORE');
+  assert.equal(turn.session.messages.find(row => row.steered).unheard, undefined, 'it was read');
+  await app.mutateSession(first.id, session => { session.claudeSessionId = null; });
+  await hello('claude', await app.loadSession(first.id)); const text = given('claude');
+  assert.match(text, /WHAT HAPPENED BEFORE/); assert.equal(text.split('Use the figures of May.').length, 2, text);
+  assert.ok(text.indexOf('Use the figures of May.') < text.indexOf('Go on.')); assert.ok(!text.includes('Words from the beginning.'));
+});
+
 test('"compact now" does not take words for told that the provider never got', async () => {
   const cases = {
     'a kept sentence': async session => (await kept('provider', session, 'KEPT words', [])).session,
