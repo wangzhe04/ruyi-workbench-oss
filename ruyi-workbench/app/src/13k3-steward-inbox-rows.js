@@ -95,8 +95,8 @@ async function stewardQuickClose(sessionId) {
 async function stewardQueuedRefusal(sessionId, reason) {
   const config = await readConfig();
   if (!config.stewardEnabledV1) return;
-  const key = reason === 'target_stopped' ? 'startStopped' : reason === 'changed_meanwhile' ? 'startChanged' : 'startRefused';
-  const summary = doctorLocaleCatalog(config.locale)['stewardInbox.' + key] || 'Queued turn did not start. Do not retry.';
+  const key = reason === 'target_stopped' ? 'stewardInbox.startStopped' : reason === 'changed_meanwhile' ? 'stewardInbox.startChanged' : 'stewardInbox.startRefused';
+  const summary = doctorLocaleCatalog(config.locale)[key] || 'Queued turn did not start. Do not retry.';
   await stewardLoadState();
   const inboxSeq = ++stewardRuntime.inboxSeq;
   const row = { inboxSeq, kind: 'done', sessionId, missionId: sessionId, runId: '', seq: 'refused-' + inboxSeq, at: nowIso(), count: 1,

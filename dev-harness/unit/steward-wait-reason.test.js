@@ -42,7 +42,7 @@ const SLOT = { ahead: 2 };
 /* ═══════════ ① 四个原因各自单独成立 ═══════════ */
 {
   const needs = waitReasonFor({ pending: 3 }, null);
-  ok(needs && needs.reason === 'needs_you' && needs.label === '等你(3 条待决)', '① 只有待决 -> needs_you,标签带条数');
+  ok(needs && needs.reason === 'needs_you' && needs.label === '等你决定 3 件事', '① 只有待决 -> needs_you,标签带条数');
   const lock = waitReasonFor({ pending: 0 }, { lock: LOCK });
   ok(lock && lock.reason === 'lock' && lock.blockedBy && lock.blockedBy.sessionId === 'sess_holder'
     && lock.label.includes('周报-W36'), '① 只有锁 -> lock,blockedBy 与标签都指向占着的那条线程');
@@ -115,7 +115,7 @@ for (const [label, thread, ctx] of [
 /* ═══════════ ④b W2-F5 结构化字段(label 逐字不变) ═══════════ */
 {
   const needs = waitReasonFor({ pending: 3 }, {});
-  ok(needs.pending === 3 && needs.label === '等你(3 条待决)', '④b needs_you 带 pending:3,label 逐字不变');
+  ok(needs.pending === 3 && needs.label === '等你决定 3 件事', '④b needs_you 带 pending:3,label 逐字不变');
   const turns = waitReasonFor({ pending: 0 }, { budget: BUDGET_TURNS });
   ok(turns.axis === BUDGET_TURNS.axis && turns.spent === BUDGET_TURNS.spent && turns.limit === BUDGET_TURNS.limit && turns.label.startsWith('等预算：'),
     '④b budget 带 axis/spent/limit,label 仍以「等预算：」开头');

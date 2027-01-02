@@ -2783,7 +2783,7 @@ function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};
   const pending = Math.max(0, Number(t.pending) || 0);
-  if (pending > 0) return { reason: 'needs_you', label: `等你(${pending} 条待决)`, pending };
+  if (pending > 0) return { reason: 'needs_you', label: `等你决定 ${pending} 件事`, pending };
   const lock = (c.lock && typeof c.lock === 'object') ? c.lock : null;
   if (lock) {
     // blockedBy 只说事实(title 缺就是空,不拿 id 冒充标题);人话另算一个 who,标题缺了退回 id。
