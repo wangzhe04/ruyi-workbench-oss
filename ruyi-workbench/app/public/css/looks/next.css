@@ -72,6 +72,19 @@
 :where(:root[data-look="next"]) input:focus, :where(:root[data-look="next"]) select:focus, :where(:root[data-look="next"]) textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--look-line-2); }
 :root[data-look="next"] ::placeholder { color: var(--muted); opacity: 1; }
 
+/* ==== 4b until it stands ==== From a slow disk the scripts come seconds after the page. What they put somewhere else, or fill, is not shown where it stood in the page before:
+   the grounds are there, the mark of Ruyi, and the box at the place where it stays (what is typed into it counts already, js/early.js). js/look.js bindLook says when everything
+   stands, and js/early.js says it after a while if nobody has: then what there is can be seen after all. */
+:root[data-look="next"]:not([data-stands]) :is(#sidebar > *, .app-views, .tool-pane, #stewardHeader, #stewardFeed, .steward-side) { visibility: hidden; animation: none; }   /* none: his page has a gate of its own, which opens by the clock (views/steward-shell.css) */
+:root[data-look="next"]:not([data-stands]) #sidebar { background: var(--look-side); }
+:root[data-look="next"]:not([data-stands]) .app-views :is(.composer-box, .empty-logo, #stewardComposer) { visibility: visible; }
+:root[data-look="next"]:not([data-stands]) .app-views :is(.composer-box, #stewardComposer) :is(button, .composer-actions, .look-words) { visibility: hidden; }
+:root[data-look="next"]:not([data-stands]) :is(#promptInput, #stewardComposerInput)::placeholder { color: transparent; }
+:root[data-look="next"]:not([data-stands]):not([data-placed]) .app-shell .composer { margin-bottom: 76px; }   /* the lines below the two boxes: they come with the pieces (js/look-places.js), those of a thread with its words */
+:root[data-look="next"]:not([data-stands])[data-placed] .app-shell .composer { margin-bottom: 36px; }
+:root[data-look="next"]:not([data-stands]):not([data-placed]) #stewardComposer { margin-bottom: 40px; }
+@media (max-width: 760px) { :root[data-look="next"]:not([data-stands]) #sidebar { position: absolute; visibility: hidden; } }
+
 /* ==== 5 the frame: the list one breath cooler than the talk; a hairline by day, three grounds by night ==== */
 :root[data-look="next"] .app-frame { background: var(--bg); }
 :root[data-look="next"] { --look-rail: 288px; --look-pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.83 2.83 0 1 1 4 4L7.500 20.500 2 22l1.500-5.500L17 3z'/%3E%3C/svg%3E"); }
@@ -896,6 +909,12 @@
 /* The top line of the frame is gone; what stood in it stands in the list, under the steward's box and in the menu. */
 :root[data-look="next"] .app-frame { grid-template-rows: 0 minmax(0, 1fr); }
 :root[data-look="next"] .app-topbar { display: none; }
+/* One line on the first day with this look (js/look-note.js): above both views, no colour of a warning. */
+:root[data-look="next"] .look-note-bar:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 40px; padding: 2px 8px 2px 24px; border-bottom: 1px solid var(--line); background: var(--look-side); font-size: var(--fs-sm); color: var(--ink-2); }
+:root[data-look="next"] .look-note-bar .look-word { color: var(--accent); }
+:root[data-look="next"] .look-note-bar .look-note-place { color: var(--muted); }
+:root[data-look="next"] .look-note-bar .look-note-shut { margin-left: auto; width: 32px; min-height: 32px; padding: 0; background: none; color: var(--muted); font-size: var(--fs-lg); line-height: 1; }
+:root[data-look="next"] .look-note-bar .look-note-shut:hover { background: var(--look-hover); color: var(--ink); }
 :root[data-look="next"] .look-rail > :is(.rail-head, .classic-sidebar-primary-actions) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-look="next"] .app-frame.rail-board .look-rail > .rail-board-head { margin: 8px 4px; border: 0; background: var(--panel-2); border-radius: var(--r-sm); }
 /* four numbers, each one a button that shows only its threads; then the two views, search and "new task" between two hairlines */

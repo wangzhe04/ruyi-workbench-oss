@@ -50,6 +50,7 @@ const CASES = {
   'schema 12: string "true" killOnDisconnect untouched': { configSchema: 12, killOnDisconnect: 'true' },
   'garbage schema counts as 0': { configSchema: 'x', engineMode: 'legacy', killOnDisconnect: true, ...F3 },
   'schema 4 full old file': { configSchema: 4, version: '1.0.0', engineMode: 'print', killOnDisconnect: true, ...F3, defaultWorkspace: 'E:\\proj', recentWorkspaces: ['E:\\proj', 'E:\\other'], unknownFutureKey: 1 },
+  // to:16(4.0 的新界面):只有带着 version 的文件(如意自己写的)、又从没选过界面的,才记下换界面的那一天;逐种情形在 unit/look-default.test.js。
   // to:14(2026-10 出厂权限档翻成智能自动):盘上已有配置却没存过档的钉回当年的默认 'default';存了的原样保留;
   // 全新安装(null / 空对象)与 14 的稀疏文件吃到新默认 'auto';不认识的档仍回落最保守的 'default'。
   'schema 13: no stored mode pins the old default': { configSchema: 13, killOnDisconnect: false },
@@ -84,7 +85,7 @@ const GOLDEN = {
   "schema 13: killOnDisconnect=true stays": {"engineMode":"interactive","killOnDisconnect":true,"permissionMode":"default","flags":[true,true,true],"workspaces":[],"defaultWorkspace":"<HOME>","explicit":["killOnDisconnect","permissionMode"],"changed":true},
   "schema 12: string \"true\" killOnDisconnect untouched": {"engineMode":"interactive","killOnDisconnect":"true","permissionMode":"default","flags":[true,true,true],"workspaces":[],"defaultWorkspace":"<HOME>","explicit":["killOnDisconnect","permissionMode"],"changed":true},
   "garbage schema counts as 0": {"engineMode":"interactive","killOnDisconnect":false,"permissionMode":"default","flags":[true,true,true],"workspaces":[{"path":"<HOME>","read":true,"write":true,"execute":true}],"defaultWorkspace":"<HOME>","explicit":["permissionMode","workspaces"],"changed":true},
-  "schema 4 full old file": {"engineMode":"interactive","killOnDisconnect":false,"permissionMode":"default","flags":[true,true,true],"workspaces":[{"path":"E:\\proj","read":true,"write":true,"execute":true},{"path":"E:\\other","read":true,"write":true,"execute":true}],"defaultWorkspace":"E:\\proj","explicit":["defaultWorkspace","permissionMode","recentWorkspaces","workspaces"],"changed":true},
+  "schema 4 full old file": {"engineMode":"interactive","killOnDisconnect":false,"permissionMode":"default","flags":[true,true,true],"workspaces":[{"path":"E:\\proj","read":true,"write":true,"execute":true},{"path":"E:\\other","read":true,"write":true,"execute":true}],"defaultWorkspace":"E:\\proj","explicit":["defaultWorkspace","newLookSince","permissionMode","recentWorkspaces","workspaces"],"changed":true},
   "schema 13: no stored mode pins the old default": {"engineMode":"interactive","killOnDisconnect":false,"permissionMode":"default","flags":[true,true,true],"workspaces":[],"defaultWorkspace":"<HOME>","explicit":["permissionMode"],"changed":true},
   "schema 13: explicit auto stays auto": {"engineMode":"interactive","killOnDisconnect":false,"permissionMode":"auto","flags":[true,true,true],"workspaces":[],"defaultWorkspace":"<HOME>","explicit":["permissionMode"],"changed":true},
   "schema 12 full file: stored default stays default": {"engineMode":"interactive","killOnDisconnect":false,"permissionMode":"default","flags":[true,true,true],"workspaces":[],"defaultWorkspace":"<HOME>","explicit":["permissionMode"],"changed":true},
@@ -116,7 +117,7 @@ test('[A] 迁移表按版本升序、每个版本恰好一条、不超过 CONFIG
   }
   for (let i = 1; i < tos.length; i++) assert.ok(tos[i] > tos[i - 1], `to 必须严格升序(不许重复),实得 ${tos.join(',')}`);
   assert.ok(tos[tos.length - 1] <= CONFIG_SCHEMA, `最大的 to(${tos[tos.length - 1]})不能超过 CONFIG_SCHEMA(${CONFIG_SCHEMA})`);
-  assert.deepEqual(tos, [9, 10, 12, 13, 14, 15], '迁移版本清单变了:确认新迁移的位置与读到的键,再更新这里与金样');
+  assert.deepEqual(tos, [9, 10, 12, 13, 14, 15, 16], '迁移版本清单变了:确认新迁移的位置与读到的键,再更新这里与金样');
 });
 
 test('[B] normalizeConfig 里不再有散落的 schema 阶梯,迁移只从一个点进', () => {
