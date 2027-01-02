@@ -57,6 +57,31 @@ async function legacyControls() {
   assert.equal(await admit({ id: 'ordinary', turnSeq: 2, stewardLastTurn: { seq: 1, ok: true } }), true); assert.equal(loaded, 0);
   t.ok(true, 'absent scheduler history does not load task/key owners or activate/create scheduler state');
 }
+// The steward's start takes its place in the thread, this admission runs, and then the start may still be refused (the person has stopped the thread, or taken it back). Nothing has run then: an
+// earlier scheduled run must end up as it would have without that attempt, and the next turn must be told apart from it as before.
+async function refusedStartControls() {
+  const line = read('ruyi-workbench/app/src/10-context-governance.js').split('\n').find(value => value.includes("if (source !== 'scheduler'") && value.includes('sessionTurnAdmission'));
+  for (const kind of [{ legacy: true }, { legacyPrompt: true }, {}]) {
+    const ends = [];
+    for (const starts of [0, 1, 2]) {
+      const f = await fixture(kind); try {
+        const c = await f.cold(), rows = await c.api.schedulerLoad(), file = path.join(f.directory, 'sessions/sess_cold.json'), before = await fs.promises.readFile(file);
+        for (let i = 0; i < starts; i++) {
+          c.context.source = 'steward'; c.context.session = await c.head(); c.context.turnSettlers.set('sess_cold', { source: 'steward', driverRunId: 'refused_' + i });
+          await vm.runInContext('(async()=>{' + line + '})()', c.context, { timeout: 1000 }); c.context.turnSettlers.clear();
+          assert.ok(!(await c.api.schedulerReadFireRows()).at(-1).outcome, 'a refused start does not close the scheduled run');
+        }
+        assert.deepEqual(await fs.promises.readFile(file), before, 'a refused start leaves the head alone');
+        await c.api.schedulerRecover(rows); const last = (await c.api.schedulerReadFireRows()).at(-1), polled = await c.poll();
+        const ordinary = await c.head(); Object.assign(ordinary, { turnSeq: 3, messages: [], providerHistory: [] }); await c.api.saveSession(ordinary);
+        ends.push(clone({ last, state: c.api.schedulerRuntime.tasks[0].state, polled: polled && [polled.kind, polled.seq], next: (await c.poll())?.seq, notices: f.notices.map(row => row.kind), ran: f.state.businessExecutions }));
+      } finally { await f.close(); }
+    }
+    const row = ends.map(end => end.last.seq); for (const end of ends) delete end.last.seq;   // the journal may get the line that bounds the old run, once: the poll writes the same one without any start
+    assert.deepEqual(ends[1], ends[0]); assert.deepEqual(ends[2], ends[0]); assert.ok(row[1] - row[0] <= 1 && row[2] === row[1]);
+    t.ok(true, 'a refused start leaves an earlier scheduled run as it was: ' + (Object.keys(kind)[0] || 'with a receipt'));
+  }
+}
 async function publicMetadataControls() {
   const line = read('ruyi-workbench/app/src/13d-core-domain-routes.js').split('\n').find(value => value.includes('const session = await updateSessionMeta(id, body'));
   assert.ok(line);
@@ -120,4 +145,4 @@ async function refreshControls() {
   assert.equal(chosen.payload.playbookId, 'pb_A'); assert.equal(chosen.target.sessionId, 'sess_B'); await f.template(5, [newer, f.templates[1]]); await loading; assert.deepEqual(f.body(), chosen);
   t.ok(true, 'explicit template change applies new semantics and remains the current owner during library reload');
 }
-(async () => { try { await legacyControls(); await publicMetadataControls(); await budgetControls(); await refreshControls(); } catch (error) { t.fail(error.stack || String(error)); } finally { t.done({ exit: true }); } })();
+(async () => { try { await legacyControls(); if (!baseline) await refusedStartControls(); await publicMetadataControls(); await budgetControls(); await refreshControls(); } catch (error) { t.fail(error.stack || String(error)); } finally { t.done({ exit: true }); } })();

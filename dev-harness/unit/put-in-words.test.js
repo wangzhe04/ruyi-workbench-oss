@@ -50,6 +50,8 @@ const put = async (id, text, more) => { const { body } = await app.steerSessionC
 // One turn: `starts` are the steps of each program that is started, `during(id)` runs while it works.
 async function turn(starts, during = async () => {}, { session, message = 'Write the report.', end, input } = {}) {
   process.env.PUT_IN_TURN = String(++turns); fs.rmSync(path.join(gate, 'waiting'), { force: true });
+  // A test that plays the same steps twice: what the turn before left at the gate is no signal of this one.
+  for (const step of starts.flat()) for (const name of [step.mark, step.mark && step.mark + '-seen', step.wait]) if (name) fs.rmSync(path.join(gate, name), { force: true });
   return engines.run('claude', { session, message, script: { starts }, end, input, atGate: during });
 }
 const next = (out, message = 'Go on.') => turn([well], undefined, { session: out.session, message });
@@ -245,6 +247,28 @@ test('Ruyi itself is gone while it works: on the disk nobody knows, and the next
   // The same for a message that the next turn brings along: it is not lost with that one either, and if that one never begins, nothing has changed.
   await app.mutateSession(out.id, saved => { saved.messages = onDisk; });
   const third = await turn([[{ has: 1 }, { dies: { says: 'gone' } }]], undefined, { session: await app.loadSession(out.id), message: 'Go on.' }); assert.deepEqual(rows(third.session), [['Use blue.', 'maybe']]);
+});
+
+test('a sentence with a file that was not read goes along with the next message, both of them, once', async () => {
+  const file = { id: 'figures', name: 'figures.csv' }, dir = path.join(app.__eval('paths').uploads, file.id); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, file.name), 'a,b');
+  for (const [steps, as, how] of [[[], true, UNREAD], [[{ did: ['t1'] }, { asks: 1 }, { begins: 'm2' }], 'maybe', MAYBE]]) {
+    const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { calls: ['m1', 't1'] }, { mark: 'here' }, { wait: 'on' }, { has: 2 }, ...steps, { dies: { says: 'gone' } }]], async id => { await reached('here', id); await put(id, 'Use these figures.', { attachments: [file] }); go('on'); });
+    const said = out.session.messages.find(row => row.steered); assert.deepEqual([said.content, said.unheard, said.attachments.map(one => one.name)], ['Use these figures.', as, ['figures.csv']]);
+    const second = await next(out); assert.equal(times(prompt(), how + 'Use these figures.'), 1); assert.match(prompt(), /Use these figures\.[^]*figures\.csv[^]*Go on\./);
+    assert.deepEqual(rows(second.session), [['Use these figures.', undefined]]); await next(second); assert.equal(times(prompt(), UNREAD) + times(prompt(), MAYBE), 0);
+  }
+});
+
+test('the same sentence said twice on purpose counts twice: what was read once and not the second time goes along once more; neither read, both do', async () => {
+  const twice = async steps => turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { calls: ['m1', 't1'] }, { mark: 'first' }, { wait: 'on' }, { has: 2 }, ...steps, { mark: 'second' }, { wait: 'off' }, { has: 3 }, { dies: { says: 'gone' } }]], async id => {
+    await reached('first', id); await put(id, 'One more.'); later(5000); go('on'); await reached('second', id); later(5000); await put(id, 'One more.'); go('off');
+  });
+  const read = [{ did: ['t1'] }, { asks: 1 }, { begins: 'm2' }, { text: ['m2', 'One more, done.'] }, { asks: 1 }, { begins: 'm3' }, { calls: ['m3', 't3'] }];
+  for (const [steps, left] of [[read, [undefined, true]], [[], [true, true]]]) {
+    const out = await twice(steps); assert.equal(gets().length, 2); assert.deepEqual(rows(out.session), left.map(as => ['One more.', as]));
+    const second = await next(out); assert.equal(times(prompt(), UNREAD + 'One more.'), left.filter(Boolean).length); assert.deepEqual(rows(second.session), [['One more.', undefined], ['One more.', undefined]]);
+    await next(second); assert.equal(times(prompt(), UNREAD), 0);
+  }
 });
 
 test('a read only folder: what is put in before the check has answered was never written. If nothing comes of the turn it stands as not delivered; a program that is started again gets it after the message', async () => {

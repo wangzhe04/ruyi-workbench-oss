@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-02T01:41:30.160Z",
+  "generatedAt": "2027-01-02T02:17:14.526Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -3237,6 +3237,7 @@
         "dev-harness\\checkpoint-coverage.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
@@ -5146,6 +5147,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
@@ -5582,6 +5584,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
@@ -6120,6 +6123,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
         "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
@@ -6912,6 +6916,7 @@
       "domain": "intervention",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\connector-questions.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
