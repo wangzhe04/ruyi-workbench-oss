@@ -27,7 +27,7 @@ test('a memory with nothing in it: one sentence and the way in; what was looked 
   assert.deepEqual(says(), [true, t('memory.toolbox.none') + t('memory.toolbox.add')]);
   await i18n.setLocale('zh-CN'); globalThis.window.dispatchEvent(new Event('i18n:change')); assert.equal(list.textContent, t('memory.toolbox.none') + t('memory.toolbox.add')); await i18n.setLocale('en-US');
   const find = async word => { $('memoryToolboxSearch').value = word; $('memoryToolboxSearch').dispatchEvent(new Event('input')); };
-  await find('tea'); assert.equal(says()[0], false, 'the field one types in stays'); await find(''); assert.equal(says()[0], true);
+  await find('tea'); assert.equal(says()[0], false, 'the field one types in stays'); $('memoryToolboxSearch').focus(); await find(''); assert.equal(says()[0], true); assert.equal(doc.activeElement, list.querySelector('button'), 'the field is gone: the keyboard is at the way in');
   doc.documentElement.removeAttribute('data-look'); doc.dispatchEvent(new Event(look.LOOK_EVENT)); assert.match(list.textContent, new RegExp(t('memory.toolbox.empty')), 'the old look is as it was');
   doc.documentElement.setAttribute('data-look', 'next'); memories = [{ id: 'm', name: 'Tea', description: 'green', type: 'user', scope: 'global' }]; await domain.openMemoryToolbox(); assert.equal(says()[0], false); assert.match(says()[1], /Tea/);
 });

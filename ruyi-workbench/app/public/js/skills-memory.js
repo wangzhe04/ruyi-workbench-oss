@@ -919,7 +919,7 @@ function renderMemoryToolbox() {
   items.sort((a, b) => (statusOrder[a.coreStatus] ?? 4) - (statusOrder[b.coreStatus] ?? 4)
     || String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   host.innerHTML = '';
-  if (none) { host.appendChild(noMemoryYet()); return; }
+  if (none) { const empty = noMemoryYet(), typed = document.activeElement === $('memoryToolboxSearch'); host.appendChild(empty); if (typed) empty.querySelector('button').focus(); return; }
   if (!items.length) {
     const empty = el('div', 'memory-empty');
     empty.append(el('span', 'memory-empty-mark', '◌'), el('strong', '', t('memory.toolbox.empty')), el('p', '', t(query ? 'memory.toolbox.searchEmptyHint' : 'memory.toolbox.emptyHint')));

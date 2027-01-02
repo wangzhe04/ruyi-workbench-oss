@@ -730,7 +730,7 @@ test('the activity log says why in words, and never the opposite of what was don
   if (!$('cfgStewardNote')) markup('<p id="cfgStewardNote"></p>');
   page.domain.openPanel('decisions'); await tick();
   const line = seq => $('cfgStewardDecisions').querySelector('[data-decision-seq="' + seq + '"]'), basis = seq => line(seq).querySelector('.steward-decision-basis').textContent;
-  assert.deepEqual([1, 2, 3, 4, 5].map(basis), [why('basisOrigin.continue'), why('basisInbox'), why('basisOrigin.stop'), why('basisAuto'), why('basisInbox')]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(basis), [why('basisOrigin.continue'), why('basisInbox') + ' · three times in a row', why('basisOrigin.stop'), why('basisAuto'), why('basisInbox')]);
   const told = async seq => { line(seq).querySelectorAll('button').at(-1).click(); await tick(); return $('cfgStewardNote').textContent; };
   assert.match(await told(2), /three times in a row · steward_continue_stopped/, 'the reason stands in the details');
   assert.doesNotMatch(await told(3), /user_stop · user_stop/, 'a mark for programs is no reason');

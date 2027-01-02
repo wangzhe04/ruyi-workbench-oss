@@ -246,6 +246,7 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
 // file of the log; the reason is told where the line is opened (decisionDetail).
 const BASIS_ORIGIN = Object.freeze({ 'steward-retry': 'settings.steward.decisions.basisOrigin.retry', 'steward-resume': 'settings.steward.decisions.basisOrigin.resume',
   'steward-continue': 'settings.steward.decisions.basisOrigin.continue', ui_stop: 'settings.steward.decisions.basisOrigin.stop' });
+const reasonOf = row => { const words = String(row?.basis?.reason || ''); return /^[\w.:-]*$/.test(words) ? '' : words; };   // one bare word (user_stop) is a mark for programs, no reason
 function basisText(row, t) {
   const basis = (row && row.basis) || {};
   const gaveUp = row?.tool === 'steward_continue_stopped';   // this line says that he does NOT go on: its origin would say the opposite
@@ -253,6 +254,7 @@ function basisText(row, t) {
   if (origin) parts.push(t(origin));
   else if (basis.auto === true && !gaveUp) parts.push(t('settings.steward.decisions.basisAuto'));
   else if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox'));
+  const reason = reasonOf(row); if (reason && !isNextLook()) parts.push(reason);   // today's table has no details beside an undo
   if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
     parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
   }
@@ -1076,8 +1078,7 @@ export function createStewardSettingsDomain({
 
   function decisionDetail(row) {
     const detail = t('settings.steward.decisions.detail', { tool: String(row.tool || ''), args: JSON.stringify(row.args || {}) });
-    const reason = String(row.basis?.reason || '');
-    return [/^[\w.:-]*$/.test(reason) ? '' : reason, detail].filter(Boolean).join(' · ');   // one bare word (user_stop) is a mark for programs, no reason
+    return [reasonOf(row), detail].filter(Boolean).join(' · ');
   }
 
   function visibleDecisions() {

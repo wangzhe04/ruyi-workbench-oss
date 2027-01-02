@@ -75,7 +75,7 @@ function furnish() {
     const now = frame.classList.contains('rail-board'); if (now === wide) return;
     wide = now; settle(true); doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); requestAnimationFrame(() => requestAnimationFrame(() => settle(false)));
   });
-  width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => width.disconnect());
+  width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => { width.disconnect(); settle(false); });
 
   /* what stood in the top line */
   const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', 'look-steward-model', { hidden: '' }), make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);

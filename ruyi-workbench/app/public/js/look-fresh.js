@@ -30,7 +30,7 @@ export function lastFolders(config, sessions, current = '') {
   return current && !first.some(path => workspaceKey(path) === workspaceKey(current)) ? [String(current), ...first.slice(0, FOLDERS - 1)] : first;
 }
 
-let asked = null, wide = false, last = null;   // wide: more than three are shown, and stay so while the page is open. asked: the button whose menu was opened; the menu gives the keyboard to nobody when it closes
+let asked = null, wide = false, last = null;   // wide: more than three are shown, and stay so while the page is open. asked: the button whose menu is open; the menu gives it the keyboard when it closes, but not when the page was drawn anew below the menu
 // Something has changed: the page is drawn again where it stands, and what had the keyboard keeps it. true = there is such a page.
 export function redrawFresh() {
   const old = globalThis.document?.querySelector('.look-fresh'); if (!old || !last) return false;
@@ -67,7 +67,7 @@ export function freshPage(own) {
     };
     folders.append(one);
   }
-  if (own.other) { const other = el('button', 'look-word', t('look.fresh.other')); other.type = 'button'; other.dataset.act = 'other'; other.setAttribute('aria-haspopup', 'true'); other.onclick = () => { asked = ['act', 'other']; own.other(other); }; folders.append(other); }
+  if (own.other) { const other = el('button', 'look-word', t('look.fresh.other')); other.type = 'button'; other.dataset.act = 'other'; other.setAttribute('aria-haspopup', 'true'); other.onclick = () => { asked = ['act', 'other']; own.other(other); }; other.addEventListener('focus', () => { asked = null; }); folders.append(other); }
   mark(current); if (paths.length > 1) page.append(folders);   // then the line below the box does not name it once more (look-talk.js)
 
   if (rows.length > FEW) { const more = el('button', 'look-word', t(wide ? 'look.fresh.fewer' : 'look.fresh.more')); more.type = 'button'; more.dataset.act = 'more'; more.setAttribute('aria-expanded', String(wide)); more.onclick = () => { wide = !wide; some(); more.textContent = t(wide ? 'look.fresh.fewer' : 'look.fresh.more'); more.setAttribute('aria-expanded', String(wide)); }; foot.append(more); }

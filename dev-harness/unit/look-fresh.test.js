@@ -53,7 +53,8 @@ test('another folder is chosen in a menu and the page is drawn anew: the keyboar
   other().focus(); box.replaceChildren(make()); await new Promise(done => setImmediate(done)); assert.equal(doc.activeElement, other());
   const redraw = async () => { box.replaceChildren(make()); await new Promise(done => setImmediate(done)); };
   field.focus(); await redraw(); assert.equal(doc.activeElement, field);
-  other().click(); field.focus(); field.blur(); await redraw(); assert.equal(doc.activeElement, other(), 'the menu had the keyboard, and gave it to nobody'); other().blur(); await redraw(); assert.equal(doc.activeElement, doc.body, 'once');
+  other().click(); field.focus(); field.blur(); await redraw(); assert.equal(doc.activeElement, other(), 'the menu had the keyboard, and the button it came from is gone'); other().blur(); await redraw(); assert.equal(doc.activeElement, doc.body, 'once');
+  other().click(); other().focus(); other().blur(); await redraw(); assert.equal(doc.activeElement, doc.body, 'the menu was closed and gave it back: it is not fetched again later');
   box.remove(); field.remove();
 });
 
