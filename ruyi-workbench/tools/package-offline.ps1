@@ -354,6 +354,16 @@ Copy-Item -LiteralPath (Join-Path $root "Convert-Encrypted-Data.cmd") -Destinati
 Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
 Copy-Item (Join-Path $root "package.json") (Join-Path $stage "package.json")
 Copy-Item (Join-Path $root "README-START-HERE.txt") (Join-Path $stage "README-START-HERE.txt")
+# A preview can stand beside the installed version: a launcher with a data folder of its own, named first in the start file.
+# Only for a version that says "-preview."; every other package has neither. Start-Workbench.cmd is the same everywhere.
+$packagedVersion = [string](Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root "package.json") | ConvertFrom-Json).version
+if ($packagedVersion -match '-preview\.\d+$') {
+  Copy-Item -LiteralPath (Join-Path $root "tools\preview\Start-Preview.cmd") -Destination (Join-Path $stage "Start-Preview.cmd") -Force
+  $startHere = Join-Path $stage "README-START-HERE.txt"
+  $startHereText = [IO.File]::ReadAllText((Join-Path $root "tools\preview\START-HERE-PREVIEW.txt")) + [IO.File]::ReadAllText($startHere)
+  [IO.File]::WriteAllText($startHere, $startHereText, (New-Object System.Text.UTF8Encoding($false)))
+}
+# End of the preview launcher.
 # Release documents: every redistributed package (Slim and Full alike) carries the repo-root Apache-2.0 LICENSE,
 # the third-party notices and the security/support policies. A missing document fails the build instead of shipping without it.
 foreach ($releaseDocument in @('LICENSE', 'THIRD-PARTY-NOTICES.md', 'SECURITY.md', 'SUPPORT.md')) {

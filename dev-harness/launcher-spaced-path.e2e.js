@@ -25,6 +25,7 @@ const t = createRunner('LAUNCHER SPACED PATH');
 const { ok } = t;
 const ROOT = path.resolve(__dirname, '..');
 const LAUNCHER_SRC = path.join(ROOT, 'ruyi-workbench', 'Start-Workbench.cmd');
+const PREVIEW_SRC = path.join(ROOT, 'ruyi-workbench', 'tools', 'preview', 'Start-Preview.cmd');   // 只进预览版的包(unit/release-checks.test.js)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function waitFor(pred, limitMs) {
@@ -56,10 +57,11 @@ async function trial(names) {
     fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'spaced-path-stub', version: '0.0.0' }));
     // 桩 server.js:把收到的参数与自己的路径写成 marker.json 就退出(不起任何服务)。
     fs.writeFileSync(path.join(pkg, 'app', 'server.js'),
-      "require('fs').writeFileSync(require('path').join(__dirname, '..', 'marker.json'), JSON.stringify({ argv: process.argv.slice(2), script: __filename }));\n");
+      "require('fs').writeFileSync(require('path').join(__dirname, '..', 'marker.json'), JSON.stringify({ argv: process.argv.slice(2), script: __filename, home: process.env.RUYI_HOME || '', older: process.env.WIN_CLAUDE_WORKBENCH_HOME || '' }));\n");
     fs.copyFileSync(process.execPath, path.join(pkg, 'runtime', 'node', 'node.exe'));
     const launcher = path.join(pkg, 'Start-Workbench.cmd');
     fs.copyFileSync(LAUNCHER_SRC, launcher);
+    fs.copyFileSync(PREVIEW_SRC, path.join(pkg, 'Start-Preview.cmd'));
     // 刻意没有 RuyiDesktop.exe / WebView2Loader.dll:走 node 回落路径。
     ok(!fs.existsSync(path.join(pkg, 'RuyiDesktop.exe')), 'L0 夹具里没有桌面壳,启动器只能走 node 回落路径');
 
@@ -75,7 +77,16 @@ async function trial(names) {
       ok(seen && JSON.stringify(seen.argv) === JSON.stringify(['serve', '--open']),
         `L3 server.js 收到的参数恰好是 serve --open,路径没被空格劈成两个参数(实得 ${JSON.stringify(seen && seen.argv)})`);
       ok(seen && seen.script === path.join(pkg, 'app', 'server.js'), `L4 脚本路径完整(实得 ${seen && seen.script})`);
+      ok(seen && seen.home === '', 'L5 平常的启动器不改数据文件夹');
     }
+    // 预览版的启动器:同一条路,数据文件夹换成用户文件夹里自己的一份;哪怕环境里还留着旧变量。用户文件夹的名字里有中文、空格、& 和 %。
+    fs.rmSync(marker, { force: true });
+    const user = path.join(base, '张 三 & 100%'); fs.mkdirSync(user, { recursive: true });
+    const second = cp.spawnSync('cmd.exe', ['/d', '/c', path.join(pkg, 'Start-Preview.cmd')], { encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...process.env, USERPROFILE: user, RUYI_HOME: 'C:\\elsewhere', WIN_CLAUDE_WORKBENCH_HOME: 'C:\\older' } });
+    ok(second.status === 0, `L6 预览版的启动器正常退出(退出码 ${second.status};stderr=${String(second.stderr || '').trim().slice(0, 200)})`);
+    let own = null; await waitFor(() => { try { own = JSON.parse(fs.readFileSync(marker, 'utf8')); return true; } catch { return false; } }, 30000);
+    ok(own && own.home === path.join(user, '.ruyi-workbench-preview') && own.older === '' && JSON.stringify(own.argv) === JSON.stringify(['serve', '--open']) && own.script === path.join(pkg, 'app', 'server.js'),
+      `L7 它起的是同一个程序,用自己的一份数据(实得 ${JSON.stringify(own)})`);
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));
   } finally {

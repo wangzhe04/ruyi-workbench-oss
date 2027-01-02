@@ -1,0 +1,10 @@
+这是预览版。两种打开方法：
+· 双击 Start-Preview.cmd：预览版用自己的一份数据，你平时的那份原样不动。推荐用这个。
+· 双击 Start-Workbench.cmd：打开的是你平时的那份数据。先退出平时的如意，备份一份。
+
+This is a preview. Two ways to open it:
+· Double-click Start-Preview.cmd: the preview has its own data, and your usual data stays as it is. Recommended.
+· Double-click Start-Workbench.cmd: it opens your usual data. Quit your usual Ruyi and make a backup first.
+
+----------------------------------------
+

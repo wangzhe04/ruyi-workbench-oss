@@ -198,7 +198,7 @@ const bin = path.join(root, 'bin');
 function oldPackage(name) {
   const at = path.join(home, name);
   write(path.join(at, 'app', 'server.js'), '// fake old\n'); write(path.join(at, 'package.json'), JSON.stringify({ name: 'ruyi-workbench', version: '1.0.0' }));
-  for (const file of ['Start-Workbench.cmd', 'LICENSE', 'Ruyi.exe', '.overlay-applied.json', path.join('runtime', 'node', 'node.exe'), path.join('mcp', 'x', 'y.py')]) write(path.join(at, file), 'x');
+  for (const file of ['Start-Workbench.cmd', 'Start-Preview.cmd', 'LICENSE', 'Ruyi.exe', '.overlay-applied.json', path.join('runtime', 'node', 'node.exe'), path.join('mcp', 'x', 'y.py')]) write(path.join(at, file), 'x');
   const file = path.join(data, 'install-registry.json'), known = fs.existsSync(file) ? JSON.parse(read(file)) : { schema: 1, packages: [] };
   known.packages.push({ packageRoot: at, version: '1.0.0', launchMode: 'node', firstSeenAt: '2026-01-01T00:00:00.000Z', lastLaunchedAt: '', pid: 0 }); write(file, JSON.stringify(known));
   return at;

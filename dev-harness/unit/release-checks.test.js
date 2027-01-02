@@ -101,6 +101,36 @@ test('release documents: the real packaging block stages each byte-for-byte and 
   }
 });
 
+// A preview has Start-Preview.cmd (a data folder of its own) and two lines at the top of its start file; no other package has either.
+test('preview launcher: staged for a version that says -preview.N and for no other', { skip: process.platform === 'win32' ? false : 'package-offline.ps1 runs on Windows only' }, t => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-preview-start-')), WORKBENCH = path.join(REPO, 'ruyi-workbench');
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }));
+  const block = sliceBlock(fs.readFileSync(path.join(WORKBENCH, 'tools/package-offline.ps1'), 'utf8'), '# A preview can stand beside', '# End of the preview launcher.');
+  assert.ok(block.includes('Start-Preview.cmd'), 'slice contains the actual production packaging statements');
+  const script = path.join(scratch, 'stage-preview.ps1'), usual = fs.readFileSync(path.join(WORKBENCH, 'README-START-HERE.txt'));
+  fs.writeFileSync(script, '\uFEFF' + ['$ErrorActionPreference = "Stop"', '$root = $env:RUYI_TEST_WORKBENCH', '$stage = $env:RUYI_TEST_PACKAGE_STAGE', block].join('\r\n'), 'utf8');
+  const launcher = fs.readFileSync(path.join(WORKBENCH, 'tools/preview/Start-Preview.cmd'));
+  for (const [version, preview] of [['4.0.0-preview.1', true], ['4.1.0-preview.12', true], ['4.0.0', false], ['4.0.0-rc.1', false], ['4.0.1', false]]) {
+    const root = path.join(scratch, version + ' 工作台'), stage = path.join(scratch, version + ' 包');
+    for (const dir of [path.join(root, 'tools/preview'), stage]) fs.mkdirSync(dir, { recursive: true });
+    for (const name of ['Start-Preview.cmd', 'START-HERE-PREVIEW.txt']) fs.copyFileSync(path.join(WORKBENCH, 'tools/preview', name), path.join(root, 'tools/preview', name));   // not cpSync: Node writes a Chinese name wrongly there
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version })); fs.writeFileSync(path.join(stage, 'README-START-HERE.txt'), usual);
+    const ran = cp.spawnSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
+      { env: { ...process.env, RUYI_TEST_WORKBENCH: root, RUYI_TEST_PACKAGE_STAGE: stage }, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    assert.ifError(ran.error); assert.equal(ran.status, 0, version + ': ' + ran.stdout + ran.stderr);
+    const start = fs.readFileSync(path.join(stage, 'README-START-HERE.txt'));
+    assert.deepEqual(fs.readdirSync(stage).sort(), preview ? ['README-START-HERE.txt', 'Start-Preview.cmd'] : ['README-START-HERE.txt'], version);
+    if (!preview) { assert.ok(start.equals(usual), version + ': the start file is the usual one'); continue; }
+    assert.ok(fs.readFileSync(path.join(stage, 'Start-Preview.cmd')).equals(launcher), 'byte for byte');
+    assert.ok(start.subarray(-usual.length).equals(usual), 'the usual start file follows unchanged');
+    const first = start.toString('utf8').split('\n').slice(0, 3); assert.match(first[1], /Start-Preview\.cmd.*自己的一份数据/); assert.match(first[2], /Start-Workbench\.cmd.*备份/);
+  }
+  const text = launcher.toString('latin1');
+  assert.ok(launcher.every(byte => byte < 128) && !/(?<!\r)\n/.test(text), 'ASCII and CRLF, as cmd.exe needs it');
+  assert.match(text, /set "RUYI_HOME=%USERPROFILE%\\\.ruyi-workbench-preview"/); assert.match(text, /call "%~dp0Start-Workbench\.cmd"/);
+  assert.ok(!/preview/i.test(fs.readFileSync(path.join(WORKBENCH, 'Start-Workbench.cmd'), 'latin1').replace(/ZIP preview/g, '')), 'the usual launcher knows nothing of it');
+});
+
 for (const variant of ['slim', 'full']) test(variant + ': a nonzero packager is rejected even with a complete stage and ZIP', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-release-failed-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
