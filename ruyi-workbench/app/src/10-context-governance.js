@@ -2782,7 +2782,15 @@ function chunkHistoryByBudget(history, budgetTokens, sourceIndexes) {
 // These are references selected in the existing map call, not a persisted goal model. The model
 // chooses meaningful quotes once; code verifies their sources and carries them past lossy reducers.
 const SUMMARY_TASK_EVIDENCE_RULES = CONTEXT_GOVERNANCE_RULES.summary.taskEvidence;
-function summaryTaskEvidenceDirective(config, stage) {
+// The task of a thread is its task, whoever wrote it. Said only where the steward has spoken; everywhere else the instructions stay as they were.
+function summaryStewardTaskRule(config, stage) {
+  const quoted = stage !== 'reduce';
+  return summaryPromptIsEnglish(config)
+    ? (quoted ? ' Messages with role=steward may be quoted as well.' : '') + ' A task given in a message or quote with role=steward is an objective of this thread and stays one until the person or the steward changes it. Name it as the steward\'s, never as the person\'s words or consent. Where the two differ, the person\'s words count.'
+    : (quoted ? 'role=steward的消息也可以引用。' : '') + '管家(role=steward)交代的任务就是本线程的目标,在用户或管家改动之前一直有效;写明出自管家,不得写成用户的原话或授权。两者不一致时以用户的话为准。';
+}
+function summaryTaskEvidenceDirective(config, stage, steward) {
+  if (steward) return summaryTaskEvidenceDirective(config, stage) + summaryStewardTaskRule(config, stage);
   const rule = SUMMARY_TASK_EVIDENCE_RULES;
   const format = `${rule.open}[{"source":1,"quote":"verbatim source text"}]${rule.close}`;
   return summaryPromptIsEnglish(config)
@@ -2827,7 +2835,7 @@ function summaryTaskSourceHistory(history) {
     indexes.set(tagged, source);
     return tagged;
   });
-  return { messages, sources, indexes };
+  return { messages, sources, indexes, steward: [...sources.values()].some(source => source.role === 'steward') };
 }
 function stripSummaryTaskEvidence(summary) {
   const rule = SUMMARY_TASK_EVIDENCE_RULES;
@@ -2853,7 +2861,7 @@ function extractSummaryTaskEvidence(summary, sources, chunk) {
     if (!Array.isArray(entries)) rejected++;
     else for (const entry of entries) {
       const source = sources.get(entry && entry.source), quote = entry && entry.quote;
-      if (!source || !allowed.has(source.source) || !['user', 'assistant', 'peer', 'system'].includes(source.role)
+      if (!source || !allowed.has(source.source) || !['user', 'steward', 'assistant', 'peer', 'system'].includes(source.role)
         || typeof quote !== 'string' || !quote.trim() || quote.length > rule.maxQuoteChars
         || !source.text.includes(quote) || !visible.includes(quote) || evidence.length >= rule.maxEntriesPerMap) { rejected++; continue; }
       evidence.push({ source: source.source, role: source.role, origin: source.origin, offset: source.text.indexOf(quote), quote, ...(source.from ? { from: source.from } : {}) });
@@ -3138,8 +3146,8 @@ async function providerSummaryCallCore(provider, history, opts) {
   const factReduceMsg = factTable && factTable.reduce;
   // Custom summaries (the steward's visit notes) keep their own format and do not acquire task markers.
   const taskSources = promptOverride ? null : summaryTaskSourceHistory(history);
-  const mapPrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'map') : (promptOverride || summaryPromptWithGuidance(opts && opts.config));
-  const reducePrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'reduce') + lengthDirective : mapPrompt;
+  const mapPrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'map', taskSources.steward) : (promptOverride || summaryPromptWithGuidance(opts && opts.config));
+  const reducePrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'reduce', taskSources.steward) + lengthDirective : mapPrompt;
   const systemTokens = estimateHistoryTokens([{ role: 'system', content: buildProviderSystemPrompt(provider, model, '', [], null, null, null, true) }]);
   const stageRoom = (prompt, fact) => budget - systemTokens - estimateHistoryTokens([{ role: 'user', content: prompt }, ...(fact ? [fact] : [])]);
   const mapRoom = stageRoom(mapPrompt, factChunkMsg);
@@ -3174,7 +3182,7 @@ async function providerSummaryCallCore(provider, history, opts) {
       const evidenceMessage = summaryTaskEvidenceMessage(retainedEvidence);
       const refineMessages = buildSummaryRefineMessages(current.summary, chunks[ci], factReduceMsg);
       if (evidenceMessage) refineMessages.push(evidenceMessage);
-      const refinePrompt = summaryTaskEvidenceScope(opts && opts.config) + '\n' + String(SUMMARY_REFINE_RULES.prompt || SUMMARY_PROMPT) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'refine') + lengthDirective;
+      const refinePrompt = summaryTaskEvidenceScope(opts && opts.config) + '\n' + String(SUMMARY_REFINE_RULES.prompt || SUMMARY_PROMPT) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'refine', taskSources.steward) + lengthDirective;
       if (systemTokens + estimateHistoryTokens([...refineMessages, { role: 'user', content: refinePrompt }]) > budget) { refineFailure = 'budget'; break; }
       current = await singleSummaryCall(
         provider,

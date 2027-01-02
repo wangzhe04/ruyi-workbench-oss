@@ -19176,6 +19176,7 @@
         "summarySpeakerLabel",
         "summarySpeakerNote",
         "summarySpeakerText",
+        "summaryStewardTaskRule",
         "summaryStopSignal",
         "summaryStoppedResult",
         "summaryTaskEvidenceDirective",

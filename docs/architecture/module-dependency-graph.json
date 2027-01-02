@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 214,
-    "providedSymbols": 6707,
+    "providedSymbols": 6708,
     "requiredSymbols": 6939,
     "edges": 1558,
     "forwardEdges": 66,
@@ -19436,6 +19436,7 @@
         "summarySpeakerLabel",
         "summarySpeakerNote",
         "summarySpeakerText",
+        "summaryStewardTaskRule",
         "summaryStopSignal",
         "summaryStoppedResult",
         "summaryTaskEvidenceDirective",
