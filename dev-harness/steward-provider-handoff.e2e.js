@@ -59,7 +59,7 @@ const responses = http.createServer(async (req, res) => {
     const body = JSON.parse(raw);
     assert.equal(body.model, planner);
     const steward = !!body.tools?.some(x => x.name === open);
-    sent.push({ body, steward });
+    sent.push({ body, raw, steward });
     if (!steward || !body.stream) return respond(res, body.stream, null, body.stream ? 'HOME_ONLY' : '{}');
     const plan = plans[0];
     if (!plan) return respond(res, true, null, say());
@@ -88,8 +88,8 @@ async function request(route, payload, expected = 200) {
   assert.equal(r.status, expected, route + ': ' + raw.slice(0, 400));
   return json(raw) || raw.split('\n').map(json).find(e => e?.type === 'steward_reply');
 }
-async function waitFor(read, note) {
-  for (let i = 0; i < 180; i++) {
+async function waitFor(read, note, ms = 30000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (errors.length) throw errors[0];
     if (child.exitCode !== null) throw Error('Workbench exited early');
     const found = await read();
@@ -138,8 +138,11 @@ async function start() {
   };
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
   port = await getFreePort();
-  const baseEnv = Object.fromEntries(['PATH', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'LANG'].map(k => [k, process.env[k]]));
-  child = spawn(process.execPath, ['app/server.js', 'serve', '--port', String(port)], {
+  // PSModuleAnalysisCachePath: where a computer keeps what PowerShell knows of its modules. Without it PowerShell reads all of them again before its
+  // first command: 17 seconds on GitHub's machines, which have some hundred, and the answer of the thread came later than the test waited.
+  const baseEnv = Object.fromEntries(['PATH', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'LANG', 'PSModuleAnalysisCachePath']
+    .filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
+  child = spawn(process.execPath, ['-r', path.join(__dirname, 'lib', 'quiet-inbox.cjs'), 'app/server.js', 'serve', '--port', String(port)], {
     cwd: wb, windowsHide: true, stdio: 'ignore',
     env: { ...fixtureChildEnv({ baseEnv }), WIN_CLAUDE_WORKBENCH_HOME: data, RUYI_HOME: data },
   });
@@ -165,7 +168,7 @@ async function ask(message, call, acts, actions) {
   assert.equal(plan.turns.length, call ? 2 : 1);
   return { reply, receipt: plan.receipt };
 }
-async function answered(id, text, model) {
+async function answered(id, text, model, ms) {
   const from = Date.now();
   let row;
   const session = await waitFor(async () => {
@@ -174,7 +177,7 @@ async function answered(id, text, model) {
     const last = row.session.messages.filter(m => m.role === 'assistant').at(-1);
     assert.equal(last.content, text, JSON.stringify(last).slice(0,500));
     return row.session;
-  }, () => `${id} ${text} after ${Date.now() - from} ms; running: ${!!row.relay}; asked: ${turns().slice(-3).map(r => JSON.stringify(r.body.messages.at(-1)).slice(0, 300)).join(' | ')}`);
+  }, () => `${id} ${text} after ${Date.now() - from} ms; running: ${!!row.relay}; asked: ${turns().slice(-3).map(r => JSON.stringify(r.body.messages.at(-1)).slice(0, 300)).join(' | ')}`, ms);
   assert.deepEqual(session.engineRoute, { engine: 'openai', providerId: 'worker', model });
   const last = turns().at(-1);
   assert.equal(last.url, '/anthropic/v1/messages');
@@ -310,7 +313,7 @@ async function run() {
     const accepted = await ask(note, { tool: open, id: 'automatic', args });
     assert.equal(accepted.receipt?.dispatch, 'accepted');
     const launched = accepted.receipt.sessionId;
-    await answered(launched, 'READ_BACK_OK', worker);
+    await answered(launched, 'READ_BACK_OK', worker, 90000);   // a real program has to start here: as long as the tool itself gives it, and a little
     const created = (await request('/api/sessions/' + launched)).session;
     assert.ok(path.resolve(created.cwd).startsWith(path.join(home, 'threads') + path.sep));
     assert.equal(fs.readFileSync(path.join(created.cwd, 'handoff.txt'), 'utf8'), 'HANDOFF_READ_VERIFIED');
@@ -318,6 +321,7 @@ async function run() {
     assert.ifError(target.errors[0]);
     t.ok(created.stewardLastTurn.ok, 'a Responses steward opens one fully automatic Messages thread that writes and reads back its file via PowerShell');
   }
+  assert.ok(!sent.some(r => r.raw.includes('[收件箱]')), 'the steward has looked into his inbox in the middle of this test (lib/quiet-inbox.cjs)');
 }
 
 run().catch(e => t.fail(e.stack)).finally(async () => {
