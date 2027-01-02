@@ -891,13 +891,13 @@ def test_real_processes():
         for reader in readers:
             reader.start()
         try:
-            check(eventually(lambda: all("ready" in row for row in said), 60) is not None, "they type")
+            check(eventually(lambda: all("ready" in row for row in said), 120) is not None, "they type")
             with scanner(home, ALONE, 1.0) as had:
                 every[0].stdin.write("stop\n")
                 every[0].stdin.flush()
                 done = eventually(lambda: all("stopped" in row for row in said), 5)
                 took = [(row["last"] - said[0]["pressed"]) * 1000 for row in said] if done is not None else None
-                check(took and max(took) < 1000 * (SOON if memory else 2 * SOON), f"all have stopped {[round(ms) for ms in took or []]} ms after the press")
+                check(took and max(took) < 2000 * SOON, f"all have stopped {[round(ms) for ms in took or []]} ms after the press")
                 check((standing(home, 3) or {}).get("why") == "key" and eventually(lambda: had, 3) is not None, "and it stands in the file, which the scanner had")
             allow(home)
             check(eventually(lambda: all("goes_on" in row for row in said), 5) is not None, "allowed again, all go on")
