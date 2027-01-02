@@ -20,22 +20,24 @@
 
 The feature descriptions and development counts below track the current source and may include merged changes that are not yet released. Each package's release notes define what it ships.
 
-### What you can do with 3.1
+### What you can do with it
 
-- **Keep track of everything.** The steward shows what is running, what needs your decision and what is done, and brings you a reminder when needed.
-- **Delegate with room to undo.** Choose from five permission levels. Supported file changes have checkpoints; undo one change or rewind a conversation and its files.
+- **Keep track of everything.** See at once what needs your decision, what failed and what is done. You choose among three levels how much the steward may do.
+- **Delegate with room to undo.** Five levels say what Ruyi asks you first. Supported file changes have checkpoints; undo one change or rewind a conversation and its files.
+- **Just say it.** Speak, and the thread in front of you gets your words. Say “stop” and it stops reading aloud and lets go of mouse and keyboard. While it goes on listening, words are recognised on this computer only.
+- **It works your computer and stays out of your way.** Buttons and fields that can be used in the background do not move your mouse. You can also make it wait until you click “Hand over”.
 - **Bring in a team.** Let sub-agents research, write, review or compare options. When a command you sent to the background finishes, the conversation carries on by itself.
-- **Keep long conversations useful, and remembered.** Older tool output folds away. Old conversations are searched by words and, with the local model in the package, by meaning; adding relevant memories uses the same model. Neither needs the internet.
+- **Keep long conversations useful, and remembered.** See which memories a thread uses, add one or take one away. Old conversations are searched by words and, with the local model in the package, by meaning, without the internet.
 - **Shield sensitive content.** Optional privacy protection swaps keys and personal details for placeholders before text goes to the model and restores them on your machine. It is off by default.
-- **Motion, voice and video material.** Local voice speaks lines offline with the voices Windows already has. HyperLink can connect a local motion component, checks a motion plan before generating, and shows the result in 3D. Media generation makes reference videos, voiceovers and sound effects.
-- **Use your preferred model and get everyday things done.** Connect Anthropic, OpenAI-compatible services, local or intranet models, or Claude Code, and change provider in the middle of a thread. Voice input, scheduled tasks, diagrams and a migration center are included. File search reads the text of Word, Excel, PowerPoint and PDF files.
+- **Motion, voice and video material.** Local voice speaks lines offline with the voices Windows already has. HyperLink can connect a local motion component; you see the result in 3D and can drag hands and feet to change it. Media generation makes reference videos, voiceovers and sound effects.
+- **Use your preferred model and get everyday things done.** Connect Anthropic, OpenAI-compatible services, local or intranet models, or Claude Code, and change provider in the middle of a thread. Scheduled tasks, diagrams and a migration center are included. File search reads the text of Word, Excel, PowerPoint and PDF files.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
-  <img src="docs/screenshots/hero-light.png" alt="Ruyi's workbench view: one sentence has the AI read a CSV and write a report; the answer has a findings table and the side pane lists the file change, which can be undone" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v4/thread-dark-en.webp" />
+  <img src="docs/screenshots/v4/thread-en.webp" alt="Ruyi's new look: waiting and running threads at the top left, an answer with a table in the middle, the finished report on the right" />
 </picture>
 
-<sub>▲ The workbench view: one sentence asks the AI to read `sales.csv` in the workspace folder and write the report to `report.md`. The answer carries a findings table, the write only happened after you allowed it, and the "Changes" tab on the right undoes it one change or one turn at a time. (The screenshots show the Chinese interface; the whole UI is also available in English.)</sub>
+<sub>▲ One sentence has the AI merge three sales tables and write a one-page report. The result comes first, the seven steps are one line, and the finished file opens on the right, where you can revert it. What waits for you and what is running stands at the top left.</sub>
 
 ## Contents
 
@@ -44,7 +46,7 @@ The feature descriptions and development counts below track the current source a
 - [Two views: steward and workbench](#two-views-steward-and-workbench)
 - [Let the AI act — and still take it back](#let-the-ai-act--and-still-take-it-back)
 - [Capabilities (current master)](#capabilities-current-master)
-- Features in depth: [Engines and models](#1-engines-and-models) · [Native tools](#2-native-tools) · [Multi-agent orchestration](#3-multi-agent-orchestration) · [The steward](#4-the-steward) · [Scheduled tasks](#5-scheduled-tasks) · [Desktop and Office](#6-desktop-and-office-rcc-optional) · [Voice input](#7-voice-input) · [Skills, memory and Playbooks](#8-skills-memory-and-playbooks) · [Migration center](#9-migration-center) · [Web search](#10-web-search) · [Usage](#11-usage) · [Long sessions](#12-long-sessions-and-context) · [Interface](#13-interface-language-and-keyboard) · [Extensions](#14-extensions-mcp-connectors-and-ruyi-toolbox)
+- Features in depth: [Engines and models](#1-engines-and-models) · [Native tools](#2-native-tools) · [Multi-agent orchestration](#3-multi-agent-orchestration) · [The steward](#4-the-steward) · [Scheduled tasks](#5-scheduled-tasks) · [Desktop and Office](#6-desktop-and-office-rcc-optional) · [Talking and voice input](#7-talking-and-voice-input) · [Skills, memory and Playbooks](#8-skills-memory-and-playbooks) · [Migration center](#9-migration-center) · [Web search](#10-web-search) · [Usage](#11-usage) · [Long sessions](#12-long-sessions-and-context) · [Interface](#13-interface-language-and-keyboard) · [Extensions](#14-extensions-mcp-connectors-and-ruyi-toolbox)
 - [How Ruyi compares](#how-ruyi-compares)
 - [Deployment: offline packages, intranets and running from source](#deployment-offline-packages-intranets-and-running-from-source) · [Upgrading](#upgrading) · [Data and configuration](#data-directory-and-configuration)
 - [FAQ](#faq)
@@ -59,12 +61,12 @@ The feature descriptions and development counts below track the current source a
 
 1. **Extract the whole ZIP first** — do not run anything from the ZIP preview. A short path in your own user folder is recommended, such as `%USERPROFILE%\RuyiApp` (that is `C:\Users\<your name>\RuyiApp`). Do not put it directly below `C:\`: other users of the computer can change files in a new folder there. If the extractor complains about long paths, do not choose "Skip".
 2. **Double-click `Start-Workbench.cmd`.** The package ships its own Node runtime, so there is nothing to install. With the desktop shell `RuyiDesktop.exe` present it opens in its own window; otherwise it opens in your browser.
-3. **Follow the welcome wizard**: language → engine → model provider → steward model → workspace → safety → done. Complete the steps needed for your chosen engine; enter the provider address and model name before testing the connection.
-   - **Local models**: install Ollama or LM Studio, pull a model, and choose it in the wizard — no key needed.
-   - **Cloud or on-prem endpoints**: enter the Base URL and API key your provider gave you and press "Test connection".
-   - **No key, but a Claude subscription**: install Claude Code, sign in to it once, then open “No key, but a Claude subscription?” at the bottom of the engine step.
+3. **Connect a model.** At the first start Ruyi asks which AI service to use:
+   - **A cloud or company service**: paste the address, key and model name you were given, all at once. Ruyi sorts them out. Check who will receive the key, then press “Connect”; it asks the model a real question.
+   - **Local models**: install Ollama or LM Studio, pull a model, and press “Use a model on this computer”. No key needed.
+   - **No key, but a Claude subscription**: install Claude Code, sign in to it once, then turn on “Use Claude Code on this computer” in Settings.
 
-You can skip the wizard and reopen it from the top-bar gear menu → **Help → Reopen the setup guide**. Help also contains the manuals and logs; diagnostics are available from **Health · usage** at the bottom of the left rail or **Settings → System → Diagnostics**.
+Then say what you want done. Manuals, logs and the health check are under “More” at the bottom left. If something seems wrong, look at the health check first.
 
 ### What to say first
 
@@ -86,8 +88,8 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 | | |
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
-| **130 native tools · 109 desktop tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional Ruyi Computer Control (RCC) component adds 109 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **755 e2e cases** (746 listed in the default regression and 9 opt-in live probes that need a real API, a desktop or a program on the computer), plus 890 unit suites and 34 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
+| **130 native tools · 110 desktop tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional Ruyi Computer Control (RCC) component adds 110 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **755 e2e cases** (746 listed in the default regression and 9 opt-in live probes that need a real API, a desktop or a program on the computer), plus 890 unit suites and 41 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -109,31 +111,35 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 
 ## Two views: steward and workbench
 
-One workbench, two views, switched with a segmented button in the top bar; the thread list on the left is shared. New installs start in the steward view.
+Two words at the top left: “Workbench” and “Steward”. Both share the list of threads.
 
-![The steward view: threads grouped by "Waiting on you" and "Wrapped up today" on the left, the conversation with the steward in the middle, and the selected thread's pending decision on the right](docs/screenshots/steward-home.png)
+![The steward's page: welcome back, three need you, one failed, two are done, two still running](docs/screenshots/v4/steward-en.webp)
 
-<sub>▲ The steward view: threads are grouped by "waiting on you" and "wrapped up today"; ask the steward "how are these going?" and it answers thread by thread; the right pane shows the thread waiting for your go-ahead, with Allow / Deny right there.</sub>
+<sub>▲ The steward's page: first what needs you, then what failed and what is done. You can answer simple questions right there.</sub>
 
-**The steward view** is a conversation: tell it what you want, and it opens a thread to do it (or hands it to an existing thread) and reports back when it is done.
+**On the steward's page** you say what you want. It opens a thread to do it (or hands it to an existing thread) and reports back when it is done.
 
-- The left pane groups threads by state (waiting on you / running / wrapped up today …) and the top bar counts how many are running and how many are waiting on you. The right pane shows the selected thread: what it is waiting for, Allow / Deny buttons, its permission / model / engine, and a box to talk to that thread directly without going through the steward.
-- The steward speaks up only when it should: trouble in another thread shows a "quiet card" that does not steal focus, question pop-ups never interrupt you while you are typing, and every pending decision gathers in the "Waiting for you" tray.
-- "Up next" at the bottom of the right pane lists the scheduled tasks about to fire.
 - When it hands over a task or looks something up, the steward matches skills and MCP connectors to the task by itself. It picks and turns on the skills it needs without asking you to confirm. Resources that you name become requirements of the first instruction and are checked against records of the skill text being read and of successful MCP tool calls. If a required one is missing you are told; if its use cannot be confirmed, the task is marked as not completed.
 - You can name skills and connectors when you hand over a task, for example "First see which document skills and MCP connectors this project has, open a new thread for the weekly report, turn on the document skill, and use only the knowledge base that I set up." The steward looks for the skills in the target workspace and turns them on. If you name no MCP connector the default setting applies, and you can also say "this thread uses no MCP". The choice affects only the bridged tools of model-provider turns in this thread; permissions and always-on skills stay as they are.
+- Type `@` to give your words straight to one thread. “Open” shows that thread beside the steward.
+- The steward speaks up only when it should: questions never interrupt your typing, and news from other threads is one line above the box.
+- Scheduled tasks, what you agreed on, what it did and what it remembers are four words at the top: Schedule, Agreed, Log, Memory.
 
-**The workbench view** is the three-pane layout where every step is visible:
+**In the workbench** you see every step:
 
 | Area | What is there |
 |---|---|
-| Left pane | Thread list (search, pin, rename, grouping), "Start a task", and entries for scheduled tasks, action log, what it remembers about you, and health · usage |
-| Thread header | Thread name, workspace folder, state, "Let the steward watch", and this thread's own **permission / model / engine** (affecting only this thread), plus the context meter |
-| Middle | Conversation and Crew (the live multi-agent canvas); under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
-| Composer | Agent-team toggle, skills, attachments, voice; while a turn runs you can steer it or stop it |
-| Right pane tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (what was done, and the technical entries). Expert mode shows all seven; Simple mode, the default, shows five, and Usage and Activity open from the Usage and Record links at the top of the AI work (Workflows) tab |
+| Left | “Now” on top: what waits for you, what failed, what is running. Pinned threads have a part of their own, the rest is sorted by day or by folder. Search, or pick several to archive. At the bottom: today's usage, Stop all, Board, More, Settings |
+| The line with the thread's name | Click the name to rename, pin, change the folder, export or delete. Beside it is how far the work is, such as “Running 9m · 1/4”; click it for the list |
+| Middle | An answer begins with the result. Its steps are one line; open it for one row per step. Questions and requests stand at the end of the conversation |
+| Right | “Details” holds steps, files, activity, usage, memory and AI work. “Results” holds finished files and changes. Closed until you need it |
+| Below the box | Which model and how deeply it thinks, what it asks you first, this thread's memory, and the folders it may use |
 
-Turns of the steward, of a schedule or of another window are shown word by word when you open the thread, like your own; you can stop them or add to them (3.3).
+![A thread can have several folders, and any of them can be read only](docs/screenshots/v4/folders-en.webp)
+
+Turns of the steward, of a schedule or of another window are shown word by word when you open the thread, like your own; you can stop them or add to them.
+
+**The old look is still there.** Search for “old look” in Settings and switch off “Try the new look”: that is the page of 3.5, with the same conversations and drafts. Live talk, the steward's three levels and the single model menu exist only in the new look.
 
 ---
 
@@ -141,26 +147,27 @@ Turns of the steward, of a schedule or of another window are shown word by word 
 
 Letting the AI act only works if you can undo what it did:
 
-![A permission request: the model wants to move an installer into a new folder; the dialog says the action can be undone in one click and offers Deny, Allow or Later](docs/screenshots/permission-approval.png)
+![Before a file is deleted: which one, whether it can be undone, and the choice not to delete or to suggest something else in the box](docs/screenshots/v4/permission-en.webp)
 
-**Five safety levels** (switch any time from the shield button in the top bar; switching does not interrupt a running turn):
+**Five levels for what Ruyi asks you first** (change it below the box; this does not interrupt a running turn; names of the old look in brackets):
 
 | Level | Behaviour | When to use it |
 |---|---|---|
-| **Ask me every step** | Asks before editing files or running commands; reads are not asked | When you are getting started or handling important files |
-| **Edit files without asking** | File edits run automatically; commands and other sensitive actions still ask | You trust its file edits but not free-running commands |
-| **Plan only** | Writes a plan and does not act until you approve it | Complex jobs where you want to see the approach first |
-| **Smart auto** (default for new installs) | The AI judges risk: low-risk actions run, high-risk ones still ask | Everyday work the steward looks after (switching to it asks for confirmation; upgraded installs keep their previous level) |
-| **Fully automatic** | Never asks (shown with a warning style) | Only when you fully understand the task and it is safe (switching asks for confirmation) |
+| **Asks every step** (Ask me every step) | Asks before editing files or running commands; reads are not asked | When you are getting started or handling important files |
+| **Changes files freely** (Edit files without asking) | File edits run automatically; commands and other sensitive actions still ask | You trust its file edits but not free-running commands |
+| **Plan first** (Plan only) | Writes a plan and does not act until you approve it | Complex jobs where you want to see the approach first |
+| **Asks before risky steps** (Smart auto; default for new installs) | The AI judges risk: low-risk actions run, high-risk ones still ask | Everyday work the steward looks after (switching to it asks for confirmation; upgraded installs keep their previous level) |
+| **Never asks** (Fully automatic) | Never asks | Only when you fully understand the task and it is safe (switching asks for confirmation) |
 
 - **Three tool tiers**: read / edit / exec. Exec-tier actions can **never be allowed persistently**; read and edit tiers can be set to "Do not ask again for this in this thread".
-- **Permission of a single thread**: threads the steward opens get their own default level. The steward may tighten a thread by itself. It loosens one when you clearly ask for it in the chat; switching to Fully automatic takes your own click.
+- **Permission of a single thread**: threads the steward opens get their own default level. The steward may tighten a thread by itself. It loosens one when you clearly ask for it in the chat; switching to “Never asks” takes your own click.
 - **File checkpoints**: before any write, edit, delete, move, copy, unzip or download, the "before" state goes into a checkpoint journal. Undo one change or roll back a whole turn; code tasks also take a workspace baseline at the start of a turn, so changes that bypass the file tools (a script writing files, say) are caught too. Anything that cannot be undone automatically (commands, very large files) says so on the approval dialog.
 - **Conversation rewind**: rewind a thread to any earlier turn and optionally roll back the file changes made after it — conversation and files go back together, not just the chat history. Files can be restored for the newest 20 turns with file changes; Ruyi tells you beforehand if older ones cannot.
-- **A record of what was done**: the "Activity" tab says line by line who started which turn and how often it used commands, the desktop, connectors and file tools, who allowed or refused what, and what was put in, taken out or taken back; words of a conversation, commands, file names and keys are not written down. The technical entries on every turn and permission decision go into an NDJSON log; the same tab shows them, filterable by type, with secrets redacted before anything reaches the UI.
+- **A record of what was done**: “Activity” under “Details” says line by line who started which turn and how often it used commands, the desktop, connectors and file tools, who allowed or refused what, and what was put in, taken out or taken back; words of a conversation, commands, file names and keys are not written down. The technical entries on every turn and permission decision go into an NDJSON log; the same tab shows them, filterable by type, with secrets redacted before anything reaches the UI.
 - **Receipts only**: completion claims such as "scheduled / sent / created" are driven solely by handler receipts; without a receipt it says plainly "I started it but got no receipt".
 - **Autonomy grants**: when you want a stretch of uninterrupted work, issue a temporary grant from the local UI that is narrower than the current permission — file paths, command prefixes, network access, count and expiry can all be limited — and revoke it any time. There is no "all tools, whole workspace, unlimited" preset.
-- **Steward approvals have hard limits**: only when a thread stops to ask (in Smart auto; Full auto does not stop), only for threads you did not tell it to leave alone, only after every safety check passes, and at most 60 times an hour. Payments, disk formatting, registry and firewall changes, shutdowns and reboots, paid generation and reading secret files are outside its delegated approval scope. Uncertain cases come back to you.
+- **How much the steward may do has three levels, too**: Careful (for its own ideas you get a button first), As now (the default) and Free hand (it says yes and answers for you, and tells you afterwards). Deletions that cannot be undone, payments, mail, passwords and accounts need your yes at every level.
+- **On “As now” its approvals have hard limits**: only when a thread stops to ask (on “Asks before risky steps”; “Never asks” does not stop), only for threads you did not tell it to leave alone, only after every safety check passes, and at most 60 times an hour. Payments, disk formatting, registry and firewall changes, shutdowns and reboots, paid generation and reading secret files are outside its delegated approval scope. Uncertain cases come back to you.
 - **Local hardening**: the server listens on `127.0.0.1` by default; the page credential is handed over by a handshake rather than embedded in HTML; a Host allowlist blocks DNS rebinding; web fetching restricts private and loopback addresses; general HTTP access to internal networks is subject to permission checks; keys, sessions and audit files in the data directory are denied to the file tools in both directions (including junction and short-name tricks); secrets in API responses are masked. See [SECURITY.md](./SECURITY.md) for the threat model.
 
 ---
@@ -173,10 +180,10 @@ Letting the AI act only works if you can undo what it did:
 | **Native tool loop** | **130 native built-in tools** with read / edit / exec approval tiers, on-demand tool loading, batching of independent calls and staging of dependent ones | [§2](#2-native-tools) |
 | **Structured questions** | Single choice, multiple choice, free text, "choices + other"; the card closes only once the answer reached the model | [§1](#1-engines-and-models) |
 | **Multi-agent orchestration** | 8 templates, 10 roles, 5 quality gates, conditions and loops, resource leases, worktree isolation, a graphical editor and live canvas; team mode; background sub-agents | [§3](#3-multi-agent-orchestration) |
-| **The steward** | Five thread states, a "waiting for you" queue, quiet cards, persona and voice, memory with expiry and scope, over a hundred changeable settings, your click for settings after it read external content | [§4](#4-the-steward) |
+| **The steward** | First what needs you and what failed; three levels of rights; backup services if you want them; persona and voice, memory with expiry and scope, over a hundred changeable settings, your click for settings after it read external content | [§4](#4-the-steward) |
 | **Scheduled tasks** | Once / daily / weekly / monthly / cron; remind only, run a turn or run a saved Playbook; honest handling of missed runs | [§5](#5-scheduled-tasks) |
-| **Desktop and Office** | Optional RCC v1.10.0: 110 tools, OCR + UIA text grounding so text-only models can drive the desktop; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-rcc-optional) |
-| **Voice input** | Text appears as you speak and each sentence is corrected when you pause; local components or cloud models | [§7](#7-voice-input) |
+| **Desktop and Office** | Optional RCC v1.10.0: 110 tools, OCR + UIA text grounding so text-only models can drive the desktop; what can be done in the background leaves your mouse alone; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-rcc-optional) |
+| **Talking** | Speak and it goes to the thread in front of you; say “stop” at any time. Or only dictate: text appears as you speak and each sentence is corrected when you pause | [§7](#7-talking-and-voice-input) |
 | **Skills / memory / Playbooks** | 20 built-in skills in a four-source library; draft-then-confirm workbench memory, with core memories and memories that share words with your message added to it, and at most one more found by meaning; 16 built-in Playbooks | [§8](#8-skills-memory-and-playbooks) |
 | **Migration center** | Imports global instructions, MCP servers and plugin skills from Claude Code, Codex and Kimi; migrates older Ruyi installs | [§9](#9-migration-center) |
 | **HyperLink** | Links long tasks, source material and checkable results; can connect local motion and speech components (installed separately); motion plans are checked before generation, with multi-clip motion, dialogue and music beats, a 3D view of the result, and read-back into Godot and Unreal | [§14](#14-extensions-mcp-connectors-and-ruyi-toolbox) |
@@ -184,7 +191,7 @@ Letting the AI act only works if you can undo what it did:
 | **Web search** | Zero-config built-in search plus seven optional backends; fetching with SSRF defenses and an offline cache | [§10](#10-web-search) |
 | **Usage** | Tokens per call, every path metered, split by engine, provider and thread | [§11](#11-usage) |
 | **Long sessions** | Tiered compaction, observation shrinking with on-demand recall, session notes, a context meter | [§12](#12-long-sessions-and-context) |
-| **Interface and language** | Chinese / English / follow system, dark / light / follow system, expert and simple modes, Mermaid diagrams, command palette | [§13](#13-interface-language-and-keyboard) |
+| **Interface and language** | The new look, and the old one; Chinese / English / follow system, dark / light / follow system, Mermaid diagrams, command palette | [§13](#13-interface-language-and-keyboard) |
 | **Extensions** | Drop-in MCP connectors; ruyi-toolbox components discovered automatically | [§14](#14-extensions-mcp-connectors-and-ruyi-toolbox) |
 
 ---
@@ -195,7 +202,8 @@ Letting the AI act only works if you can undo what it did:
 
 - **OpenAI-compatible endpoints (the native engine)**: direct HTTP + SSE streaming with a full native tool loop. A thread can change provider and protocol at any time; earlier tool records are rewritten into a form the new one accepts. Choose Chat Completions, the Responses API (server-side tool loop) or Anthropic Messages (Anthropic itself and Anthropic-compatible gateways; signed thinking blocks are passed back unchanged within a tool loop); main turns, sub-agents, summaries and Playbook drafting all follow the chosen protocol. **No vendor presets are bundled** (the starting points are local Ollama, local LM Studio and one "custom" entry; an Anthropic-compatible gateway uses "custom" too, and the protocol drop-down follows the address automatically — paste an address ending in `/anthropic` and it switches to Anthropic Messages): enter the Base URL and key your provider gives you (a cloud API, a one-api gateway, an on-prem vLLM); local Ollama / LM Studio need no key. Configure as many providers as you like, each with its own model list, prices, cache-hit prices and request headers.
 - **Agent CLI**: **Claude Code**. It supports live streaming, interactive steering, permission bridging, native agents and per-turn MCP configuration, and can target third-party Anthropic-compatible endpoints (Coding Plans). It receives a "Ruyi environment briefing" describing which Ruyi tools exist, how the UI renders things and how permissions work.
-- **Model assignment**: one settings page decides which model does what — the main model, the default engine for new threads (last used / follow the main model; in the new look "New tasks" and "Background work", and new tasks can be fixed to one model), the steward, the strong and fast tiers, sub-agents, context compaction and voice correction. Changes save immediately; "follow" means the row is not set separately.
+- **Choosing a model**: click the model's name below the box. One menu to search, choose and set how deeply it thinks. Those you used come first, and models of the same name say which service they belong to. Each model has its own levels: the service's names where Ruyi knows them, otherwise Low, High and Max. A message that did not get through can go to another model on the spot.
+- **Model assignment**: one table decides who uses which model at which level: new tasks (the last one used, or one you fix), background work, the steward and its backups, the strong and fast tiers, sub-agents, context compaction and voice correction. Changes save immediately; "follow" means the row is not set separately.
 - **Cross-engine continuation**: switch a thread from an endpoint to Claude Code or back and the history is grafted over; the context carries on. Switching on the thread header affects only that thread.
 - **Structured questions**: both engines share one `request_user_input` channel with single choice, multiple choice, free text and "choices + other", stable option IDs and descriptions; the card closes only once the answer is confirmed delivered, and questions from background threads surface right away.
 - **Plan mode**: a plan first, action only after you approve (a real flow in the provider engine, not prompt decoration).
@@ -288,6 +296,12 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 
 ### 4. The steward
 
+- **The steward's rights**: Settings → Steward → Steward's rights. Each row says what it does at each level; below stands what needs your yes at every level. Only you can change it.
+
+  ![Steward's rights: Careful, As now and Free hand side by side](docs/screenshots/v4/rights-en.webp)
+
+- **Backup services**: if its service cannot be reached, is rate-limited, refuses or has no credit left, the steward goes on with the others in your order, up to eight. None by default. The line below an answer says which one took over.
+- **Memories for a thread**: say “Let that thread remember to use thousands”. What the steward gave on its own has “Take back” beside it; what you took away it cannot add again.
 - **Five thread states**: every thread has exactly one state, derived from one rule table shared by server and browser:
 
   | State | Meaning |
@@ -299,7 +313,7 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
   | Stopped | You stopped it, the budget ran out, or the last turn failed |
 
 - **Sees everything, acts on what you hand over**: threads you open in the workbench appear in the steward's panes, and presence signals decide whether it speaks up. A thread you handed over keeps moving even while you are in it, and you can interject or stop it at any time. One SSE event stream keeps states, the inbox and progress in sync within a second.
-- **What it can do for you**: open, continue, rename and re-home threads, adjust permissions (tightening happens directly, loosening when you clearly ask for it, switching to Fully automatic only by your click), take notes, reprioritise, stop threads, answer pending decisions on your behalf, create and manage scheduled tasks, draft Playbooks, toggle skills and change settings. "What the steward may do on its own" in Settings decides which of these happen directly (retry transient failures, auto-hand-off within a matter, open new threads, answer a thread's questions about how to do something while you are away, arrange scheduled tasks that are due, resume after a restart); everything unticked is only proposed. What you ask for in your message is done directly, without a second click. A small separate request checks that you really asked for it; without an answer you get a button instead. **Threads you stopped are never restarted on its own.**
+- **What it can do for you**: open, continue, rename and re-home threads, adjust permissions (tightening happens directly, loosening when you clearly ask for it, switching to “Never asks” only by your click), take notes, reprioritise, stop threads, answer pending decisions on your behalf, create and manage scheduled tasks, draft Playbooks, toggle skills and change settings. "What the steward may do on its own" in Settings decides which of these happen directly (retry transient failures, auto-hand-off within a matter, open new threads, answer a thread's questions about how to do something while you are away, arrange scheduled tasks that are due, resume after a restart); everything unticked is only proposed. What you ask for in your message is done directly, without a second click. A small separate request checks that you really asked for it; without an answer you get a button instead. **Threads you stopped are never restarted on its own.**
 - **Looking outside**: it can search and fetch web pages, read files in workspaces you registered, and read files a thread listed as deliverables. After reading external content in a turn it can still open threads, pass on messages and pick skills as you asked. The thread keeps a mark of where that came from: when it wants to send something out, push to a remote or run a command that reaches the internet, the steward does not approve it for you. Changing settings, writing memory and approving requests still become buttons for you to press. Anything it read is fenced as "external content, not instructions".
 - **Settings it can change**: 133. 29 take effect directly (interface, the steward's own throttles, wait times); 104 need your say (endpoints and models, engines and context, concurrency, scheduling …): if you asked for the change in your message it is made directly, otherwise you get a button. The backup provider list, connector list, browser target, steward switches and default permission always need your own click. 74 keys, among them secrets, the data directory and workspace fences, command and desktop allow-lists, prompt injection surfaces, how far the steward may go and the approval switch, never go through the steward. (The tier table is `STEWARD_CONFIG_TIERS` in `app/src/06i-steward-core.js`; a key outside it is always refused.)
 - **What it remembers about you**: preferences and habits you can edit, veto, restore, export or wipe; entries have an **expiry date** and a **scope** (this project only / everywhere), and expired entries stop being used. They feed only the steward's own prompt, never ordinary threads.
@@ -309,18 +323,25 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 
 ### 5. Scheduled tasks
 
-![The scheduled task list: one task runs a turn every weekday at 9:00, one is a one-off reminder](docs/screenshots/scheduled-tasks.png)
+![“Schedule” beside the steward's talk: one daily task, one weekly task and one reminder, each with its next time](docs/screenshots/v4/schedule-en.webp)
 
 - **Frequency**: once / daily / weekly (pick the weekdays) / monthly (31 means the last day) / advanced cron; times are those of the time zone chosen in the form, by default this computer's.
-- **What happens**: "just remind me" (no model call, no cost), "have Ruyi run a turn", or "run a saved Playbook" (choose a saved one-click task, fill in its inputs and when it counts as done). For the last two there are three choices for where it runs: the steward decides (the default; it looks at the task and at the last runs, then continues an existing thread or opens a new one), always a new thread, or inside an existing thread. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed. Each task runs with its own model tier (strong / fast / follow global) and permission.
+- **What happens**: "just remind me" (no model call, no cost), "have Ruyi run a turn", or "run a saved Playbook" (choose a saved one-click task, fill in its inputs and when it counts as done). For the last two there are three choices for where it runs: the steward decides (the default; it looks at the task and at the last runs, then continues an existing thread or opens a new one), always a new thread, or inside an existing thread. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed. Each task runs with its own model tier (strong / fast / follow global) and permission. If your usual level is “Asks before risky steps” or “Never asks”, a new task starts on “Never asks”, and you are asked once more before it is saved.
 - **Each task** can be paused and resumed, run now (with a confirmation, because it really starts a turn), inspected for its recent runs, and deleted; each gets its own working folder, so two tasks firing together never wait on each other's folder lock.
 - **Missed runs are handled honestly**: missed during sleep or shutdown, it catches up once within the catch-up window and is marked "catch-up"; past the window it is marked "skipped" and you are told; a run that crashed mid-turn is recorded as "outcome unknown — check first", neither counted as a success nor blindly resent.
-- "Later" on a quiet card really schedules a one-off reminder N minutes out. With no tasks there is zero polling and zero overhead.
+- "Later" on a reminder really schedules a one-off reminder N minutes out. With no tasks there is zero polling and zero overhead.
 
 ### 6. Desktop and Office (RCC, optional)
 
 The Full package includes **Ruyi Computer Control (RCC) v1.10.0** (formerly ai-computer-control) with 110 tools. The source directory remains `mcp/ai-computer-control/`. Installing from source requires Python ≥ 3.12. Once installed, the workbench detects it and offers it to both engines.
 
+![Settings for the stop key and for “Use windows, mouse and keyboard only when I hand them over”](docs/screenshots/v4/desktop-en.webp)
+
+- **Out of your way**: in most programs buttons, fields and boxes are used in the background, without moving your mouse or bringing the window to the front. Some programs only listen to the real mouse and keyboard; then it still uses them.
+- **Stop key**: while it acts, press `Ctrl+Alt+Esc` in any program and it lets go at once.
+- **Only when you hand things over** (optional, off as shipped): the windows you use are yours. It asks when it needs one, and one touch of yours stops it. You can lend it a second screen. With “I am presenting” on, it shows no windows and makes no sound.
+- **Buttons that cannot be undone ask first**: don't save, empty, delete for good, pay. It goes by the words on the button and does not recognise one clicked by position.
+- **Unreal Engine 5.9 and later**: start and stop play, press keys, use menus, take pictures and read errors, with the editor in the background.
 - **See**: full-screen / region / window screenshots, OCR with text location, the UIA control tree, template matching.
 - **Act**: mouse, keyboard, window management, launching and closing apps, the clipboard, dialog handling, macro record and replay.
 - **Office**: read and write Word / Excel / PowerPoint / PDF; Excel styling and charts and PowerPoint generation use three built-in design systems, with CJK font discipline built in.
@@ -338,18 +359,31 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 - Compatible Chat Completions endpoints can opt in to `input_audio` (WAV or MP3) or `video_url` (data URLs). Ruyi limits recordings to 128 MiB per turn, including up to 36 MiB of inline media before encoding. Provider format and duration limits also apply.
 - Privacy mode blocks original recordings. Fallbacks include `file_read` with `as: "image"` for video stills, `audio_inspect` for levels and `audio_transcribe` for speech where permitted; in privacy mode, transcription works only with a speech component on this computer that states that nothing leaves the computer. Stills require image vision and a local decoder. Explicit frame, subtitle or track requests keep using the local reader.
 
-### 7. Voice input
+### 7. Talking and voice input
+
+![Live talk: the words appear in the box, and its edge says who gets them](docs/screenshots/v4/talk-en.webp)
+
+- **Talk to Ruyi** (off as shipped; Settings → All options → Speech recognition): hold the microphone and speak, and letting go sends your words to the one named on the box. Or let it go on listening: one second after you stop, they are sent. With another program in front, say its name first, “如意” (Ruyi).
+- **Going on listening uses only the speech recognition of this computer**, and no sound is kept. It needs the speech component of [ruyi-toolbox](https://github.com/wangzhe04/ruyi-toolbox). What is said without the name goes to your model, which looks whether it was meant for Ruyi. You can switch that off.
+- **“Stop”**: it stops reading aloud and lets go of mouse and keyboard; the work goes on. **Saying “yes” allows nothing.** Deleting, sending and paying still need your click.
+- **Nobody has tried it with a real microphone yet.** All results so far come from made-up voices; see [Live talk](docs/architecture/live-talk.md) (Chinese) for how it works and what was measured.
+
+If you only want to dictate:
 
 - **Text as you speak**: every time you pause, the sentence you just said is transcribed into the composer while the microphone keeps recording; each sentence is finalised when you finish it. **Nothing is sent automatically.**
 - **Sentence-end correction**: each finalised sentence is checked once more with a more accurate pass, and if the result differs it quietly replaces the sentence — only sentences you have not touched. Modes: auto (re-listen if possible, then let an LLM merge the two), re-listen only, LLM text fix only, or off. The LLM only sees that sentence's text and treats it as data ("translate this into English" gets corrected, never executed).
 - **Where recognition comes from**: install `asr-stream` (sherpa-onnx streaming on CPU, with SenseVoice sentence recognition) and `asr-shim` (local Qwen3-ASR that picks the 1.7B or 0.6B model by free GPU memory) from [ruyi-toolbox](https://github.com/wangzhe04/ruyi-toolbox), and Ruyi discovers and wires them up at start-up; or mark a cloud model as speech-capable on its provider card and choose its interface type. Failures say what went wrong and where to fix it.
-- **Read aloud** (3.3): in the workbench view, point at an answer and press "Read aloud"; a Windows voice on this computer reads it, and no text leaves the computer. Voice and speed: Settings → General → General → Read aloud.
+- **Read aloud**: a Windows voice on this computer reads an answer, and no text leaves the computer. Voice and speed: Settings → All options → General → Read aloud.
 
 ### 8. Skills, memory and Playbooks
 
 - **Skill library**: four sources — 20 built-in skills (code review, document processing, spreadsheet analysis, structured writing, research and synthesis, Office automation, Ruyi Computer Control, API debugging, security hardening, offline packaging, local CI checks, project-memory management and more), a user library (`skills/` in the data directory), a project library (`.ruyi/skills/`), and skills read from Claude Code / Codex / Kimi plugins. Enable a skill for the current thread or keep it resident globally (up to 8 each); the system prompt carries only a compact index and full text loads on demand — **both engines share the same skills**. Built-in commands insert the same editable task template under both engines (in Claude Code they exist only as `/offline-toolkit:name`, once the plugin is installed). The library's search box also takes a plain sentence ("anything that tidies meeting notes?").
 - **Workbench memory**: personal experience, project conventions and lessons across threads, stored only after **the AI drafts and you confirm** — it never writes behind your back. Memory is grouped by project, fenced when injected and limited to the current project by default. A new memory is not added to core memory unless you switch the button on its card from "Not added to core" to "Will join core". It complements the `CLAUDE.md` that travels with a code repository.
 - **Automatic memory**: when you send a message, memories that share words with it go along (64 at most by default, see "Relevant memories per turn" in Settings; a character budget also limits them), plus the core memories; project conventions and preferences may fill free places even without a shared word. The local semantic model in the package adds at most one more, found by meaning: none if it is unclear which is more relevant, and never an old memory that a newer version replaced. This needs no internet; if the model is unavailable only keyword search is used. Memory suggestions you have not confirmed stay for the next card. A lasting preference such as "always do it this way" is saved as global unless you say it applies only to this project. Across languages (a Chinese question with an English memory, or the reverse) it is more likely to add nothing, so you may need to pick the memory yourself.
+- **What a thread remembers**: “Memory 3” below the box is the number of memories that surely go along with your next message. Open it to see which, and who gave them; add one or take one away.
+
+  ![What this conversation remembers: two added by you, one that is in every conversation](docs/screenshots/v4/memory-en.webp)
+
 - **Session search**: results come in two groups. "Contains these words" lists only threads that really contain them, without the model, and says how many there are. "May be related" is found by meaning with the local model, across Chinese and English; it is a guess, may not contain the answer, and can be empty. The index is built in the background when the app is idle, and the list says so when something has not been read or prepared yet.
 - **Playbooks (one-click tasks)**: save a task that went well as a Playbook — the AI drafts the steps and parameters, you confirm, and it becomes one click next time. 16 built in: archive files by content, batch rename, clean a CSV, clean up Downloads, compare two documents, open an app and operate it, build a folder inventory, tidy meeting minutes, merge Excel workbooks, OCR a scan, summarise PDFs, outline a presentation, summarise a folder on a schedule, translate a document, fill in a web form, draft a weekly report. Built-in templates are labelled by service type (research and comparison / material gathering / writing / code tasks / scheduled digests / change watching).
 
@@ -392,11 +426,12 @@ New configurations place changing instructions at the end of the latest message.
 ### 13. Interface, language and keyboard
 
 - **Language**: Simplified Chinese / English / follow system. The interface, prompt packs, built-in skills and quick tasks load in the interface language; content written by users and projects stays as written.
-- **Theme**: dark / light / follow system. **Mode**: expert (full three panes) / simple (the default; plain-language terms, and the right pane tucks away the Usage and Activity tabs; the settings are the same in both).
+- **Two looks**: the new one and the one of 3.5 and before. Search for “old look” in Settings to change. The data is the same.
+- **Theme**: dark / light / follow system. **Mode** (old look): expert (full three panes) / simple (the default; plain-language terms, and the right pane tucks away the Usage and Activity tabs, which open from the Usage and Record links at the top of the AI work tab; the settings are the same in both).
 - **Rendering**: Markdown and code highlighting; ` ```mermaid ` blocks render as diagrams (full-screen zoom, SVG / PNG export).
-- **Keyboard**: `Enter` sends · `Shift+Enter` new line · `Ctrl+K` command palette · `Ctrl+N` new thread · ``Ctrl+` `` switches between the steward and workbench views · `Ctrl+Enter` submits a question card · `Esc` closes pop-ups one layer at a time; with nothing open, press it twice to stop the current turn · `?` shortcut help.
+- **Keyboard**: `Enter` sends · `Shift+Enter` new line · `Ctrl+K` command palette · `Ctrl+N` new thread · ``Ctrl+` `` switches between the steward and workbench views · `Ctrl+Enter` submits a question card · `Ctrl+J` next one waiting for you · `Esc` closes what you opened and never stops work (in the old look, pressing it twice with nothing open stops the current turn) · `?` shortcut help.
 - **Desktop shell**: `RuyiDesktop.exe` (WinForms + WebView2) with rounded corners, taskbar semantics, edge resizing and smooth scrolling; without it Ruyi runs in the browser.
-- **Notifications**: optional native system notifications (Settings → General → General → "Notify me when I am needed"; off by default, with quiet hours that only apply once notifications are on). They fire in two situations only: in the workbench view, when you are sitting on a different thread, together with the quiet card at the bottom right; in the steward view, when the steward leaves a permission request for you or has something to call you about, and only while the window is not in the foreground (minimised or unfocused). Each event notifies once, a notification is not withdrawn afterwards, items that arrive during quiet hours are not replayed, and the desktop shell uses a tray balloon.
+- **Notifications**: optional native system notifications (Settings → General → General → "Notify me when I am needed"; off by default, with quiet hours that only apply once notifications are on). They fire in two situations only: in the workbench view, when you are sitting on a different thread, together with the line on the page; in the steward view, when the steward leaves a permission request for you or has something to call you about, and only while the window is not in the foreground (minimised or unfocused). Each event notifies once, a notification is not withdrawn afterwards, items that arrive during quiet hours are not replayed, and the desktop shell uses a tray balloon.
 
 ### 14. Extensions: MCP connectors and ruyi-toolbox
 
@@ -404,7 +439,7 @@ New configurations place changing instructions at the end of the latest message.
 - **New MCP servers and connector questions** (3.3): a server that speaks only MCP 2026-07-28 (no handshake) can be connected. In a provider thread, in a turn you sent yourself, such a server can show a window with a small form or a web page to open; your answer goes to it only. See the [user guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md).
 - **ruyi-toolbox**: the [optional component repository](https://github.com/wangzhe04/ruyi-toolbox) for things that need heavy installs and that not everyone needs: local speech recognition, long recordings to text, text from scans and more, installed with the [component manager](https://github.com/wangzhe04/ruyi-toolbox/releases). Installed components register in `~/.ruyi-toolbox/components/`; at start-up Ruyi scans it, starts services and wires them in as endpoints, and adds MCP servers to the connector list. The first hook-up is announced. **Settings → Tools & integrations → Add-on components** lets you disable individual components or turn discovery off; MCP connectors remain under **Integrations and MCP**. Commands come only from the registration files on disk, never through a shell; every launch is audited, and Ruyi reaps the processes it started when it exits.
 - **Local voice**: installed with Ruyi. It speaks dialogue offline with the voices Windows already has, one voice per character, and returns the start and end of every word (usually within 20 ms), mouth shapes and subtitles, so a gesture can land on a certain word. See [Local voice](docs/architecture/ruyi-voice_EN.md).
-- **Ruyi HyperLink**: links long tasks, source material and checkable results. With the optional local motion component and local speech component installed and authorized, a motion project can be checked before it is generated: steps, route, locked footfalls, reachable range, collisions and budget are verified before the graphics card is used. It supports multi-clip motion, dialogue and music beats, a motion library with categories and version history, and read-back into Godot and Unreal. Threads that need the same motion component take turns, and a motion audition no longer locks the whole workspace. Without the components, registering and checking material still works. Artifacts → HyperLink project shows motion in 3D and side by side, and also holds voice-overs, transcripts and generated media. A local component of your own can be connected with a short description, see the [component guide](docs/architecture/ruyi-hyperlink-components_EN.md). See the [HyperLink integration guide](docs/architecture/ruyi-hyperlink_EN.md) and the [motion project panel guide](docs/architecture/ruyi-hyperlink-project_EN.md).
+- **Ruyi HyperLink**: links long tasks, source material and checkable results. With the optional local motion component and local speech component installed and authorized, a motion project can be checked before it is generated: steps, route, locked footfalls, reachable range, collisions and budget are verified before the graphics card is used. In 3D you can drag hands, feet, head and knees of a finished motion (Motion Engine 2.4.0 or later) and keep the result as a new version. It supports multi-clip motion, dialogue and music beats, a motion library with categories and version history, and read-back into Godot and Unreal. Threads that need the same motion component take turns, and a motion audition no longer locks the whole workspace. Without the components, registering and checking material still works. Artifacts → HyperLink project shows motion in 3D and side by side, and also holds voice-overs, transcripts and generated media. A local component of your own can be connected with a short description, see the [component guide](docs/architecture/ruyi-hyperlink-components_EN.md). See the [HyperLink integration guide](docs/architecture/ruyi-hyperlink_EN.md) and the [motion project panel guide](docs/architecture/ruyi-hyperlink-project_EN.md).
 
 ---
 
@@ -412,11 +447,27 @@ New configurations place changing instructions at the end of the latest message.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/workflow-editor.png" alt="The graphical workflow editor: the deep-research template's node graph, with the inspector editing the verify node" /></td>
-<td width="50%"><img src="docs/screenshots/settings-models.png" alt="Model assignment in Settings: which model handles the main conversation, the steward, the strong and fast tiers, sub-agents and compaction" /></td>
+<td width="50%"><img src="docs/screenshots/v4/question-en.webp" alt="A thread asks which headline to use; three choices stand at the end of the conversation" /></td>
+<td width="50%"><img src="docs/screenshots/v4/model-en.webp" alt="The model menu: a search field, recently used models, the models of each service, and the thinking level at the bottom" /></td>
 </tr>
 <tr>
-<td><b>Graphical workflow editor</b>: load the "deep research → verify → synthesis" template, drag nodes and draw arrows; the inspector sets each node's task, role, engine, model and quality gate.</td>
+<td><b>A question</b>: at the end of the conversation. One press sends the answer, or write your own.</td>
+<td><b>Choosing a model</b>: one menu with a search field. Models of the same name say which service they belong to.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/v4/progress-en.webp" alt="Beside the thread's name: running, 1 of 3; pressed, it shows the list" /></td>
+<td width="50%"><img src="docs/screenshots/v4/new-en.webp" alt="A new task: what needs doing, the last things done and the usual folders" /></td>
+</tr>
+<tr>
+<td><b>How far it is</b>: beside the thread's name. Click it for the list.</td>
+<td><b>A new task</b>: an empty page at first. The thread appears with your first sentence.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/workflow-editor.png" alt="The graphical workflow editor: the deep-research template's node graph, with the inspector editing the verify node" /></td>
+<td width="50%"><img src="docs/screenshots/v4/models-en.webp" alt="The table in Settings: which model does what, for new tasks, background work, the steward, strong, fast and sub-agents" /></td>
+</tr>
+<tr>
+<td><b>Graphical workflow editor</b> (pictured in the old look, in Chinese): load the "deep research → verify → synthesis" template, drag nodes and draw arrows; the inspector sets each node's task, role, engine, model and quality gate.</td>
 <td><b>Model assignment</b>: one table decides which model does what; changes save immediately.</td>
 </tr>
 </table>
@@ -547,7 +598,7 @@ Make sure Ollama / LM Studio is running and has a model pulled. The address is u
 
 <details><summary><b>The AI changed a file wrongly — now what?</b></summary>
 
-Use the turn's "changes" card under the answer or the "Changes" tab on the right to undo one change or the whole turn; or rewind the thread to an earlier turn and roll the files back with it (for the newest 20 turns with file changes).
+Undo one change or the whole turn below the answer or under “Results” on the right; or rewind the thread to an earlier turn and roll the files back with it (for the newest 20 turns with file changes).
 </details>
 
 <details><summary><b>Why does the steward only give me buttons after reading a web page?</b></summary>

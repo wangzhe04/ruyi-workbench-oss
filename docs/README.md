@@ -74,6 +74,7 @@
 
 | 清册 | 维护方式 |
 |---|---|
+| [实时对话](architecture/live-talk.md) | 已实现：怎么听、说给谁、什么时候停，和用合成声音量过的数字 |
 | [管家持续监工与长任务恢复](architecture/steward-supervision.md) | 唤醒、持久委托、1M 上下文与运行限制审计 |
 | [HyperLink 的 core 与模块](architecture/ruyi-hyperlink-core-modules.md) | 现状：怎样分组、模块表、任务契约、要跑的测试 |
 | [把你的组件接进 HyperLink](architecture/ruyi-hyperlink-components.md) | 组件作者指南，以配音组件为例 |
