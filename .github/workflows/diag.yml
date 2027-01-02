@@ -1,0 +1,52 @@
+name: diag
+
+# Temporary, only on the trial branch: why a first PowerShell command takes so long here.
+on:
+  push:
+    branches: [claude/w40-trial]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    env:
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: The test as it is, with more time
+        continue-on-error: true
+        run: |
+          (Get-Content dev-harness/steward-provider-handoff.e2e.js -Raw).Replace('i < 180', 'i < 2400').Replace("await answered(launched, 'READ_BACK_OK', worker);", "{ const t0 = Date.now(); let n = -1; const iv = setInterval(() => { if (target.requests.length !== n) { n = target.requests.length; console.log('requests', n, Date.now() - t0); } }, 20); await answered(launched, 'READ_BACK_OK', worker); clearInterval(iv); console.log('answered', Date.now() - t0, JSON.stringify((await request('/api/sessions/' + launched)).session.messages.at(-1).toolCalls)); }") | Set-Content dev-harness/zz-diag.js
+          node dev-harness/zz-diag.js
+      - name: PowerShell alone
+        continue-on-error: true
+        shell: node {0}
+        run: |
+          const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+          const say = (...a) => console.log(...a);
+          say('PSModulePath here:', process.env.PSModulePath);
+          say(cp.spawnSync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', '/v', 'PSModulePath'], { encoding: 'utf8' }).stdout);
+          for (const d of ['C:\\Modules', 'C:\\Program Files\\WindowsPowerShell\\Modules', 'C:\\Program Files\\PowerShell\\Modules']) try { say(d, fs.readdirSync(d).join(' ').slice(0, 1500)); } catch { say(d, 'not there'); }
+          const keep = ['PATH', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'LANG'];
+          const few = Object.fromEntries(keep.map(k => [k, process.env[k]]));
+          const home = fs.mkdtempSync(path.join(os.tmpdir(), 'psh-'));
+          for (const d of ['AppData/Local', 'AppData/Roaming']) fs.mkdirSync(path.join(home, d), { recursive: true });
+          fs.writeFileSync(path.join(home, 'handoff.txt'), 'HANDOFF');
+          const fix = { USERPROFILE: home, HOME: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), APPDATA: path.join(home, 'AppData/Roaming') };
+          const time = (name, env, text) => {
+            const file = path.join(home, 'x.ps1'); fs.writeFileSync(file, '\uFEFF' + text);
+            const t = Date.now(), r = cp.spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { cwd: home, env, encoding: 'utf8', windowsHide: true, timeout: 240000 });
+            say(name.padEnd(34), String(Date.now() - t).padStart(7), 'ms', r.status, JSON.stringify((r.stdout || '').slice(0, 300)), (r.stderr || '').slice(0, 200));
+          };
+          const read = 'Get-Content -Raw -LiteralPath ./handoff.txt';
+          time('few: nothing', { ...few, ...fix }, '1');
+          time('few: read', { ...few, ...fix }, read + '; $env:PSModulePath');
+          time('few: read again', { ...few, ...fix }, read);
+          time('few+ProgramFiles: read', { ...few, ...fix, ProgramFiles: process.env.ProgramFiles }, read + '; $env:PSModulePath');
+          time('all: nothing', { ...process.env, ...fix }, '1');
+          time('all: read', { ...process.env, ...fix }, read + '; $env:PSModulePath');
+          time('all: read again', { ...process.env, ...fix }, read);
