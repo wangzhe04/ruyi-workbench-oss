@@ -6720,7 +6720,8 @@ async function turnSecondFolder(start, session) {
   return { ...told, rows, shows: await shownBySecond(rows(), key, session.id) };
 }
 // Is there a sign that this turn made a file of the second folder what it is now (its real place, its state now and before)? It changed while a command worked
-// there, or before Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps.
+// there, or before Claude Code had stored that very file. The clock of the files goes in steps of up to 16 ms and the one of the program does not: a short command
+// can lie between two steps, so its time counts 20 ms wider at both ends (06g unsure does the same). It still has to name the file, or be the store of it.
 //   came with its folder       it has its old times. The folder has the time of the move, unless something was written in it since: then nobody knows
 //   gone                       its folder has the time when something last came or went there. If that was a file tool of this turn, nobody knows when this one
 //                              went, and it is enough that a command had begun there before. If it was anything else, it can be the person who deleted this one
@@ -6729,7 +6730,7 @@ async function shownBySecond(rows, root, sessionId) {
   const works = rows.flatMap(row => row.known).filter(w => w.to >= w.from && !isNetworkPlace(w.file)), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map();
   for (const { file } of works) if (!places.has(file)) places.set(file, workspaceBaselinePathKey(await realpathForContainment(file).catch(() => file)));
   const during = (at, place, gone = false, later = false) => at > began && works.some(({ file, from, to, named }) =>
-    at >= from && (later || at < to + 1) && (named ? named(place, gone) : places.get(file) === place));
+    at > from - 20 && (later || at < to + 20) && (named ? named(place, gone) : places.get(file) === place));
   const look = at => fsp.lstat(at).catch(() => null), up = path.dirname;
   // Every folder is looked at once, however many files or folders below it are gone or came.
   const once = work => { const known = new Map(); return key => { if (!known.has(key)) known.set(key, work(key)); return known.get(key); }; };
@@ -6738,7 +6739,7 @@ async function shownBySecond(rows, root, sessionId) {
   // before they do it. Of Claude Code it is known which file it stored, and by when: that file has the time of the folder then, unless somebody stored it again.
   async function byFileTool(dir, at) {
     for (const row of tools) if (at > Date.parse(row.ts) - 100 && at < Date.parse(row.ts) + 1000 && pathWithinRoot(await folderOf(up(row.path)), dir)) return true;
-    for (const place of works.filter(work => at < work.to + 1).map(work => places.get(work.file))) {
+    for (const place of works.filter(work => at < work.to + 20).map(work => places.get(work.file))) {
       const stat = place !== root && pathWithinRoot(place, dir) && await look(place);
       if (stat && [stat.mtimeMs, stat.birthtimeMs, stat.ctimeMs].some(time => Math.abs(time - at) < 100)) return true;
     }

@@ -291,6 +291,21 @@ test('Claude Code asks before a command: what the person wrote before his yes is
   }
 });
 
+test('a command that is over between two steps of the file clock has changed the file that it names; what was there before the yes has not', async () => {
+  const own = project('steps'), more = project('steps-more'), command = 'edit "' + path.join(more, 'a.js') + '"', allowed = I.__eval('cliCommandAllowed'), now = Date.now;
+  // Milliseconds from the time of the file to the yes and to the end, as the program reads its clock. The file is written first here, so that its time is known.
+  for (const [n, [yes, end, counts]] of [[15, 15, true], [-15, -15, true], [-2, 1, true], [60, 90, false], [-90, -60, false]].entries()) {
+    fill(more); let summary; const id = 'sess_steps_' + n;
+    await turn(id, own, async a => {
+      const over = hears(a.session, a.config, { name: 'Bash', input: { command } }); await later(150); write(more, 'a.js', 'new');
+      const at = fs.statSync(path.join(more, 'a.js')).ctimeMs;
+      try { Date.now = () => at + yes; allowed(id, { command }); Date.now = () => at + end; over({ content: 'done' }); } finally { Date.now = now; }
+      summary = await a.sum();
+    }, { second: more, unseen: 'program' });
+    assert.deepEqual(unclear(summary), counts ? [] : ['a.js'], `${yes} ${end}`); await undo(id); assert.equal(read(more, 'a.js'), counts ? 'old' : 'new', `${yes} ${end}`);
+  }
+});
+
 test('Claude Code announces several calls at once and runs them one after the other: a later one begins when the one before it came back', async () => {
   const own = project('queue'), more = project('queue-more'), looks = { name: 'Bash', input: { command: 'edit "' + path.join(more, 'a.js') + '"' } }; let summary;
   await turn('sess_queue', own, async a => {
