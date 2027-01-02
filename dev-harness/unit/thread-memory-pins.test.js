@@ -10,7 +10,7 @@ const NAMES = ['paths', 'RUNTIME', 'handleApi', 'flushWorkbenchLogs', 'saveMemor
   'buildMemoryConflictMap', 'memoryProjectDir', 'activeChildren', 'readSessionRouteHead', 'renderGivenMemories', 'stewardMutateMemory', 'createSession', 'loadSession', 'mutateSession', 'getPromptPack', 'RUYI_EVENTS'];
 const app = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true });
-const CONFIG = { configSchema: 7, stewardEnabledV1: true, defaultWorkspace: root, activeProvider: 'fake', providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'fake' }] };
+const CONFIG = { configSchema: 7, externalMcpServers: [], desktopMcp: { enabled: false }, stewardEnabledV1: true, defaultWorkspace: root, activeProvider: 'fake', providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'fake' }] };
 fs.writeFileSync(app.paths.config, JSON.stringify(CONFIG));
 runner.before(() => app.__eval('readConfig')());   // as at the start of the app: the first reading of it settles what may be sent
 runner.after(async () => { await app.flushWorkbenchLogs({ allowFailure: true }); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
@@ -553,8 +553,13 @@ test('a gift with a new thread or a relay can be taken back independently of the
   for (const id of ['first', 'second', 'third', 'requested']) await save(cwd, id);
   await write({ ...settings, defaultWorkspace: cwd, stewardRightsV1: 'free', permissionMode: 'bypass', stewardThreadBriefV1: false });
   const hooks = app.__eval('StewardHooks'), asked = hooks.userAskedFor;
-  hooks.userAskedFor = async (_, quote, want) => ({ asked: want.give?.some(text => text.includes('requested')), answered: true });
-  app.__eval('globalThis.__launch = stewardLaunchTurn; stewardLaunchTurn = () => Object.assign(Promise.resolve({ran:true}), { registration: Promise.resolve({ rewindTargetTurnSeq: 1 }), began: () => true })');
+  // One look for all that is given, as the check judges it: what was not asked for makes the whole not asked for. It answers late; no start waits for it.
+  const went = globalThis.__went = [], looked = [];
+  hooks.userAskedFor = async (_, quote, want) => {
+    await new Promise(done => setTimeout(done, 50)); went.push(want.give.length); looked.push(await app.__eval('stewardCheckAction')(want));
+    return { asked: want.give.every(text => text.includes('requested')), answered: true };
+  };
+  app.__eval('globalThis.__launch = stewardLaunchTurn; stewardLaunchTurn = () => globalThis.__went.push("start") && Object.assign(Promise.resolve({ran:true}), { registration: Promise.resolve({ rewindTargetTurnSeq: 1 }), began: () => true })');
   try {
     const call = (tool, args, ...ids) => app.__eval('toolCall')(tool, { ...args, memories: ids.map(id => ({ id })) },
       { session: { id: 'steward', kind: 'steward', messages: [], turnSeq: ++round }, trigger: 'user' });
@@ -572,7 +577,11 @@ test('a gift with a new thread or a relay can be taken back independently of the
       return host.children.map(box => async () => { await box.children[1].onclick(); return box.children[2].textContent; });
     };
     const a = draw({ tool: fresh, result: open }), b = draw({ tool: fresh, result: open }), c = draw(card);
-    assert.deepEqual([open.undoRef.kind, sent.undoRef.kind, a.length, c.length], ['thread_new', 'turn', 2, 1]);
+    assert.deepEqual([open.undoRef.kind, sent.undoRef.kind, a.length, c.length], ['thread_new', 'turn', 2, 2]);
+    assert.deepEqual(went, ['start', 2, 'start', 2]);
+    assert.match(looked[0], /新开的任务.*first.*second/); assert.ok(!looked[0].includes('「」'), 'it has no name yet, and the one who looks is told so: ' + looked[0]);
+    const wanted = await call(fresh, { brief: { userText: 'report, and remember what I requested' }, relatedSessionId: sessionId }, 'requested');
+    assert.deepEqual([wanted.memories.given.map(row => row.id), draw({ tool: fresh, result: wanted }).length], [['requested'], 0], 'the person asked for it');
     assert.equal(await a[0](), 'memoryReceipt.done');
     assert.equal(await b[0](), 'memoryReceipt.absent');
     await save(cwd, 'second', { description: 'edited' });

@@ -1107,7 +1107,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 【被递那一回合将拥有的 seq】—— 与 09-workflow 的 plannedTurnSeq 同口径(session.turnSeq + 1);
   // 新建会话 turnSeq 恒为 0,故委托书是第 1 回合。rewindSession 按这个 seq 定位首条用户消息。
   const registration = await launched.registration, { gifts, ...receipt } = remembers || {};
-  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration, ...gifts } : { kind: 'none', sessionId: session.id };
+  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration, ...await gifts } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
     tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
@@ -1470,7 +1470,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 修前 answer 交回的 undoRef 没有回合号,前端「撤回」按 0+1 回退 = 把整条线程从第 1 回合起删光;steer 交回的
   // 锚点指着正在跑的那一回合,撤回先停掉用户的回合再回退失败。这两支一律不给撤回锚点(kind:'none')。
   const deliveredChannel = String((delivered && delivered.channel) || 'turn');
-  const finalUndoRef = { ...(deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel }), ...remembers?.gifts };
+  const finalUndoRef = { ...(deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel }), ...await remembers?.gifts };
 
   stewardAppendDecision({
     tool: 'steward_thread_continue', pressed: ctx?.userPressed,
