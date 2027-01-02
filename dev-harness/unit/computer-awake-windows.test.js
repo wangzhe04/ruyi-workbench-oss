@@ -8,11 +8,14 @@ const api = require('../lib/server-internals').loadServerInternals(['ComputerAwa
 const onBattery = () => (require('node:child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
   "(Add-Type -AssemblyName System.Windows.Forms -PassThru | Out-Null); if ([System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -eq 'Offline') { 1 } else { 0 }"], { encoding: 'utf8', windowsHide: true }).trim()) === '1';
 
-test('the helper asks Windows, takes it back, and ends when nobody is left to talk to it', { skip: process.platform !== 'win32', timeout: 60000 }, async () => {
+// Starting PowerShell and compiling takes half a second here and 20 to 45 seconds on the computers of GitHub, sometimes more than a minute. Nothing waits
+// for the helper, so that is no fault. One that ends too early is: it is told with its number at once, not as a limit that was reached.
+test('the helper asks Windows, takes it back, and ends when nobody is left to talk to it', { skip: process.platform !== 'win32', timeout: 300000 }, async () => {
   const child = api.ComputerAwakeHooks.startHelper(), answers = [], waiting = []; let text = '';
   child.stdout.setEncoding('utf8').on('data', chunk => { text += chunk; for (let at; (at = text.indexOf('\n')) >= 0; text = text.slice(at + 1)) { const line = text.slice(0, at).trim(); if (waiting.length) waiting.shift()(line); else answers.push(line); } });
-  const over = new Promise(resolve => child.once('exit', code => { resolve(code); for (const give of waiting) give('ended'); }));
-  const ask = line => { child.stdin.write(line + '\n'); return answers.length ? Promise.resolve(answers.shift()) : new Promise(resolve => waiting.push(resolve)); };
+  let ended = ''; child.stdin.on('error', () => { /* its end is told by 'exit' */ });
+  const over = new Promise(resolve => child.once('exit', code => { resolve(code); ended = 'ended with ' + code; for (const give of waiting) give(ended); }));
+  const ask = line => { if (ended) return ended; child.stdin.write(line + '\n'); return answers.length ? Promise.resolve(answers.shift()) : new Promise(resolve => waiting.push(resolve)); };
   const held = onBattery() ? '0' : '1';
   assert.deepEqual([await ask('1'), await ask('1'), await ask('0'), await ask('1')], [held, held, '0', held], 'on battery it asks for nothing');
   child.stdin.end();
