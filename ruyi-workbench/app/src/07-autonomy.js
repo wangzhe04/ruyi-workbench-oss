@@ -2782,7 +2782,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
 // v0.8-S7: drain the steering queue at a SAFE injection point (§4 A3). Called ONLY at the iteration
 // boundary (loop top, before the next API call). A steer is a plain user string queued by /api/steer
 // while this turn is live. For each queued item we:
-//   • push a `[用户插话] <text>` user message into providerHistory — this is legal ONLY at a boundary
+//   • append the speaker and text to providerHistory — this is legal ONLY at a boundary
 //     where the previous assistant/tool block is COMPLETE AND CONTIGUOUS (an assistant.tool_calls message
 //     followed immediately by all its role:'tool' replies, nothing wedged between). The loop top satisfies
 //     that: it runs after `continue`, which followed the full tool batch + its tool messages. Draining
@@ -2813,11 +2813,11 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
         try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
         catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
       }
-      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments) + work;
+      const prompt = steerPrefix(text) + t + buildAttachmentPrompt(attachments) + work;
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)' + work;
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = steerPrefix(text) + t + '\n(随这句话来的附件没有读到)' + work;
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }

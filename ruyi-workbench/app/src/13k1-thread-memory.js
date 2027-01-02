@@ -92,14 +92,15 @@ const threadMemorySeen = thread => Object.assign(applyThreadMemory(thread), { me
 // Then in the turn that runs. rev: the revision the change was made from; if the thread has another one by now, nothing is changed. A whole list needs it.
 // whole: all of them or none. since (memoryPlanSince): if one of these notes was written over or is gone by now, nothing is changed either. registry: the library, read just before. Gives { ok, results: [what 00e says to each], at, session: the thread after it } or
 // { ok: false, refused }.
-async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since } = {}) {
+async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since, check } = {}) {
   const at = nowIso(), library = memoryLibraryFor(registry, cwd); let results = null, refused = '', fresh = null;
   try { const stored = await changeSessionHead(sessionId, head => {
     fresh = { ...head, ...cleanThreadMemory(head) }; if ((rev === undefined ? changes.some(change => change.act === 'list') : threadMemoryRev(fresh) !== rev) || since && memoryPlanMoved(since, changes)) { refused = 'thread_changed'; return false; }
     let some = false; results = changes.map(change => { const outcome = changeThreadMemory(fresh, { at, ...change }, library); if (outcome.fields && putThreadMemory(fresh, outcome.fields)) some = true; return outcome; });
     refused = whole && results.find(row => row.refused)?.refused || ''; if (!some || refused) return false;
     putThreadMemory(head, fresh); return true;
-  }, () => { threadMemoryStored.set(sessionId, cleanThreadMemory(fresh)); applyThreadMemory(activeChildren.get(sessionId)?.session); threadMemorySeen(fresh); });
+  }, () => { threadMemoryStored.set(sessionId, cleanThreadMemory(fresh)); applyThreadMemory(activeChildren.get(sessionId)?.session); threadMemorySeen(fresh); },
+  check && (async () => { if (!await check()) return true; refused = 'ask_first'; return false; }));
   if (refused || !results) return { ok: false, refused: refused || 'not_found' };
   if (!stored) return { ok: true, results, at, session: null }; } catch (error) { if (error?.code === 'ENOENT') return { ok: false, refused: 'not_found' }; throw error; }
   RUYI_EVENTS.emit('thread.memory', { sessionId, rev: threadMemoryRev(fresh) });
@@ -274,8 +275,8 @@ async function stewardImplThreadMemories(args, ctx, config) {
 }
 
 // Stores the steps of a plan. Gives { given, takenBack, skipped, session, at }.
-async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false } = {}) {
-  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : {}) }), given = [], takenBack = [], skipped = [];
+async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false, check } = {}) {
+  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : { check }) }), given = [], takenBack = [], skipped = [];
   steps.forEach((step, i) => {
     const outcome = done.ok ? done.results[i] : { refused: pressed && done.refused !== 'not_found' ? 'changed_since_shown' : done.refused };
     if (!outcome.fields) skipped.push(stewardMemorySkipped(step.entry.id, outcome.refused || 'not_changed')); else (step.act === 'give' ? given : takenBack).push({ id: step.entry.id, says: step.says });
@@ -297,8 +298,10 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   const not = pressed ? null : await stewardMemoryNeedsPerson(plan.steps, { sessionId: session.id, quote: args.userQuote ?? '' }, ctx, config);
   if (not) return stewardFail('propose_required', not.reason === 'read_from_outside' ? '你刚读过外部内容,改线程的记忆要用户按按钮:按钮会逐条写出来。把它交给他,不要重试' : '改一条已有线程的记忆要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为按钮交给他,不要重试',
     { reason: 'confirm_required', ...(not.unanswered ? { unanswered: true } : {}), askable: ctx?.trigger === 'user' && not.reason !== 'read_from_outside', sessionId: session.id });
-  const late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config); if (late) return late;
-  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }), skipped = [...plan.skipped, ...kept];
+  let late;
+  const check = async () => (late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config));
+  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check }), skipped = [...plan.skipped, ...kept];
+  if (late) return late;
   if (!given.length && !takenBack.length) return kept.some(row => row.reason === 'changed_since_shown') ? stewardFail('memory_changed', STEWARD_MEMORY_CHANGED, { sessionId: session.id }) : stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
   const undoRef = { kind: 'thread_memory', sessionId: session.id, before };
   stewardAppendDecision({ tool: STEWARD_MEMORY_SET, pressed: ctx?.userPressed, args: { give: given.map(row => row.id), take: takenBack.map(row => row.id) }, targetSessionId: session.id,
@@ -344,9 +347,8 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     if (!plan.steps.length || not) return out;
     out.store = async () => {
       out.store = async () => {};
-      if (!pressed && await stewardMemoryNoLonger(ctx, config)) { none('ask_first'); return; }
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
-      const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
+      const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check: () => stewardMemoryNoLonger(ctx, config) }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);
       if (pressed && !done.given.length) { none('changed_since_shown'); return stale(); }
       if (done.given.length) out.undo = async () => {

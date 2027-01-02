@@ -436,7 +436,7 @@ async function steerAttachments(raw) {
   return out;
 }
 function normalizeSteerText(value) {
-  return String(value || '').trim().replace(/^(?:\[用户插话\]\s*)+/, '').trim();
+  return String(value || '').trim().replace(/^(?:\[(?:用户|管家)插话\]\s*)+/, '').trim();
 }
 async function steerSessionCore(input) {
   const o = (input && typeof input === 'object') ? input : {};
@@ -471,7 +471,7 @@ async function steerSessionCore(input) {
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if ((attachments.length || meta) && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
-    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
+    const envelope = buildUserEnvelope(steerPrefix({ meta }) + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
     if (VisualPipeline.hasImageAttachment(attachments)) {
       const parts = await VisualPipeline.buildUserContentParts(envelope.message.content[0].text, attachments);
       envelope.message.content = parts.map(part => part.type === 'image_url'

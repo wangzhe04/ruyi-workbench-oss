@@ -765,26 +765,28 @@ function stewardLaunchTurn(input, tool) {
   // origin:'inbox' 同一个机制)。修前 thread_new 的委托书、thread_continue 的递话、quick_ask 的问题落在线程里都是一条
   // 没有任何标记的 role:'user' 消息,于是 steward_memory_write 的来源校验(13l stewardSourceUserTexts)分不出
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
-  // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
-  // input 里调用方自己给的 messageMeta 优先(目前没有)。
+  // 两个引擎都接 messageMeta。修订交付时沿用调用方给的来源。
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
   // 用户对管家开口说的话,由管家转到线程里,在那条线程里也还是说出来的。
   const meta = input.byUser === true ? input.messageMeta : { ...(input.messageMeta || { origin: 'steward', tool: String(tool || '') }), ...(StewardHooks.currentTurnSpoken?.() ? { spoken: true } : {}) };
-  const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
+  // The session event reserves a place. For unattended relays only the engine admission confirms delivery.
+  const admitted = () => { DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID); tell(own); };
+  const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, stewardAdmitted: input.checkStewardStart && admitted, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
-      if (input.byUser !== true) DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID);      // 13by: 「停」 was said while he was still at it
       own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
       } : null;
       // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
       // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
-      if (input.byUser !== true || !own) tell(own);
+      if (input.checkStewardStart) return;
+      if (input.byUser !== true) admitted();
+      else if (!own) tell(null);
       else { const late = setTimeout(() => { if (!earlyError) tell(own); }, 1500); if (late.unref) late.unref(); }
-    } else if (own && !told) { if (event && event.type === 'error') earlyError = true; else if (!earlyError) tell(own); }
+    } else if (input.byUser === true && own && !told) { if (event && event.type === 'error') earlyError = true; else if (!earlyError) tell(own); }
   } });
   // 已经当场告诉用户「没递进去」的,不改上一回合的账(与在工作台里发一句没发成相同);回过「已送达」的必须留下一笔,否则那句话没了也没人知道。
   const refusedInPerson = () => input.byUser === true && !(told && told.value);
@@ -800,6 +802,8 @@ function stewardLaunchTurn(input, tool) {
       if (!refusedInPerson() && !isModelRefusal(error) && !(error?.code === 'DELIVERY_CHANGED' && !input.expectedDelivery)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
+    if (result?.stewardRefusal) return result;
+    if (input.checkStewardStart && !told && result?.stopped && !result.ran) return { stewardRefusal: stewardTargetStopped(launchSid) };
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
     if (earlyError) {
       // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
@@ -1182,9 +1186,22 @@ async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where }
   const owner = turnOutcomePending.get(sessionId), head = await stewardReadSessionHead(sessionId);
   if (!head?.id) return { stops: stewardFail('not_found', `thread ${sessionId} not found`) };
   const notMine = stewardNotHandedOver(head, sessionId, ctx?.selfServe === true && stewardWatchOf(head) === false ? { ...ctx, selfServe: false } : ctx); if (notMine) return { stops: notMine };   // what the program does for him by itself has looked before (13p), and not since
-  const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
-  if (which) return { stops: stewardFail('propose_required', stewardStoppedRefusal(which), { reason: 'target_stopped', sessionId, ...(runId ? { runId } : {}), ...where, stopped: which }) };
+  const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || !runId && agentWakeSuppressed.has(sessionId) || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
+  if (which) return { stops: stewardTargetStopped(sessionId, which, { ...(runId ? { runId } : {}), ...where }) };
   return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };
+}
+function stewardTargetStopped(sessionId, stopped = 'thread', where = {}) {
+  return stewardFail('propose_required', stewardStoppedRefusal(stopped), { reason: 'target_stopped', sessionId, ...where, stopped });
+}
+function stewardTurnChanged(sessionId) {
+  return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
+}
+function stewardStartGuard(sessionId, ctx, expectedTurnSeq) {
+  if (expectedTurnSeq === undefined) return {};
+  return { expectedTurnSeq, async checkStewardStart() {
+    const now = await stewardThreadStandsStill(sessionId, ctx);
+    return now.stops || (now.turnSeq !== expectedTurnSeq ? stewardTurnChanged(sessionId) : null);
+  } };
 }
 // 结构化拒绝:那道提问 / 权限正摆在用户面前,这一道由他自己答。错误码沿用 'seated_by_user'(行动流水与既有
 // 消费者认它),与 propose_required 那一族一样带 `reason`,事后能分清「管家没做」的两种原因。
@@ -1421,14 +1438,15 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
       const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...(now.turnSeq === undefined ? {} : { expectedTurnSeq: now.turnSeq }),
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
         const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
+        if (failed?.stewardRefusal) return failed.stewardRefusal;
         if (noModel) return noModel;
-        if (failed?.code === 'DELIVERY_CHANGED' && !revision) return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
+        if (failed?.code === 'DELIVERY_CHANGED' && !revision) return stewardTurnChanged(sessionId);
         if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }

@@ -1397,7 +1397,7 @@ const MEMORY_PROJECT_ONLY_RE = /(?:(?:这个|本|当前|该)(?:项目|仓库?|�
 // 自动续跑,都以 user 行落在对话里,却不是他说的:不能当成「用户说过以后都这样」。绑定账号从外面发来的(external-owner)是他说的。
 // 插话也是他说的,但属于已经在跑的那个诉求,不单独算一条。
 function memoryUsersWords(m) {
-  return !!m && m.role === 'user' && !m.steered && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+  return conversationSpeaker(m) === 'user' && !m.steered;
 }
 // 最近 limit 条(新→旧)用户自己说的话的原文。
 function memoryRecentUserTexts(session, limit = 3) {
@@ -1906,7 +1906,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered && m.meta?.origin !== 'steward' || memoryUsersWords(m) ? '用户' : '管家') : '');
+    const role = m?.role === 'assistant' ? 'AI' : m?.role === 'user' ? (conversationSpeaker(m) === 'user' ? '用户' : '管家') : '';
     if (!role) return '';
     return role + ': ' + await PrivacyGateway.excerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
   }))).filter(Boolean).join('\n');
