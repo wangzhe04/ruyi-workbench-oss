@@ -70,9 +70,10 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const seat = first => { const [one, two] = [first, first === 'model' ? 'permission' : 'model'].map(kind => chips.querySelector(`[data-chip="${kind}"]`)?.parentNode); if (one && two && one.nextSibling !== two) chips.insertBefore(one, two); };   // the model is spoken of first here
   later(() => seat('permission'));
   listen($('contextMeter'), 'focus', () => { (byHand && !left.hidden ? left : below.querySelector('[data-chip="model"]'))?.focus(); byHand = false; });   // its window is opened from here or from the menu of the model; when it shuts, the keyboard is there again
-  // Cards and menus open upwards from here: how high they may be depends on how many lines the folders take (--look-folders).
-  const folders = $('secondFolderLine'), high = measures(later, ['--look-folders'], [folders?.closest('.chat-pane'), doc.querySelector('.look-rail')]);
-  const lines = folders && globalThis.ResizeObserver ? new ResizeObserver(() => high('--look-folders', (folders.offsetHeight && folders.offsetHeight + 8) + 'px')) : null;
+  // Cards and menus open upwards from here: how high they may be depends on how many lines the folders take (--look-folders). Said where they are, and to the list in a value
+  // that only it reads (--look-rail-clear is not inherited): said to the whole talk and the whole list, both were styled anew each time the line came and went.
+  const folders = $('secondFolderLine'), high = measures(later, ['--look-folders'], [composer]), clear = measures(later, ['--look-rail-clear'], [doc.querySelector('.look-rail')]);
+  const lines = folders && globalThis.ResizeObserver ? new ResizeObserver(() => { const wide = (folders.offsetHeight && folders.offsetHeight + 8) + 'px'; high('--look-folders', wide); clear('--look-rail-clear', wide); }) : null;
   lines?.observe(folders); later(() => lines?.disconnect());
   // A new task names its folder above, where it is chosen (look-fresh.js); here it would stand a second time.
   const talkBox = $('messages'), namedAbove = () => folders.classList.toggle('is-above', [...talkBox.children].some(node => node.classList.contains('look-fresh') && node.querySelector('.look-fresh-folder')));

@@ -4,6 +4,7 @@ require('./lib/self-isolate-home.js');
 // 4.0: the page of a long day stays as quick as that of the morning. A thread with long answers, in the workbench and beside the steward. (The results in his talk: steward-delivery-history.browser.)
 //   A a thread beside the steward: one more letter in it, in its box or in his talk lays out a few lines. It used to lay out the whole thread, 15 to 30 ms for each letter and each
 //     word of an answer. Measured against what the whole thread costs on the same computer in the same moment, so a busy computer changes nothing
+//   C the box below a long thread grows: the page is not styled anew for it
 //   B a thread that cannot be read leaves the one before it where the person had it
 const fs = require('fs'), path = require('path');
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -52,6 +53,23 @@ const COST = `(() => {
     ok(all > 1 && Object.values(small).every(ms => ms < all / 5), `A1 beside him one letter more costs a small part of the whole thread, wherever it stands (ms) ${said(Object.fromEntries(Object.entries(cost).map(([k, v]) => [k, Math.round(v * 10) / 10])))}`);
     const boxes = await fx.evaluate(`(() => { const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }; return { views: box('#appViews'), thread: box('.app-views > .app-shell'), his: box('#stewardShell'), stage: box('#stewardStage') }; })()`);
     ok(boxes.thread[2] === boxes.views[2] && boxes.thread[3] === boxes.views[3] && boxes.his.join() === boxes.views.join() && boxes.stage[2] <= boxes.thread[0] + 1, `A2 it stands at the right of his talk, down to the bottom, and covers none of it ${said(boxes)}`);
+
+    /* ═════ C ═════ */
+    // The box grows by some lines, the line of the folders below it by one: what other parts have to know of it is told to them, not to the whole page (a value that is inherited styles everything below anew).
+    const pieces = []; fx.cdp.on('Tracing.dataCollected', got => pieces.push(...got.value));
+    const styled = async act => {
+      pieces.length = 0; await fx.cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
+      await (typeof act === 'function' ? act() : fx.evaluate(`(() => { ${act}; return true; })()`)); await sleep(500); const over = new Promise(go => fx.cdp.on('Tracing.tracingComplete', go)); await fx.cdp.send('Tracing.end'); await over;
+      return Math.max(0, ...pieces.filter(one => one.name === 'UpdateLayoutTree' && Number.isFinite(one.args?.elementCount)).map(one => one.args.elementCount));
+    };
+    await fx.setLens('classic'); await sleep(1500); const box = `const box = document.getElementById('promptInput')`, every = await fx.evaluate(`document.querySelectorAll('#appFrame *').length`), tall = await fx.evaluate(`document.querySelector('.composer-box').offsetHeight`);
+    const grown = await styled(`${box}; box.focus(); box.value = 'one\\ntwo\\nthree\\nfour\\nfive'; box.dispatchEvent(new Event('input', { bubbles: true }))`), taller = await fx.evaluate(`document.querySelector('.composer-box').offsetHeight`);
+    const folders = await styled(`document.getElementById('secondFolderLine').style.minHeight = '70px'`), told = await fx.evaluate(`({ side: getComputedStyle(document.querySelector('.app-shell .tool-pane')).getPropertyValue('--side-clear').trim(), cards: getComputedStyle(document.querySelector('.chat-pane .look-above')).getPropertyValue('--look-folders').trim(), list: getComputedStyle(document.querySelector('.look-rail')).getPropertyValue('--look-rail-clear').trim() })`);
+    ok(taller > tall + 40 && grown < every / 10 && folders < every / 10 && parseFloat(told.side) > taller && told.cards === '78px' && told.list === '78px', `C1 the box and the line of the folders grow, and at most ${Math.max(grown, folders)} of ${every} elements are styled again for it ${said({ tall, taller, grown, folders, ...told })}`);
+    const list = await fx.evaluate(`(() => { const rail = document.getElementById('railList'), r = rail.getBoundingClientRect(); for (let i = 0; i < 60; i++) rail.querySelector('ul').append(rail.querySelector('li').cloneNode(true)); return { x: r.left + 80, y: r.top + 200, all: rail.querySelectorAll('*').length }; })()`), mouse = (x, y) => fx.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+    await mouse(900, 400); await sleep(300); const entered = await styled(() => mouse(list.x, list.y)), gone = await styled(() => mouse(900, 400));
+    ok(list.all > 600 && entered < list.all / 5 && gone < list.all / 5, `C2 the mouse comes to the list on the left and goes: ${entered} and ${gone} of its ${list.all} elements are styled again`);
+    await fx.evaluate(`(() => { ${box}; box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('secondFolderLine').style.minHeight = ''; return true; })()`);
 
     /* ═════ B ═════ */
     const seen = `(() => { const talk = document.getElementById('messages'), top = talk.getBoundingClientRect().top, row = [...talk.querySelectorAll('[data-message-key]')].find(one => one.getBoundingClientRect().bottom > top + 4); return row ? [row.dataset.messageKey, Math.round(row.getBoundingClientRect().top - top)] : ['', 0]; })()`;

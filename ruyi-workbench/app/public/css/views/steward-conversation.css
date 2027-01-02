@@ -654,9 +654,6 @@
    F4：管家自己那段话也要折同样一刀，高度因此收成【一个自定义属性】（--steward-clamp-h，定义
    在文件末尾那一组令牌里）—— 两条规则读同一个数，改折叠高度只有一处可改。 */
 .steward-deliverable-body.is-clamped { max-height: var(--steward-clamp-h); overflow: hidden; }
-/* Out of sight a folded result is neither styled nor laid out: in a long day there are hundreds of them. It is cut off at this height anyway, so nothing moves when it comes into sight.
-   A mark of its own, set when it is known to be long: what is not laid out cannot be measured. */
-.steward-deliverable-body.is-clamped.is-long { content-visibility: auto; contain-intrinsic-block-size: var(--steward-clamp-h); }
 /* 交付原文与管家的话走【同一个】渲染器，所以也带 md 类：排版规则同源 chat-narrative.css 的
    .md 一族。这几条与上面 .steward-say.md 那一组是同一件事（气泡内收口），只是选择器换一个宿主
    —— 不并进同一条规则是为了不动 117s-C 钉住的那几行。 */

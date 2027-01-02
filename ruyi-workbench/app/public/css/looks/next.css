@@ -4,6 +4,7 @@
    Two kinds of rules: the variables of all other sheets get new values (parts 1 to 3), and what a value cannot say is said for the part itself (from 4 on). */
 
 /* ==== 1 sizes: 28 / 24 / 20 / 16 / 14 / 12, two weights, everything on 4 px ==== */
+@property --look-rail-clear { syntax: "<length>"; inherits: false; initial-value: 0px; }   /* for the list alone (js/look-talk.js) */
 :root[data-look="next"] {
   --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --look-font-title: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
@@ -951,8 +952,8 @@
 /* What the page has to say about the list itself (still reading, stopped two) stands below it: above it, it would push every line. */
 :root[data-look="next"] .look-rail > :is(#stewardBoardReadHealth, #stewardBoardNote) { order: 1; }
 :root[data-look="next"] .look-rail > .look-foot { order: 2; }
-:root[data-look="next"] .rail-list { gap: 0; margin: 0 -8px; padding: 0 8px 32px; scrollbar-width: none; mask-image: linear-gradient(to top, #0000, #000 32px); }
-:root[data-look="next"] .rail-list:hover { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+:root[data-look="next"] .rail-list { gap: 0; margin: 0 -8px; padding: 0 8px 32px; scrollbar-width: none; scrollbar-color: var(--scroll) transparent; mask-image: linear-gradient(to top, #0000, #000 32px); }
+:root[data-look="next"] .rail-list:hover { scrollbar-width: thin; }   /* the width only: the colour is inherited, and the whole list was styled anew each time the mouse came or went */
 :root[data-look="next"] .rail-group + .rail-group { margin-top: var(--look-group); }
 :root[data-look="next"] .rail-group:first-child { margin-top: 4px; }
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-group + .rail-group { margin-top: 6px; }
@@ -2016,7 +2017,7 @@
   :root[data-look="next"] .look-open { display: block; color: var(--look-full); font-weight: 700; }
   :root[data-look="next"] .app-frame .app-body { --rail-w: 0px; --look-lane: calc(100vw - 32px); --lane-x: 16px; grid-template-columns: minmax(0, 1fr); padding-top: var(--look-head); }
   :root[data-look="next"] .app-views { grid-column: 1; }
-  :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: calc(144px + var(--look-folders, 0px)); border-bottom-right-radius: var(--r-lg); left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
+  :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: calc(144px + var(--look-rail-clear)); border-bottom-right-radius: var(--r-lg); left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
   :root[data-look="next"] .app-frame.rail-open .look-rail { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-out), visibility 0s; }
   /* one line for all of it: the word that opens the list, the name, 成果 (过程 is in the menu of the name) */
   :root[data-look="next"]:is([data-shell-mode="classic"], [data-beside]) .app-body { padding-top: 0; }
@@ -2217,6 +2218,10 @@
 :root[data-look="next"] .look-return-more > summary:focus-visible { outline: 2px solid var(--accent); }
 :root[data-look="next"] .look-return .look-asked:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root[data-look="next"] .steward-header .app-side-toggle { display: none; }
+
+/* Out of sight a folded result is neither styled nor laid out: in a long day there are hundreds of them. It is cut off at this height anyway, so nothing moves when it comes into sight.
+   A mark of its own, set when it is known to be long: what is not laid out cannot be measured. */
+:root[data-look="next"] .steward-deliverable-body.is-clamped.is-long { content-visibility: auto; contain-intrinsic-block-size: var(--steward-clamp-h); }
 
 /* ==== A thread beside the steward: the workbench itself (js/thread-beside.js) ====
    The same node stands in the column on the right. There it is a container with the name of the frame, so what holds in a narrow window holds in it: one line above the talk, its right
