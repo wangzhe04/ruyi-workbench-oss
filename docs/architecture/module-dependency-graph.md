@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 214 | 6692 | 6922 | 1558 | 66 | 0 | 1 |
+| 214 | 6692 | 6925 | 1558 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -195,7 +195,7 @@
 | 177 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 178 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
 | 179 | `13bv-provider-check.js` | unclassified | 1 | 24 | 8 |
-| 180 | `13by-desktop-hands.js` | unclassified | 1 | 36 | 8 |
+| 180 | `13by-desktop-hands.js` | unclassified | 1 | 39 | 8 |
 | 181 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 182 | `13ca-second-folder.js` | unclassified | 2 | 29 | 9 |
 | 183 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
@@ -1273,7 +1273,7 @@
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |
 | `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |
-| `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `getMcpClient`, `invalidateMcpRuntime`, `isEquivalentDesktopAccServer`, `logEvent`, `requestSessionExecutionStop`, `resolveExternalMcpServers`, `sessionExecutionSnapshot`, `turnSettlers` |
+| `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `getMcpClient`, `invalidateMcpRuntime`, `isEquivalentDesktopAccServer`, `logEvent`, `mcpClientFingerprints`, `mcpClients`, `mcpEntryFingerprint`, `requestSessionExecutionStop`, `resolveExternalMcpServers`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardExemptJsonArg`, `stewardExemptStepInput`, `stewardSpokenTurns` |
 | `13by-desktop-hands.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID`, `activeAgentRuns` |
 | `13bz-computer-awake.js` | `00-boot.js` | backward | `ComputerAwakeHooks`, `RUYI_EVENTS`, `cp`, `path` |

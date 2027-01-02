@@ -5,7 +5,7 @@
   "summary": {
     "modules": 214,
     "providedSymbols": 6692,
-    "requiredSymbols": 6922,
+    "requiredSymbols": 6925,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -47287,6 +47287,27 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "mcpClientFingerprints",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpClients",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpEntryFingerprint",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "requestSessionExecutionStop",
           "kinds": [
             "call"
@@ -68836,6 +68857,9 @@
         "invalidateMcpRuntime",
         "isEquivalentDesktopAccServer",
         "logEvent",
+        "mcpClientFingerprints",
+        "mcpClients",
+        "mcpEntryFingerprint",
         "requestSessionExecutionStop",
         "resolveExternalMcpServers",
         "sessionExecutionSnapshot",

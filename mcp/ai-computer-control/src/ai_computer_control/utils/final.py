@@ -7,6 +7,7 @@ know no word that is missing here.
 """
 
 import re
+import unicodedata
 
 PRESSED = frozenset({"Button", "SplitButton", "Hyperlink", "MenuItem", "Image", "Custom", "Text", "Pane", "Group"})
 # Rather once too often: a row of steps ends before it, and the same press in a call of its own goes through. The longer ones first: what is found is also told.
@@ -18,6 +19,45 @@ _YES = re.compile(r"^\W*(yes|ok|okay|confirm|continue|proceed|是|是的|好|好
 _NO = re.compile(r"^\W*(no|否|不|不用|不要)\b", re.IGNORECASE)
 _SAVE = re.compile(r"\bsave\b.*\?|保存.*[?？吗]", re.IGNORECASE)
 _BOX = 30                   # a window with at most so many controls is a question to the person
+
+
+# Whole button names follow STEWARD_FINAL_PRESS. A question or a line of OCR can contain other text, so WORDS also searches inside it.
+def _zh(verbs, objects=""):
+    tail = objects + "|" if objects else ""
+    return rf"(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去)?并?(?:{verbs})(?:{tail}并?(?:关闭|退出|离开|继续|返回)|了|吧)?"
+
+
+def _en(verbs, objects=""):
+    tail = objects + "|" if objects else ""
+    return rf"(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:{verbs})(?: (?:{tail}now|anyway|and (?:close|exit|quit|leave|continue))){{0,9}}"
+
+
+_THINGS = r"(?:全部|所有)?(?:这|该|此|所选|选中|选定|已选)?的?(?:一|\d+)?(?:个|项|条|行|列|封|张|份)?(?:文件夹?|项目?|行|列|条目|邮件|消息|记录|对话|会话|联系人|照片|图片|视频|表格?|页面?|内容|数据|草稿|评论|账号|程序|应用|软件|全部|所有)?"
+_THINGS_EN = r"(?:the|this|these|that|it|all|selected|my|your|\d+|files?|folders?|items?|rows?|columns?|messages?|e-?mails?|photos?|images?|records?|contacts?|comments?|drafts?|accounts?|apps?|programs?|from (?:list|library))"
+_BUTTON = re.compile("|".join((
+    _zh("不保存|放弃", "更改|修改|编辑|草稿|更改内容|所有更改"),
+    _zh("清空", "(?:全部|所有)?的?(?:回收站|废纸篓|垃圾箱|全部|所有|列表|内容|数据|(?:聊天|历史)?记录|历史|消息|邮件|草稿箱?|文件夹?)"),
+    _zh("永久删除|彻底删除|抹掉|删除|移除|卸载|覆盖|替换|注销|退订", _THINGS), _zh("格式化", r"磁盘|硬盘|U盘|分区|[a-z0-9_]盘"),
+    _en("don.?t save|discard", "all|changes?|edits?|drafts?|the|my|your|these|file|unsaved"),
+    _en("empty", "the|my|recycle bin|bin|trash|junk|spam|folder"), _en("wipe|erase", "all|everything|the|this|disk|drive|data|device|contents?|and install"),
+    _en(f"(?:permanently )?delete(?: {_THINGS_EN})* (?:forever|permanently)|permanently delete", _THINGS_EN),
+    _en("format (?:the )?(?:disk|drive|volume)"), _en("delete|remove|uninstall|overwrite|replace|unsubscribe", _THINGS_EN),
+    _zh(r"付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|提交订单|(?:付款|支付|购买|下单)并\S{1,4}", "订单|费用|全款|定金|尾款|会员"),
+    _en("pay|buy|purchase|donate|check ?out|order|transfer(?: money| funds)?|(?:place|submit|complete|confirm) (?:the |my |your )?(?:order|purchase|payment)|send (?:money|funds)|renew|top up|refund",
+        r"it|order|payment|purchase|with \S+(?: \S+)?|by card|in full"),
+    _zh("发送|发出|发布|发表|提交", r"邮件|消息|短信|评论|回复|文章|动态|表单|申请|审核|答卷|作业|更改|修改|全部|给\S{1,8}"),
+    _en("send|submit|publish|post", r"the|this|it|all|message|e-?mail|mail|form|comment|reply|review|changes?|for review|to \S{1,20}"),
+)), re.IGNORECASE)
+_HAN = r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]"
+
+
+def button(label):
+    words = unicodedata.normalize("NFKC", str(label or "")[:400])
+    words = re.sub(r"\(\s*&?[a-zA-Z0-9_]\s*\)", "", words).replace(" & ", " and ").replace("&", "")
+    words = re.sub(r"[¥$€£]\s?\d[\d.,]{0,15}|(?<![\d.,])\d[\d.,]{0,15}\s?(?:元|块|(?:usd|eur|rmb|cny)\b)", "", words, flags=re.IGNORECASE)
+    words = re.sub("[‘’\x60]", "'", " ".join(words.split()))
+    words = re.sub(rf"(?<={_HAN}) | (?={_HAN})", "", words)
+    return _BUTTON.fullmatch(re.sub(r"^[\W_]+|[\W_]+$", "", words)[:200])
 
 
 def asked(row, sheet):
@@ -51,7 +91,7 @@ def _still(words):
 
 def unsaid(label, given):
     """The refusal when `label` is such a button and the call did not give its whole name. None."""
-    found = WORDS.search(label or "")
+    found = button(label)
     if not found or _plain(label) == _plain(given):
         return None
     return {"error": f"this presses '{label}', and the call did not say so. Nothing was pressed. If that is what the person wants, call again with the whole name.",
@@ -60,6 +100,8 @@ def unsaid(label, given):
 
 def unseen(label, given):
     """The same for words on a picture of the screen, where the name of a button has no clear end: only the words that matter have to be given."""
+    if button(label):
+        return unsaid(label, given)
     if len(_plain(label)) > 40 or all(_plain(found.group(0)) in _plain(given) for found in WORDS.finditer(label or "")):
         return None
     return {"error": f"this clicks on '{label}', and the call did not say so. Nothing was clicked. If that is what the person wants, call again with the whole text.",

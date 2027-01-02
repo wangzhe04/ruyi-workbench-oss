@@ -354,6 +354,23 @@ test('a later question can reuse the same path for a different picture', async (
   assert.equal(previews.length, 4);
 });
 
+test('the desktop banner says stopping while the file is pending, then says the hands are free', async () => {
+  const { showDesktopHands } = await page.load('desktop-hands.js'), bar = page.document.createElement('div');
+  bar.id = 'desktopHandsBar'; page.document.body.append(bar);
+  for (const stopping of [true, false]) {
+    showDesktopHands({ stopped: { why: 'person', said: true, stopping } });
+    assert.equal(bar.firstChild.textContent, zh[stopping ? 'desktopHands.stopping' : 'desktopHands.said']);
+  }
+});
+
+test('a spoken refusal on a permission card is sent as spoken', async () => {
+  for (const words of ['不', '不行']) {
+    const item = permission(), c = await card(item);
+    await c.cards.take(item, words, true, true);
+    assert.deepEqual([c.did[0][0], c.did[0][1].spoken], ['deny', true]);
+  }
+});
+
 test('one answer of several that was said marks what is sent', async () => {
   for (const spoken of [false, true]) {
     const item = question([{ id: 'a', question: 'One?' }, { id: 'b', question: 'Two?' }]), sent = [], c = await card(item, { api: async (url, { body }) => { sent.push(JSON.parse(body)); return { ok: true, delivered: true }; } });
