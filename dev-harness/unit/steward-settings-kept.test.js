@@ -791,3 +791,19 @@ test('W9 delete only the selected rejected note', async () => {
   await press('确认删除', boxes()[0].parentNode);
   assert.equal(group.isConnected, false, 'no empty group');
 });
+
+test('both decision layouts show the memory and the thread, and the button only takes that pin back', async () => {
+  const undoRef = { kind: 'thread_memory', sessionId: 'sess_1', thread: 'Weekly', given: [{ says: 'Units', key: 'project:units', mark: 'version' }] };
+  const row = { tool: 'steward_thread_memory_set', targetSessionId: 'sess_1', mayAct: 'auto', undoRef };
+  page.answers['/api/steward/decisions?limit=50'] = () => ({ ok: true, total: 1, rows: [row] });
+  page.answers['/api/session/memory-pins'] = () => ({ ok: true, takeBack: 'gone' });
+  for (const look of ['classic', 'next']) {
+    document.documentElement.setAttribute('data-look', look);
+    await page.domain.loadSection('decisions');
+    const receipt = $('cfgStewardDecisions').querySelector('[data-receipt="thread-memory"]');
+    assert.match(receipt.textContent, /Units/); assert.match(receipt.textContent, /Weekly/);
+    await press(t('memoryReceipt.takeBack'), receipt);
+    assert.deepEqual(page.calls.at(-1), ['POST', '/api/session/memory-pins', { sessionId: 'sess_1', action: 'take-back', key: 'project:units', mark: 'version' }]);
+    assert.equal(receipt.querySelector('[role="status"]').textContent, t('memoryReceipt.gone'));
+  }
+});

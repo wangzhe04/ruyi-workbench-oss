@@ -69,3 +69,42 @@ export function appendSettingsReceipt(host, result, { t, api, refresh = () => {}
   host.appendChild(box);
   return box;
 }
+
+// The same receipt in the decision log and under the steward's reply. Only the
+// tool's successful, versioned gifts have a button, never a proposal or a label.
+export function appendMemoryReceipt(host, row, { t, api }) {
+  if (row?.tool !== 'steward_thread_memory_set') return false;
+  const ref = row.result?.ok === true ? row.result.undoRef : row.mayAct === 'auto' && row.undoRef;
+  if (ref?.kind !== 'thread_memory' || !ref.sessionId || !Array.isArray(ref.given)) return false;
+  const doc = host.ownerDocument;
+  let shown = false;
+  for (const gift of ref.given) {
+    if (!gift?.mark || !gift.key || !gift.says) continue;
+    const box = doc.createElement('section'), line = doc.createElement('p'), button = doc.createElement('button'), status = doc.createElement('p');
+    box.className = 'steward-settings-receipt'; box.dataset.receipt = 'thread-memory';
+    line.className = status.className = 'steward-receipt';
+    line.dataset.receipt = 'action'; line.dataset.receiptState = 'done';
+    line.textContent = t('memoryReceipt.given', { memory: gift.says, thread: ref.thread || ref.sessionId }).replace(/\s+/g, ' ');
+    status.setAttribute('role', 'status');
+    button.type = 'button'; button.className = 'steward-act'; button.textContent = t('memoryReceipt.takeBack');
+    button.onclick = async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      let outcome = 'unknown';
+      try {
+        const body = { sessionId: ref.sessionId, action: 'take-back', key: gift.key, mark: gift.mark };
+        const reply = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify(body) });
+        if (reply?.ok && ['done', 'absent', 'changed', 'gone', 'full'].includes(reply.takeBack)) outcome = reply.takeBack;
+      } catch { /* No confirmation. Keep the receipt and let the person check. */ }
+      status.textContent = t('memoryReceipt.' + outcome);
+      button.disabled = outcome !== 'unknown' && outcome !== 'full';
+    };
+    box.append(line, button, status); host.appendChild(box); shown = true;
+  }
+  return shown;
+}
+
+export function appendDecisionReceipt(host, row, options) {
+  if (row.tool === 'steward_config_set' && row.undoRef?.receipt) return appendSettingsReceipt(host, { ok: true, receipt: row.undoRef.receipt, undoRef: row.undoRef }, options);
+  return appendMemoryReceipt(host, row, options);
+}

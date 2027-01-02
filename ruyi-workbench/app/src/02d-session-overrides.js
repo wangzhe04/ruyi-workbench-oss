@@ -109,6 +109,7 @@ async function configAtCall(config, session = null) {
 const sessionEffortOverrides = new Map();
 function applySessionEffort(session, chosen = sessionEffortOverrides.get(session.id)) {
   if (chosen !== undefined) session.threadEffort = chosen;
+  else if (sessionEffortOverrides.has(session.id)) delete session.threadEffort;
   return session;
 }
 

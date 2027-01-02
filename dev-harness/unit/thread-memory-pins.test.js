@@ -548,6 +548,52 @@ const ask = async (pathname, body, headers = {}) => {
   app.RUNTIME.token = 't'; const sent = { method: body ? 'POST' : 'GET', url: pathname, headers: { host: '127.0.0.1:' + app.RUNTIME.port, 'x-wcw-token': 't', ...headers }, socket: { remoteAddress: '127.0.0.1' } }, req = body ? Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body))]), sent) : sent;
   let answer, status; await app.handleApi(req, { writeHead(code) { status = code; this.headersSent = true; }, end(text) { answer = JSON.parse(text); this.writableEnded = true; } }, pathname.split('?')[0]); return { ...answer, status };
 };
+test('a free gift on the decision page and the conversation card can be taken back once, by the person', async () => {
+  const cwd = folder(), { id: sessionId } = await app.createSession({ title: 'Report', cwd });
+  for (const id of ['first', 'second', 'third']) await save(cwd, id);
+  const tool = 'steward_thread_memory_set', give = (...ids) => app.__eval('toolCall')(tool, { sessionId, give: ids.map(id => ({ id })) },
+    { session: { id: 'steward', kind: 'steward', messages: [], turnSeq: ++round }, trigger: 'user' });
+  const settings = await app.__eval('readConfig')(), write = app.__eval('writeConfig');
+  await write({ ...settings, stewardRightsV1: 'free', permissionMode: 'bypass' });
+  try {
+    const first = await give('first', 'second'), next = await give('third');
+    assert.equal(first.ok, true, JSON.stringify(first)); assert.equal(next.ok, true, JSON.stringify(next));
+    const decisions = (await app.__eval('stewardDecisionsRead')({ sessionId })).rows;
+    const cards = await app.__eval('stewardToldRows')([first, next].map(result => ({ name: tool, input: { sessionId }, result })));
+    assert.equal(cards.length, 2, 'each successful gift has its own receipt');
+    assert.deepEqual(decisions[1].undoRef, cards[0].result.undoRef);
+    const { appendMemoryReceipt, appendDecisionReceipt } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/steward-settings-receipt.js')).href);
+    require('../lib/page-dom').install();
+    const render = (row, locale) => {
+      const host = document.createElement('div'), words = require('../../ruyi-workbench/app/public/locales/' + locale + '.json');
+      const t = (key, params) => words[key].replace(/{{(\w+)}}/g, (_, name) => params[name]);
+      const append = row.result ? appendMemoryReceipt : appendDecisionReceipt;
+      append(host, row, { t, api: async (url, options) => { const answer = await ask(url, JSON.parse(options.body)); assert.equal(answer.status, 200); return answer; } });
+      return host.children.map(box => box.children);
+    };
+    const en = render(cards[0], 'en-US'), zh = render(decisions[1], 'zh-CN');
+    assert.equal(en.length, 2); assert.equal(zh.length, 2);
+    for (const [line, button] of [en[0], zh[0]]) { assert.match(line.textContent, /Report/); assert.match(line.textContent, /Name first/); assert.equal(button.tagName, 'BUTTON'); }
+    assert.equal(en[0][1].textContent, 'Take back'); assert.equal(zh[0][1].textContent, '撤回');
+    const press = async ([, button, status], expected) => { await button.onclick(); assert.match(status.textContent, expected); };
+    await press(en[0], /taken back/i); await press(zh[0], /已经/);
+    assert.equal((await give('first')).skipped[0].reason, 'excluded_by_person');
+    await save(cwd, 'second', { description: 'new meaning' }); await press(en[1], /changed/i);
+    const now = await app.loadSession(sessionId);
+    assert.deepEqual(now.memoryPins.map(row => row.id), ['second', 'third']);
+    assert.deepEqual(now.memoryExclusions.map(row => row.id), ['first']);
+    await store(sessionId, { act: 'give', entry: now.memoryPins[1], by: 'person' }, cwd);
+    await press(render(cards[1], 'en-US')[0], /changed/i);
+    assert.equal((await app.loadSession(sessionId)).memoryPins[1].by, 'person');
+    await knows([{ id: SMEM(7), text: 'Prefer short answers' }]);
+    const own = await give(SMEM(7));
+    await press(render({ tool, result: own }, 'en-US')[0], /taken back/i);
+    assert.equal((await give(SMEM(7))).skipped[0].reason, 'excluded_by_person');
+    await app.__eval('deleteSession')(sessionId); await press(zh[1], /线程.*不在/);
+    assert.equal(await app.loadSession(sessionId), null);
+  } finally { await write(settings); }
+});
+
 test('the page: an answer that is on its way while the person goes to another thread and back is not shown after a newer one', async () => {
   const { threadMemoryIsNewest: newest } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/thread-memory.js')).href), at = memoryAsOf => ({ memoryAsOf });
   assert.deepEqual([newest('a', at(20)), newest('b', at(30)), newest('a', at(10)), newest('a', at(20)), newest('b', at(29)), newest('a', {})], [true, true, false, true, false, true]);

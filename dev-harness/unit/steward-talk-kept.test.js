@@ -2290,3 +2290,16 @@ test('whoever has read further up finds the same place again', async () => {
   place.follow();
   assert.equal(feed.scrollTop, 90);
 });
+
+test('a free memory in the conversation has a button with its own receipt, and an old record without a version has none', async () => {
+  const old = { kind: 'thread_memory', before: [], sessionId: 'sess_T' };
+  const action = undoRef => ({ tool: 'steward_thread_memory_set', result: { ok: true, sessionId: 'sess_T', undoRef } });
+  await say('report');
+  page.streams.at(-1).reply({ actions: [action(old), action({ ...old, thread: 'Weekly', given: [{ says: 'Units', key: 'project:units', mark: 'version' }] })] });
+  await tick();
+  const boxes = page.feed.querySelectorAll('[data-receipt="thread-memory"]');
+  assert.equal(boxes.length, 1); assert.match(boxes[0].textContent, /Weekly/); assert.match(boxes[0].textContent, /Units/);
+  page.press(t('memoryReceipt.takeBack'), boxes[0]); await tick();
+  assert.deepEqual(page.calls.filter(([route]) => route === '/api/session/memory-pins'), [['/api/session/memory-pins', { sessionId: 'sess_T', action: 'take-back', key: 'project:units', mark: 'version' }]]);
+  assert.equal(boxes[0].querySelector('[role="status"]').textContent, t('memoryReceipt.unknown'));
+});
