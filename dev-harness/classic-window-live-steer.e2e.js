@@ -270,7 +270,7 @@ const profile = path.join(root, 'profile');
 fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, 'probe.txt'), 'probe-ok\n', 'utf8');
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-  configSchema: 9,
+  configSchema: 9, newLook: false,
   version: '2.4.0',
   activeProvider: 'fake',
   engineMode: 'interactive',

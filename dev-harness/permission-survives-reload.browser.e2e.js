@@ -24,7 +24,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-perm-reload-',
-      config: { permissionMode: 'default', uiMode: 'simple', killOnDisconnect: undefined },
+      config: { newLook: false, permissionMode: 'default', uiMode: 'simple', killOnDisconnect: undefined },
       provider: async ctx => {
         if (!ctx.answered) { ctx.toolCall('file_write', { path: path.join(workDir, 'notes.md'), content: '第一行\n第二行\n' }); return; }
         ctx.text('写好了。'); ctx.stop();

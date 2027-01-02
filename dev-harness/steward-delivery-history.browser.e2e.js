@@ -20,7 +20,7 @@ async function clickWhenReady(selector, text = '') {
 }
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-delivery-history-', ok, width: 1440,
+    fx = await startBrowserFixture({ config: { newLook: false }, prefix: 'ruyi-delivery-history-', ok, width: 1440,
       provider: ctx => { calls++; ctx.text('unexpected model call'); ctx.stop(); },
       prepare: async fixture => {
         process.env.RUYI_HOME = fixture.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = fixture.home;

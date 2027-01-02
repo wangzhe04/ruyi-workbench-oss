@@ -30,7 +30,7 @@ const { ok } = t;
   let fx = null;
   const gw = await startFakeAnthropic({ models: null, handler: () => messageEvents({ text: 'pong', model: 'gw-model' }) });
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-anth-setup-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-anth-setup-' });
     const before = fx.exceptions.length;
     await fx.evaluate(`(() => { document.getElementById('appGearBtn').click(); document.getElementById('openSettingsBtn').click(); return true; })()`);
     ok((await fx.waitForEval(`document.querySelector('#providersList .prov-style-select') ? 1 : null`, 200)) === 1, 'A0 设置页画出了服务商卡片');
@@ -274,7 +274,7 @@ const { ok } = t;
       return messageEvents({ text: 'pong', model: 'gw-model' });
     } });
     try {
-      fx = await startBrowserFixture({ ok, prefix: 'ruyi-anth-wiz-', config: { locale: 'en-US', providers: [], activeProvider: '' } });
+      fx = await startBrowserFixture({ ok, prefix: 'ruyi-anth-wiz-', config: { newLook: false, locale: 'en-US', providers: [], activeProvider: '' } });
       const wBefore = fx.exceptions.length;
       await fx.evaluate(`(document.getElementById('reopenOnboardingBtn').click(), true)`);
       ok(Boolean(await fx.waitForEval(`document.querySelector('.onboard-wiz-next') ? 1 : null`, 200)), 'A8 英文向导打开了');
@@ -316,7 +316,7 @@ const { ok } = t;
     await fx.close(); fx = null;
     const gw3 = await startFakeAnthropic({ models: null, handler: ctx => (ctx.headers['x-api-key'] === 'sk-saved-key' ? messageEvents({ text: 'pong', model: 'gw-model' }) : { status: 401, json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } }) });
     try {
-      fx = await startBrowserFixture({ ok, prefix: 'ruyi-anth-reuse-', config: { locale: 'en-US', activeProvider: 'openai-compatible', providers: [
+      fx = await startBrowserFixture({ ok, prefix: 'ruyi-anth-reuse-', config: { newLook: false, locale: 'en-US', activeProvider: 'openai-compatible', providers: [
         { id: 'openai-compatible', label: 'Custom', type: 'openai-compat', apiStyle: 'anthropic', baseUrl: gw3.url + '/anthropic', apiKey: 'sk-saved-key', model: 'gw-model', models: [{ id: 'gw-model', label: 'gw-model' }] },
       ] } });
       await fx.evaluate(`(document.getElementById('reopenOnboardingBtn').click(), true)`);

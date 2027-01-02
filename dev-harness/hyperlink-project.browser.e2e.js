@@ -221,7 +221,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ok,prefix:'ruyi-hl-project-',config:{stewardEnabledV1:false,uiMode:'pro'},prepare:async f=>{
+    fx = await startBrowserFixture({ok,prefix:'ruyi-hl-project-',config:{ newLook: false,stewardEnabledV1:false,uiMode:'pro'},prepare:async f=>{
       f.sid=(await f.request('POST','/api/sessions',{cwd:f.work,title:'HyperLink'})).json.session.id;
     }});
     const evaluate = fx.evaluate;

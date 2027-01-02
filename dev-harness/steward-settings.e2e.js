@@ -365,7 +365,7 @@ fs.writeFileSync(path.join(home, 'steward', 'decisions-v1.ndjson'), [
 ].join('\n') + '\n', 'utf8');
 
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-  configSchema: 9,
+  configSchema: 9, newLook: false,
   version: '2.4.0',
   activeProvider: 'fake',
   engineMode: 'interactive',

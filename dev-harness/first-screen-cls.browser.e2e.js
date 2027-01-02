@@ -64,7 +64,7 @@ async function settledFirstScreen(fx) {
   let fx = null;
   try {
     // ── C1 老用户:12 条线程,默认管家视角 ──
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-first-cls-', width: 1280, height: 900,
       prepare: async f => {
         for (let i = 0; i < 12; i++) await f.request('POST', '/api/sessions', { title: '首屏线程 ' + i, cwd: f.work });
@@ -92,7 +92,7 @@ async function settledFirstScreen(fx) {
     await fx.close(); fx = null;
 
     // ── C2 全新安装:一条线程都没有 ──
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-first-cls-fresh-', width: 1280, height: 900 });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-first-cls-fresh-', width: 1280, height: 900 });
     await fx.cdp.send('Page.reload', { ignoreCache: true });
     await sleep(200);
     const fresh = await settledFirstScreen(fx);

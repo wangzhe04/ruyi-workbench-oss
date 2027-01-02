@@ -36,7 +36,7 @@ const BIG_B64 = Buffer.concat([PNG_1x1, Buffer.alloc(9216, 0)]).toString('base64
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-tool-result-render-',
-      config: { permissionMode: 'bypass', stewardEnabledV1: false },
+      config: { newLook: false, permissionMode: 'bypass', stewardEnabledV1: false },
       provider: async ctx => {
         if (!ctx.answered) { ctx.toolCall('file_read', { path: multiLineFile }, 'call_read'); }
         else ctx.text('读完了。');

@@ -18,7 +18,7 @@ const t = createRunner('MEDIA GENERATION BROWSER'), { ok } = t;
     origin = 'http://127.0.0.1:' + server.address().port;
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-reference-', serverEnv: { WCW_TEST_ALLOW_LOOPBACK: '1' },
-      config: { permissionMode: 'bypass', toolLoadingMode: 'full', stewardEnabledV1: false },
+      config: { newLook: false, permissionMode: 'bypass', toolLoadingMode: 'full', stewardEnabledV1: false },
       beforeServe({ home, work }) {
         const name = path.join(home, 'config.json');
         const cfg = JSON.parse(fs.readFileSync(name));

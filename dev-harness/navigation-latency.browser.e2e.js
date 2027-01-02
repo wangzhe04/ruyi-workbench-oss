@@ -71,7 +71,7 @@ async function newThread(delay) {
 (async () => {
   const pkg = process.argv[2];
   const fx = await startBrowserFixture({ prefix: 'ruyi-navigation-latency-', beforeServe: seed,
-    workbenchRoot: pkg || process.env.RUYI_TEST_WORKBENCH_ROOT, config: { uiMode: 'pro' } });
+    workbenchRoot: pkg || process.env.RUYI_TEST_WORKBENCH_ROOT, config: { newLook: false, uiMode: 'pro' } });
   try {
     assert.ok(await fx.setLens('classic'));
     assert.ok(await fx.waitForEval("document.querySelector('#sessionTitle')?.textContent.startsWith('Session ')", 500));

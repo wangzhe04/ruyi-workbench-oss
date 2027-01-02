@@ -28,7 +28,7 @@ const { ok } = t;
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-wspick-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-wspick-' });
     const alpha = path.join(fx.root, 'proj-alpha');
     const report = path.join(fx.root, 'My Projects', 'report final');
     const site = path.join(fx.root, 'work', 'ruyi-site');

@@ -245,7 +245,7 @@ const work = path.join(root, 'work');
 const profile = path.join(root, 'profile');
 for (const dir of [home, work]) fs.mkdirSync(dir, { recursive: true });
 // **不写 onboarding 字段**：全新一台机器就是这个样子（01-config 洗成 null），B 组要的就是它。
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',

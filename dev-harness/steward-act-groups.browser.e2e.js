@@ -26,7 +26,7 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
   const told = () => [['steward_thread_rename', { sessionId: ids.ledger, title: '对账第三版' }], ['steward_run_action', { missionId: ids.weekly, runId: 'run_none', action: 'pause' }], ...asks.map(patch => ['steward_config_set', { patch }])];
   const reply = body => JSON.stringify({ why: '看了两条线程', acts: [], actions: [], ...body });
   const fx = await startBrowserFixture({
-    prefix: 'ruyi-actgroup-', ok, config: { permissionMode: 'auto', stewardEnabledV1: true, stewardPollMs: 120000, uiMode: 'pro', stewardThreadBriefV1: false, onboarding: { completedAt: '2026-09-13T00:00:00.000Z', version: 1, skipped: false } },
+    prefix: 'ruyi-actgroup-', ok, config: { newLook: false, permissionMode: 'auto', stewardEnabledV1: true, stewardPollMs: 120000, uiMode: 'pro', stewardThreadBriefV1: false, onboarding: { completedAt: '2026-09-13T00:00:00.000Z', version: 1, skipped: false } },
     provider(c) {
       const last = String(JSON.stringify(c.messages.at(-1)?.content) || ''), from = c.messages.findLastIndex(m => m.role === 'user');
       if (/TOLDALL/.test(JSON.stringify(c.messages[from]?.content) || '')) { const step = told()[c.messages.slice(from).filter(m => m.role === 'tool').length]; if (step) return c.toolCall(...step, 'told_' + c.messages.length); c.text(reply({ say: '理好了。' })); return c.stop(); }

@@ -44,6 +44,8 @@
   var listeners = [['click', onClick], ['keydown', onKey], ['beforeinput', onBefore], ['input', onInput], ['compositionstart', onCompose], ['compositionend', onCompose]];
   listeners.forEach(function (one) { document.addEventListener(one[0], one[1], true); });
   document.addEventListener('readystatechange', count);
+  // css/looks/next.css (4b) hides what is not in its place yet, until js/look.js says that it is. A module that never comes does not leave the page empty for ever.
+  setTimeout(function () { document.documentElement.setAttribute('data-stands', ''); }, 20000);
 
   window.ruyiEarly = {
     // What was in the box when it was sent, and whether "new thread" had been pressed before that. null: nothing was sent.

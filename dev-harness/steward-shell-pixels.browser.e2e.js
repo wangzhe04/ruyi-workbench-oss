@@ -66,7 +66,7 @@ const MASK_TIMES = `(() => {
       prefix: 'ruyi-steward-pixels-',
       width: 1440,
       height: 900,
-      config: { uiMode: undefined, theme: 'dark' },
+      config: { newLook: false, uiMode: undefined, theme: 'dark' },
       prepare: async f => {
         for (const title of ['整理下载文件夹', '写周报初稿']) {
           const created = await f.request('POST', '/api/sessions', { title, cwd: f.work });

@@ -62,7 +62,7 @@ const HOLDS = `(() => {
   const gates = new Map(), gate = name => { if (!gates.has(name)) { let go; const open = new Promise(done => { go = done; }); gates.set(name, { open, go }); } return gates.get(name); };
   const slowEnd = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-once-hold-')), 'hold');   // 有这个文件,回合就收不完尾
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-turn-once-',
+    p = await startTwoViews({ config: { newLook: false }, ok, prefix: 'ruyi-turn-once-',
       serverEnv: { RUYI_TEST_HOLD_TURN_END: slowEnd, NODE_OPTIONS: `--require ${JSON.stringify(path.join(__dirname, 'lib', 'hold-turn-end.cjs').replace(/\\/g, '/'))}` },
       async provider(c) {
         // 后台代理做完的通知是工作台放进来的一条 user 消息,随下一发带给模型:它不是人说的那句,不算。

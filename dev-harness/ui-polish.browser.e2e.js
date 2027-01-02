@@ -5,7 +5,7 @@ const ok = (value, label) => { console.log((value ? 'PASS ' : 'FAIL ') + label);
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-ui-polish-', ok });
+    fx = await startBrowserFixture({ config: { newLook: false }, prefix: 'ruyi-ui-polish-', ok });
     await fx.setLens('classic');
     const result = await fx.cdp.evaluate(`(async () => {
       const { createBackgroundTray } = await import('/js/background-tray.js');

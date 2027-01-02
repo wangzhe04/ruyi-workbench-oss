@@ -8,7 +8,7 @@ let fx, oldStarted = false;
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-steward-new-browser-', ok: run.ok,
-      config: { stewardProviderId: 'fake', stewardConversationRetention: 'forever', desktopMcp: { enabled: false, autodetect: false } },
+      config: { newLook: false, stewardProviderId: 'fake', stewardConversationRetention: 'forever', desktopMcp: { enabled: false, autodetect: false } },
       provider: async ctx => {
         const user = [...ctx.messages].reverse().find(m => m.role === 'user');
         if (String(user?.content).includes('browser old')) {

@@ -84,7 +84,7 @@ fs.writeFileSync(${JSON.stringify(files.cli)},String(process.pid));process.stdin
   // 打开窗口程序的 cmd 已退出,它的进程号「恰好」分给了后来的后台程序:不能因此把后台程序当成父进程留下(T2)。
   if (leftovers) env.RUYI_TEST_REUSED_PARENT = files.window + '|' + files.service;
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
-    configSchema: 14, locale: 'zh-CN', workDataEncryptionV1: false, semanticRetrievalV1: false, permissionMode: 'ask', engineMode: 'print',
+    configSchema: 14, newLook: false, locale: 'zh-CN', workDataEncryptionV1: false, semanticRetrievalV1: false, permissionMode: 'ask', engineMode: 'print',
     claudePath: process.execPath, kimiPath: process.execPath, stewardEnabledV1: false, schedulerEnabledV1: false, autoImportClaudeCodeMcp: false,
     importAgentInstructions: false, includeWorkbenchMcp: false, enableMcpDropIn: false, desktopMcp: { enabled: false, autodetect: false },
     externalMcpServers: [], providers: [], defaultWorkspace: dir,

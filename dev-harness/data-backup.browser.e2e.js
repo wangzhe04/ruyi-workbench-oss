@@ -9,7 +9,7 @@ const t = createRunner('DATA BACKUP BROWSER'), { ok } = t, PASSWORD = '合成口
 (async () => {
   let fx; const shots = process.env.RUYI_SHOT_DIR;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-data-backup-', width: 1280, height: 1000, config: { locale: 'zh-CN', stewardEnabledV1: false } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-data-backup-', width: 1280, height: 1000, config: { newLook: false, locale: 'zh-CN', stewardEnabledV1: false } });
     const shot = async name => { if (!shots) return; const picture = await fx.cdp.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(picture.data, 'base64')); };
     const set = (id, value) => fx.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
     const click = id => fx.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(e.disabled)return false;e.scrollIntoView({block:'center'});e.click();return true;})()`);

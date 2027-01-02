@@ -39,7 +39,7 @@ const PROBE = `window.__privacyFooter = () => {
   let fx;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-privacy-settings-ux-', width: 1280, height: 720,
-      config: { stewardEnabledV1: false, schedulerEnabledV1: false, importAgentInstructions: false } });
+      config: { newLook: false, stewardEnabledV1: false, schedulerEnabledV1: false, importAgentInstructions: false } });
     const footer = async (predicate, attempts = 250) => {
       const state = await fx.waitForEval(`(() => { const s = window.__privacyFooter(); return (${predicate}) ? s : null; })()`, attempts);
       return state || { missed: true, last: await fx.evaluate('window.__privacyFooter()') };

@@ -15,7 +15,7 @@ const { ok } = t;
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-skill-read-', workbenchRoot: process.env.RUYI_SKILL_TEST_ROOT,
-      config: { uiMode: 'pro', permissionMode: 'acceptEdits', toolLoadingMode: 'full', stewardEnabledV1: false },
+      config: { newLook: false, uiMode: 'pro', permissionMode: 'acceptEdits', toolLoadingMode: 'full', stewardEnabledV1: false },
       prepare: async f => {
         for (const id of ids) {
           const dir = path.join(f.home, 'skills', id);

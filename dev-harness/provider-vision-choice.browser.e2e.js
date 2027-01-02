@@ -16,7 +16,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwA
       return picture ? { status: 400, json: { error: { message: 'unknown variant `image_url`, expected `text`' } } } : textFrames('I read the words.');
     } });
     const own = { type: 'openai-compat', baseUrl: fake.url, apiKey: 'browser-fixture-auth-only' };
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-vision-choice-', config: { desktopMcp: { enabled: false, autodetect: false }, providers: [
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-vision-choice-', config: { newLook: false, desktopMcp: { enabled: false, autodetect: false }, providers: [
       { ...own, id: 'fake', label: 'Fake', model: 'fake-model', models: [{ id: 'fake-model' }] }, { ...own, id: 'known', label: 'Known', model: 'gpt-4o', models: [{ id: 'gpt-4o' }, { id: 'glm-4.6' }], vision: false },
       { ...own, id: 'ticked', label: 'Ticked', model: 'glm-4.6', models: [{ id: 'glm-4.6' }], vision: true }] } });
     const open = async () => {

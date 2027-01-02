@@ -28,7 +28,7 @@ function calls(messages) {
 }
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-steward-agreed-', ok, config: { stewardProviderId: 'fake', permissionMode: 'auto', stewardPollMs: 2000, stewardThreadBriefV1: false, desktopMcp: { enabled: false, autodetect: false } },
+    fx = await startBrowserFixture({ prefix: 'ruyi-steward-agreed-', ok, config: { newLook: false, stewardProviderId: 'fake', permissionMode: 'auto', stewardPollMs: 2000, stewardThreadBriefV1: false, desktopMcp: { enabled: false, autodetect: false } },
       provider: async ctx => {
         const { args, last, step } = calls(ctx.messages), said = String(ctx.messages.findLast(message => message.role === 'user')?.content || '');
         if (said.startsWith('先做第一步')) return step ? (ctx.text('第一步好了，还剩两步。'), ctx.stop()) : ctx.toolCall('todo_write', { items: ['核对', '汇总', '交付'].map((text, i) => ({ id: 's' + i, text, status: i ? 'pending' : 'done' })) }, 'todo');

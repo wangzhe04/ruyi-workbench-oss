@@ -17,7 +17,7 @@ const lastUser = ctx => { const m = [...ctx.messages].reverse().find(x => x.role
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-prompt-safety-', width: 1280, height: 900,
-      config: { permissionMode: 'default', stewardProviderId: 'fake', stewardModel: 'fake-model', locale: 'zh-CN' },
+      config: { newLook: false, permissionMode: 'default', stewardProviderId: 'fake', stewardModel: 'fake-model', locale: 'zh-CN' },
       provider: async ctx => {
         const said = lastUser(ctx), found = /#call ([A-Za-z0-9+/=]+)/.exec(said);
         if (found && !ctx.answered) { const { name, args } = JSON.parse(Buffer.from(found[1], 'base64').toString()); const offered = (ctx.body.tools || []).some(x => x.function?.name === name); ctx.toolCall(offered ? name : 'tool_call', offered ? args : { name, arguments: args }, 'call_' + Math.random().toString(36).slice(2)); return; }

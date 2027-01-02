@@ -15,7 +15,7 @@ const { ok } = runner;
   const shots = process.env.WCW_BROWSER_SCREENSHOT_DIR;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-run-health-', width: 1440, height: 960,
-      config: { theme: 'light', schedulerEnabledV1: false },
+      config: { newLook: false, theme: 'light', schedulerEnabledV1: false },
       prepare: async started => {
         fx = started;
         const created = await fx.request('POST', '/api/sessions', { title: '运行质量验收', cwd: fx.work });

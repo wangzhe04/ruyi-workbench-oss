@@ -157,7 +157,7 @@ async function exerciseDoctor() {
 (async () => {
   const fx = await startBrowserFixture({
     prefix:'ruyi-navigation-integrity-', workbenchRoot:process.argv[2] || process.env.RUYI_TEST_WORKBENCH_ROOT,
-    config:{ uiMode:'pro', desktopMcp:{enabled:false,autodetect:false} },
+    config:{ newLook: false, uiMode:'pro', desktopMcp:{enabled:false,autodetect:false} },
     prepare:async fx => { await fx.request('POST','/api/sessions',{title:'Existing thread',cwd:fx.work}); },
   });
   try {

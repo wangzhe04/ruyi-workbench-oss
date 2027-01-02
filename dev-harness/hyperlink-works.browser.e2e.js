@@ -14,7 +14,7 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
   const work = await sampleWork(), { library, motionRun, voiceRun } = work, later = 'c4'.repeat(16);
   let fx, sid, other;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-works-', width: 1440, config: { permissionMode: 'auto', uiMode: 'pro' }, prepare: async f => {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-works-', width: 1440, config: { newLook: false, permissionMode: 'auto', uiMode: 'pro' }, prepare: async f => {
       await f.request('POST', '/api/steward/visit', {});
       process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
       const s = loadServerInternals(['readConfig', 'createSession', 'saveSession', 'ensureStewardSession']);

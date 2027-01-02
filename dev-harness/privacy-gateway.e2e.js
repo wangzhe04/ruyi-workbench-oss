@@ -26,7 +26,7 @@ async function main() {
     t.ok(stewardRegression.status === 0 && stewardRegression.stdout.includes('"desiredContract": true'), 'S0 steward natural-rule operations persist only at successful settlement, cover input/tool roundtrips and preserve provenance/config guards');
     if (stewardRegression.status !== 0) throw Error('steward_privacy_regression_failed');
     fx = await startBrowserFixture({ prefix: 'ruyi-privacy-ui-', ok: t.ok,
-      config: { stewardEnabledV1: false, schedulerEnabledV1: false, importAgentInstructions: false, permissionMode: 'acceptEdits', toolLoadingMode: 'full', bridgeExternalToolsToProvider: false, runtimeOptimizationShadowV1: false, contextAutoCompactEnabled: false },
+      config: { newLook: false, stewardEnabledV1: false, schedulerEnabledV1: false, importAgentInstructions: false, permissionMode: 'acceptEdits', toolLoadingMode: 'full', bridgeExternalToolsToProvider: false, runtimeOptimizationShadowV1: false, contextAutoCompactEnabled: false },
       prepare: async ({ work }) => { fs.writeFileSync(path.join(work, 'contact.txt'), JSON.stringify({ email, phone, apiKey: secret, employee: 'EMP-1234' })); },
       provider: ctx => {
         requests.push(ctx.body);
