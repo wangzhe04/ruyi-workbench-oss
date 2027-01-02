@@ -113760,6 +113760,9 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   if (transcriptView) parts.push('transcript');
   return pretenderEtag('session', pretenderHash(parts));
 }
+// ?view=transcript&turnSeq=N: what one turn said and did (the steward shows the result of a thread). The head is the same, messages holds the rows of that turn only.
+function oneTurnAsked(query, view, deltaKey) { return view === 'transcript' && !deltaKey && Number(query?.get('turnSeq')) > 0 ? ['turn', Number(query.get('turnSeq'))] : null; }
+function messagesOfTurn(session, [, turnSeq]) { return { ...session, messages: (session.messages || []).filter(row => Number(row?.turnSeq) === turnSeq) }; }
 // 会话信封上【只来自内存】的那几样(活回合标志 / liveTail / liveTurn / 递话通道):GET /api/sessions/:id 的 200 体与
 // 条件 GET 的 ETag 共用这一份取样 —— 判据只写一处,响应里放了什么,ETag 就带什么(sessionEnvelopeEtag 直接哈希它)。
 // 纯同步只读:不碰盘、不改 reg。取样逻辑与注释原样搬自路由体(只是从内联挪成函数,一个字没动)。
@@ -114156,14 +114159,14 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
-      const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null, oneTurn = oneTurnAsked(deltaQuery, askedView, deltaKey);
       // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
       const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      const known = askedView === 'transcript' && !deltaKey && !oneTurn && !displayPrivate && deltaQuery?.get('transcriptStamp');
       if (sinceRaw == null && (askedView === 'live' || known)) {
         const writtenAt = sessionDiskWriteSeqOf(id), head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
         const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
@@ -114196,8 +114199,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
-      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
-      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
+      const transcriptStamp = transcriptView && !oneTurn && preLive.live && transcriptTag(envelopeStamp);
+      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey || oneTurn, transcriptView);
       if (preEtag && pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
@@ -114225,7 +114228,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
       // A choice can change while the transcript loads. Never label the old answer with the new choice.
       const envelopeHeaders = { 'cache-control': 'no-store' };
-      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView)) envelopeHeaders.etag = preEtag;
+      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey || oneTurn, transcriptView)) envelopeHeaders.etag = preEtag;
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -114238,7 +114241,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       let displaySession = session;
       if (transcriptView) {
         const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
+        displaySession = oneTurn ? messagesOfTurn(transcript, oneTurn) : transcript;
       }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
@@ -114275,7 +114278,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
       return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
         ...(live && transcriptStamp ? { transcriptStamp } : {}),
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
+        ...(transcriptView && !displayPrivate && !oneTurn ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {

@@ -612,6 +612,28 @@ export function stewardDeliverableFrom(session, turnSeq) {
 // 今天【只服务交付卡】一个调用方 —— 名字里的 DELIVERABLE 现在名副其实。
 export const STEWARD_DELIVERABLE_LINES = 8;
 
+// What is drawn of a folded result: a good deal more than the eight lines that can be seen, and not all of it. A day of long answers otherwise stands in his talk as tens of thousands of
+// nodes that nobody sees, and each change to his page lays them all out. Cut where a line ends; a block of code (also one in a list or a quotation) is taken whole or left out.
+const FOLDED_LINES = 20, FOLDED_CHARS = 900;
+export function stewardFoldedText(text) {
+  const all = String(text == null ? '' : text), links = [], quotes = mark => mark[1].split('>').length;
+  let at = 0, cut = -1, lines = 0, fence = null, list = false, named = false;
+  while (at < all.length) {
+    const end = all.indexOf('\n', at), line = all.slice(at, end < 0 ? all.length : end).trimEnd(), inner = line.replace(/^(?: {0,3}>)+ ?/, ''), item = /^ *(?:[-*+]|\d+[.)])(?: |$)/.test(inner);
+    if (!fence && line) list = item || list && /^ /.test(inner);
+    // [1] what stands before it, [2] the fence, [3] behind it. Four spaces in are code already, except in a list.
+    const mark = /^([ >]*(?:(?:[-*+]|\d+[.)]) +)*)(`{3,}|~{3,})(.*)$/.exec(line), near = mark && (list || !/ {4}$/.test(mark[1])), opens = near && !fence;
+    if (cut < 0 && (!fence && lines >= FOLDED_LINES && at >= FOLDED_CHARS || opens && lines >= FOLDED_LINES / 2 && at >= FOLDED_CHARS / 2)) cut = at;
+    // Behind the cut only the addresses of links are of interest: one that is used above may be named at the very end, its address on the next line. Not those in an example.
+    if (cut >= 0 && !fence && !opens) { const name = /^ {0,3}\[[^\]]+\]:(.*)$/.exec(line); if (name || named && line) links.push(line); named = Boolean(name) && !name[1].trim(); }
+    if (opens) fence = mark;
+    else if (near && fence && mark[2][0] === fence[2][0] && mark[2].length >= fence[2].length && !mark[3].trim() && /^[ >]*$/.test(mark[1]) && quotes(mark) === quotes(fence)) fence = null;
+    if (line) lines += 1;
+    at = end < 0 ? all.length : end + 1;
+  }
+  return cut < 0 || all.length - cut < FOLDED_CHARS ? all : all.slice(0, cut) + '\n' + links.join('\n');
+}
+
 // ── F1 线程卡（27 号文 §11.13.1「线程即频道」；设计稿画板「宽屏 · 线程即频道」）────────────
 // 连续几条【属于同一条线程】的管家消息合成一张卡：3px 色条 ＋ 一行卡头（线程名 · 五态药丸 ·
 // 最后动静 · 模型 · 打开）。管家【本人】说的话（没有来源线程）不进卡、不画色条 —— 色条只表示
@@ -1401,10 +1423,12 @@ export function createStewardConversation({
     if (!longEnough) node.classList.remove('is-clamped');
     return longEnough;
   }
-  function collapseToggle(node, collapsible) {
+  // whole: draws what was left out while it was folded, once, when somebody unfolds it.
+  function collapseToggle(node, collapsible, whole = null) {
     let expanded = false;
     const more = button('steward-deliverable-more', t('stewardShell.chat.deliverableExpand'), () => {
       expanded = !expanded;
+      if (whole) { whole(); whole = null; }
       node.classList.toggle('is-clamped', !expanded && collapsible);
       more.dataset.i18n = expanded ? 'stewardShell.chat.deliverableCollapse' : 'stewardShell.chat.deliverableExpand';
       more.textContent = t(more.dataset.i18n);
@@ -2117,7 +2141,8 @@ export function createStewardConversation({
     // F1：卡头（线程名/五态/最后动静/模型）与交付原文来自【同一个信封】，所以这一处解出来的是
     // { envelope, deliverable } 两样 —— 两个消费方 await 的是同一个 promise，请求仍然只发一发。
     const task = (async () => {
-      const payload = await api('/api/sessions/' + encodeURIComponent(sessionId) + '?view=transcript');
+      // Only the messages of that turn: the whole of a long thread is some ten megabytes, read anew for each result that stands in his talk.
+      const payload = await api('/api/sessions/' + encodeURIComponent(sessionId) + '?view=transcript' + (Number(turnSeq) > 0 ? '&turnSeq=' + Number(turnSeq) : ''));
       const original = payload && payload.session;
       const messages = ((original && original.messages) || []).filter(row => Number(row.turnSeq) === Number(turnSeq));
       const hasArtifacts = messages.some(row => row.turnSummary && ((row.turnSummary.artifacts || []).length || (row.turnSummary.filesChanged || []).length || (row.turnSummary.works || []).length));
@@ -2160,19 +2185,20 @@ export function createStewardConversation({
       if (hasArtifacts) attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision, threadOf: threadOfWorks });
       return null;
     }
-    paintSay(body, found.text);   // 与管家的话【同一条】渲染＋净化路径（highlightIn 只在这里跑一次）
+    const folded = stewardFoldedText(found.text);
+    paintSay(body, folded);   // 与管家的话【同一条】渲染＋净化路径（highlightIn 只在这里跑一次）
     // 折叠：行数超顶就折（判据不依赖版面，Node/隐藏容器里也成立），另加一道真实溢出的兜底。
     // F4 之后这一段搬进 clampIfLong；117y-S3 撤掉管家正文那一路之后，这里是它【唯一】的调用方。
-    const longEnough = clampIfLong(body, found.text);
-    block.appendChild(deliverableActs(body, source, longEnough));
+    const longEnough = clampIfLong(body, found.text); body.classList.toggle('is-long', longEnough);
+    block.appendChild(deliverableActs(body, source, longEnough, true, folded === found.text ? null : () => paintSay(body, found.text)));
     attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision, threadOf: threadOfWorks });
     return body;
   }
 
-  function deliverableActs(body, source, collapsible, readable = true) {
+  function deliverableActs(body, source, collapsible, readable = true, whole = null) {
     const acts = el('div', 'steward-deliverable-acts');
     // 短正文也有同一个全文入口；它同时展开原轮产物和检查，不再用低频菜单承担阅读主路径。
-    if (readable) acts.appendChild(collapseToggle(body, collapsible));
+    if (readable) acts.appendChild(collapseToggle(body, collapsible, whole));
     // 117v-V1 ⑨（用户第十轮走查⑨「管家的回复看全文是打开 2.0，看英伟达分析全文是打开线程，
     // 这个 UX 体验就很迷」）：这一枚与抽屉那一枚确实还是同一个动作（两边都调 openClassicWindow），
     // 但**同一屏上还有第二枚「看…全文」**——管家写的 open_thread act（琥珀色那一枚）点下去是
