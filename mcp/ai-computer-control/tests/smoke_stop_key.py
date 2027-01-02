@@ -14,8 +14,8 @@ import threading
 import time
 import types
 
-from stop_key_fakes import (ALT, BACK, CTRL, ESC, InputMethod, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, check, downs, fresh,
-                            hands, run)
+from stop_key_fakes import (ALT, BACK, CTRL, ESC, InputMethod, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, allow, check, downs, fresh,
+                            hands, run, standing)
 import ai_computer_control.server as server
 from ai_computer_control.tools import act_and_verify, batch, desktop_extra, keyboard, mouse, sync, system, uia, vision, window
 from ai_computer_control.utils import hands_win
@@ -378,7 +378,7 @@ def test_until_allowed():
     fake = fresh()
     keyboard.press_key("a")
     fake.press(*STOP)
-    time.sleep(0.15)
+    standing(HANDS._home, 2)
     path = os.path.join(HANDS._home, "hands-stopped.json")
     with open(path, encoding="utf-8") as f:
         row = json.load(f)
@@ -538,23 +538,21 @@ def test_takeover():
     t, out, at = acting(mouse.mouse_drag, 10, 10, 900, 700, duration=3, person=lambda: fake.person(9, 14, 11))
     check(out.get("person_took_over") is True and out.get("stopped_by_person") is True and at - t < LIMIT, f"a real movement in the middle of a drag: Ruyi lets go ({(at - t) * 1000:.1f} ms)")
     check(not downs(fake.events()) and all(row[0] <= t + LIMIT for row in fake.log), "the button is released and nothing more is sent")
-    path = os.path.join(HANDS._home, "hands-stopped.json")
-    time.sleep(0.1)
-    with open(path, encoding="utf-8") as f:
-        check(json.load(f)["why"] == "person", "the workbench reads that it was the person's hand and not the stop key")
+    check((standing(HANDS._home, 2) or {}).get("why") == "person", "the workbench reads that it was the person's hand and not the stop key")
     check(fake.labels[-1] == "你动了鼠标或键盘，如意先停手了", "the label says so")
     n = len(fake.log)
     check(keyboard.press_key("a").get("person_took_over") is True and len(fake.log) == n, "Ruyi does not take it back by itself")
     check(fake.press(*STOP) is not None, "the stop key still works for a moment")
     time.sleep(0.15)
-    with open(path, encoding="utf-8") as f:
-        check(json.load(f)["why"] == "key" and keyboard.press_key("a").get("person_took_over") is None, "and says more than the hand: now everything is stopped")
+    check(keyboard.press_key("a").get("stopped_by_person") is True and keyboard.press_key("a").get("person_took_over") is None, "and says more than the hand: now everything is stopped")
+    check(standing(HANDS._home, 0.5, "key", beside=True) and standing(HANDS._home, 5, "key"), "the workbench reads that too, although a scanner may have the file just then")
 
     fake = fresh(pause_on_person=True)
     t, out, at = acting(batch.batch_actions, [{"tool": "type_text", "args": {"text": "b" * 60, "use_clipboard": False}}, {"tool": "press_key", "args": {"key": "c"}}],
                         on_error="continue", person=lambda: fake.person(1000))
     check(out.get("person_took_over") is True and len(out["results"]) == 1 and at - t < LIMIT, "a key of the person in the middle of a batch: the rest is dropped")
-    os.remove(os.path.join(HANDS._home, "hands-stopped.json")) if os.path.exists(os.path.join(HANDS._home, "hands-stopped.json")) else time.sleep(0.1)
+    standing(HANDS._home, 2)
+    allow(HANDS._home)
 
     fake = fresh(pause_on_person=True)
     keyboard.press_key("a")
@@ -565,8 +563,8 @@ def test_takeover():
     out = keyboard.press_key("b")
     check(out.get("person_took_over") is True and len(fake.log) == n, "the person holds a key when Ruyi wants to begin: nothing is sent")
     fake.down = set()
-    time.sleep(0.2)
-    os.remove(os.path.join(HANDS._home, "hands-stopped.json"))
+    standing(HANDS._home, 2)
+    allow(HANDS._home)
     check(keyboard.press_key("b").get("ok") is True, "allowed again, it goes on")
 
     fake = fresh(pause_on_person=True, stop_key="off")

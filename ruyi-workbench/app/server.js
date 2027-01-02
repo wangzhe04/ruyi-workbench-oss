@@ -138646,6 +138646,8 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 //
 //   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
 //                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
+//   hands-stopped-key.json   4.0: the same words beside it, only for as long as a takeover stands in the file above and somebody (a virus scanner) has that file in use:
+//                        Windows replaces none that is, and the key says more than a takeover. Without a stop in the file it says nothing.
 //   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }. And `allowed`: the `at` of the stop that
 //                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away. Since 4.0 `sharing`
 //                        and `presenting`, too.
@@ -138672,7 +138674,7 @@ const DesktopHands = (() => {
   const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
-  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json'), givenFile = () => path.join(folder(), 'hands-given.json'), backFile = () => path.join(folder(), 'hands-back.json');
+  const stopFile = () => path.join(folder(), 'hands-stopped.json'), besideFile = () => path.join(folder(), 'hands-stopped-key.json'), choiceFile = () => path.join(folder(), 'hands.json'), givenFile = () => path.join(folder(), 'hands-given.json'), backFile = () => path.join(folder(), 'hands-back.json');
   // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
   const parsed = text => { const row = JSON.parse(text); return row && typeof row === 'object' ? row : undefined; }, unread = error => error.code === 'ENOENT' ? null : undefined;
   const read = file => { try { return parsed(fs.readFileSync(file, 'utf8')); } catch (error) { return unread(error); } };      // the whole program waits for it
@@ -138844,6 +138846,7 @@ const DesktopHands = (() => {
     await keeping; if (another()) return;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: was.at } : row);
     if (another()) return;
+    await fsp.rm(besideFile(), { force: true, maxRetries: 2, retryDelay: 50 }).catch(() => { /* without the other one it says nothing */ });
     const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
     if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     if (another()) { filed = 0; if (stopped.said) stopped = { ...stopped, stopping: true }; keep(); tell(); return; }
@@ -138869,6 +138872,17 @@ const DesktopHands = (() => {
   let timer = null, slow = false, until = 0, serving = false;
   let open = 0, hanging = 0, failed = 0;   // readings under way; those of them that hang; how many have failed one after the other
   const isNew = row => row === null ? !!stopped : !(stopped && row.kept && Number(row.at) === note.at && (row.why === 'person') === (stopped.why === 'person'));
+  // A takeover stands in the file, or nobody can read it: was the key pressed as well (hands-stopped-key.json)? Only a press after that takeover counts. The next
+  // look does not wait for this, and it is one of the two readings.
+  async function lookBeside(row) {
+    if (row === null || row && row.why !== 'person' || stopped?.why === 'key' || open > 1) return;
+    open += 1;
+    const since = lifts, beside = await readAside(besideFile()), after = row ? Number(row.at) : note ? note.at : Date.now() / 1000 - 10;
+    open -= 1;
+    if (beside?.why !== 'key' || !(Number(beside.at) > after)) return;
+    const choice = await readAside(choiceFile());      // one that was allowed already and could not be deleted says nothing any more
+    if (choice !== undefined && choice?.allowed !== Number(beside.at) && lifts === since && !lifting && stopped?.why !== 'key' && isOver(beside) === false) pressed(beside);
+  }
   function polled(row, pending) {
     if (row === undefined) return;
     if (!pending) { if (isNew(row)) look(); return; }
@@ -138886,6 +138900,7 @@ const DesktopHands = (() => {
         open -= 1; if (hangs) hanging -= 1;
         failed = row === undefined ? failed + 1 : 0;
         polled(row, pending);
+        void lookBeside(row);
       }).catch(error => logEvent({ kind: 'desktop_stop_not_seen', error: String(error?.code || error).slice(0, 200) }));
       await Promise.race([reading, new Promise(resolve => { limit = setTimeout(() => { hangs = true; hanging += 1; resolve(); }, HANG_MS); })]);
       clearTimeout(limit);
