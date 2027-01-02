@@ -244,10 +244,13 @@ export function feedPlace({ feedEl, t }) {
     sign.dataset.i18n = 'stewardShell.chat.newBelow';
     if (!sign.isConnected) { sign.textContent = t('stewardShell.chat.newBelow'); feedEl().after(sign); }   // the language may have changed while it was away
   }
+  let filling = 0;
+  // Under the greeting nobody has asked for what comes: if it does not fit below the report, the report stays and a word says that there is more (came).
+  function follow() { if (greeted && report && isNextLook() && rest() > 0) { atEnd = false; return; } if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; }   // the report was only drawn once more, all of it in sight: still the greeting
   return {
-    toEnd,
-    // Under the greeting nobody has asked for what comes: if it does not fit below the report, the report stays and a word says that there is more (came).
-    follow() { if (greeted && report && isNextLook() && rest() > 0) { atEnd = false; return; } if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
+    toEnd, follow,
+    // The result of a thread comes a moment after the row it stands in and makes it higher: whoever is at the end is there afterwards, too. Once for all that come before the next picture.
+    filled() { filling ||= (globalThis.requestAnimationFrame || setTimeout)(() => { filling = 0; if (feedEl()?.clientHeight) follow(); }); },
     // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
     resized() { if (greeted) measure(); else toEnd(); },
     scrolled() {

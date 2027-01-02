@@ -4,7 +4,7 @@ require('./lib/self-isolate-home.js');
 // A page that stays open all day: what is far above the end of his talk leaves the page again, behind the button "Show earlier talk", and the same button brings it back. In both looks.
 //   A the person stands at the end: about sixty rows stay, and nothing in sight moves by a pixel; what waits for an answer stays; a button stands where rows are missing
 //   B the button brings them back as they were, each once and in its place, down to the visits before; whoever reads further up loses nothing; back at the end they leave again
-//   C marked words keep their row; going to the workbench and coming back, and a reload
+//   C marked words keep their row; going to the workbench and coming back (to the end of his talk, whatever is filled in afterwards), and a reload
 //   D a thread: what was opened with "Expand all" goes behind "earlier" again when the person stands at the end (in the workbench and in the drawer of the old look)
 // Most of his words are put into the answers of the server on their way to the page; each arrival is a real round of his.
 const fs = require('fs'), path = require('path');
@@ -49,7 +49,7 @@ const TALK = `(() => { const feed = document.getElementById('stewardFeed'), all 
   return { rows: rows.length, words, order: at.every((one, i) => !i || at[i - 1] <= one), twice: words.length - new Set(words).size, results: feed.querySelectorAll('.steward-deliverable').length, els: feed.querySelectorAll('*').length,
     box: box ? { at: all.indexOf(box), word: box.querySelector('button')?.textContent || '', next: box.nextElementSibling?.querySelector('.steward-say')?.textContent.slice(0, 10) || '', lines: box.querySelectorAll('.steward-earlier-rows > *').length } : null,
     groups: rows.filter((r, i) => { const mine = n => n?.matches('.steward-msg-user'), a = r.previousElementSibling, b = r.nextElementSibling, same = n => Boolean(n?.matches('.steward-msg')) && mine(n) === mine(r); return r.matches('.is-group-start') === same(a) || r.matches('.is-group-end') === same(b); }).length,
-    heads: rows.filter(r => r.matches('.is-thread-start') && !r.querySelector('.steward-thread-head')).length, end: Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight), top: Math.round(feed.scrollTop),
+    heads: rows.filter(r => r.matches('.is-thread-start') && !r.querySelector('.steward-thread-head')).length + (box?.nextElementSibling?.matches('.is-thread:not(.is-thread-start)') ? 1 : 0), end: Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight), top: Math.round(feed.scrollTop),
     waits: rows.filter(r => [...r.querySelectorAll('.steward-act:not(:disabled)')].some(b => b.textContent === '接着办')).map(r => r.textContent.match(/WORD-\\d+/)?.[0]),
     seen: rows.filter(r => { const q = r.getBoundingClientRect(); return q.bottom > view.top && q.top < view.bottom; }).map(r => r.textContent.match(/(?:WORD|ASKED)-\\d+/)?.[0]).filter(Boolean) }; })()`;
 
@@ -114,8 +114,9 @@ async function oneLook(look) {
     await toEnd(); await rest(); const marked = await settled(); ok(marked.words.includes(kept) && marked.rows <= MOST + 3, `C1 ${name}: a row with marked words stays, the others leave (${kept}, ${marked.rows})`);
     await ev('getSelection().removeAllRanges()'); await says(18); await round(); await until(`shown.words.includes('WORD-127')`); await toEnd(); await rest(); await settled(); await whole('C1b', 'the row that left later than younger ones');
     await toEnd(); await rest(); await settled(); await fx.setLens('classic'); await sleep(500); await says(12); await round(); await sleep(1500); await fx.setLens('steward');
-    const home = await until(`shown.words.includes('WORD-139')`); await sleep(800); await toEnd(); await rest(); const short = await settled();
+    const home = await until(`shown.words.includes('WORD-139')`); await sleep(1200); const landed = (await shown()).end; await rest(); const short = await settled();
     ok(home && home.rows < 110 && !home.twice && home.order && short.rows <= MOST + 2 && !short.twice && short.order && short.end <= 1, `C2 ${name}: he spoke on while the person was in the workbench: what had left stays away, nothing stands there twice (${said([home?.rows, short.rows, short.twice, short.order, short.end])})`);
+    ok(landed <= 1, `C2a ${name}: whoever comes back to the end stands at the end, also when the results have been filled in a moment later (${landed} px above it)`);
     const words = await ev('window.hisWords'); await fx.reload(); await ev(`(window.hisWords.push(...${JSON.stringify(words)}), true)`); await fx.setLens('classic'); await sleep(400); await fx.setLens('steward');
     const anew = await until(`shown.words.includes('WORD-139')`); ok(anew && anew.words.length > 150 && !anew.twice && anew.order, `C3 ${name}: a page that is loaded anew shows the visit as ever (${said([anew?.words.length, anew?.twice, anew?.order])})`);
 

@@ -2075,9 +2075,10 @@ export function createStewardConversation({
     return head;
   }
 
+  const cardSources = new WeakMap();
   function attachThreadCard(row, source) {
     if (!row || !source || !source.sessionId) return null;
-    markThread(row, source.sessionId);
+    cardSources.set(row, source); markThread(row, source.sessionId);
     // F2：过滤开着的时候新来一行，它的「上一行」可能是一行藏起来的别家线程 —— markThread 只看得见
     // 兄弟、看不见可见性，所以紧接着按【可见的上一行】重封一次段首段尾，卡头才长在对的那一行上。
     // 没开过滤时这一趟算出来与 markThread 逐字相同（同一条判据、同一组兄弟），是空转。
@@ -2104,7 +2105,7 @@ export function createStewardConversation({
       if (row.classList.contains('is-thread')) {
         const id = String(row.dataset.thread || '');
         const sameThread = Boolean(previous && previous.classList.contains('is-thread')
-          && previous.dataset.thread === id);
+          && previous.dataset.thread === id && row.previousElementSibling === previous);   // 「看更早的」立在中间时，下面那一行自己带卡头
         row.classList.add('is-thread-end');
         row.classList.toggle('is-thread-start', !sameThread);
         if (sameThread) previous.classList.remove('is-thread-end');
@@ -2229,7 +2230,7 @@ export function createStewardConversation({
     const say = row.querySelector('.steward-say');
     if (say && say.parentNode === row) row.insertBefore(block, say.nextSibling);
     else row.appendChild(block);
-    void fillDeliverable(block, head, body, source).catch(() => { /* 交付卡绝不把异常丢回对话流 */ });
+    void fillDeliverable(block, head, body, source).catch(() => { /* 交付卡绝不把异常丢回对话流 */ }).then(() => { if (!row.dataset.deliveryHistory) place.filled(); });   // 人自己翻出来的旧交付停在它的开头
     return block;
   }
 
@@ -3324,7 +3325,11 @@ export function createStewardConversation({
   }
 
   // What is far above the end of his talk leaves the page while it stays open, and comes back from the record (steward-older.js).
-  const older = createOlderTalk({ feedEl, place, offer: { api, t, renderMarkdownInto, reason: error => stewardReason(error, t) }, settle: resealThreads,
+  const older = createOlderTalk({ feedEl, place, offer: { api, t, renderMarkdownInto, reason: error => stewardReason(error, t) },
+    settle() {                                              // the first row of a thread that is left carries its heading now
+      resealThreads();
+      for (const row of feedEl().querySelectorAll(':scope > .is-thread-start')) if (cardSources.has(row) && !row.querySelector(':scope > .steward-thread-head')) attachThreadHead(row, cardSources.get(row));
+    },
     holds: row => [digestRow, firstRunRow, cardRow].includes(row) || inHand(row) || [...row.querySelectorAll('.steward-act:not(:disabled)')].some(btn => { const act = actButtons.get(btn); return act ? !act.stays && !act.dismiss : btn.matches('.is-retry'); }),
     async read() {
       const generation = conversationGeneration, got = await api('/api/sessions/steward?view=transcript');
