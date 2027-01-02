@@ -1,5 +1,13 @@
 # 发行说明 · Changelog
 
+## [4.0.0-preview.1](docs/release-notes/v4.0.0-preview.1.md) · Windows x64 · 预览版 · [DATE]
+
+4.0 的第一个公开预览。稳定版仍是 3.5.0。变化都写在下面「4.0.0」里。
+
+- 请解压到自己的文件夹，放在 3.5 旁边。双击 `Start-Preview.cmd`，它用自己的一份数据；双击 `Start-Workbench.cmd`，打开的是 3.5 的那份，先备份。
+- 真的话筒、真的鼠标、第二块屏幕，还没有人试过。
+- 如意不会自己更新：用 3.5 的不会被换成预览版，预览版以后也不会自动变成正式版。
+
 ## [4.0.0](docs/release-notes/v4.0.0.md) · Windows x64 · [DATE]
 
 **升级前请看**
