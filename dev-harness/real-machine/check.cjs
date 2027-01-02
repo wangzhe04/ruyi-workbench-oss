@@ -155,7 +155,9 @@ const versionOf = dir => collect.gates.version(String(json(path.join(dir, 'packa
 const closest = (lists, folders) => folders.flatMap(folder => lists.map(list => ({ folder, list, ...zips.compare(list.files, folder) })))
   .sort((a, b) => a.missing + a.wrongSize - b.missing - b.wrongSize || b.files - a.files)[0] || null;
 const hashFile = file => new Promise(resolve => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', () => resolve('unknown')); });
-const older = (a, b) => a !== 'unknown' && b !== 'unknown' && a.localeCompare(b, undefined, { numeric: true }) < 0;
+// A preview comes before the version it is a preview of.
+const order = v => (v.includes('-') ? v : v + '-z');
+const older = (a, b) => a !== 'unknown' && b !== 'unknown' && order(a).localeCompare(order(b), undefined, { numeric: true }) < 0;
 // Compares the folder of Ruyi on this computer. wanted: the lists a step expects (step 2 and C2). target: the long folder the
 // person extracted into. Only a folder that is a package is remembered in the record.
 async function lookAtPackage(ctx, { wanted = null, target = '', running = true, keep = true } = {}) {
@@ -697,4 +699,4 @@ function run() {
   }).finally(() => { keys.close(); closeShell(); });
 }
 if (require.main === module) run();
-module.exports = { PROBES, STEPS, LISTS, keys, runStep, keyOf, facts, clipText, closest, contradicted, removeLong, runningIn };
+module.exports = { PROBES, STEPS, LISTS, keys, runStep, keyOf, facts, clipText, closest, contradicted, removeLong, runningIn, older };

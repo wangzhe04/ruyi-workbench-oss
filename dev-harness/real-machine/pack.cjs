@@ -9,14 +9,14 @@ const HERE = __dirname, ROOT = path.join(HERE, '..', '..'), APP = path.join(ROOT
 const OWN = ['check.cjs', 'report.cjs', 'collect.cjs', 'zip-read.cjs', 'practice-model.cjs', 'facts.ps1', 'steps.json', '开始验收.cmd', 'README.md'];
 // What the check compares an extracted folder with. Kind and version stand in the published name.
 function packageList(file) {
-  const name = path.basename(file), kind = /full|slim/i.exec(name)?.[0].toLowerCase(), version = /\d+\.\d+\.\d+/.exec(name)?.[0];
+  const name = path.basename(file), kind = /full|slim/i.exec(name)?.[0].toLowerCase(), version = /\d+\.\d+\.\d+(?:-(?:preview|rc)\.\d+)?/.exec(name)?.[0];
   if (!kind || !version) throw Error('the name of a Ruyi ZIP holds its version and "full" or "slim": ' + name);
   return { name, kind, version, sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), files: zipRead.listOf(file) };
 }
 
 function pack({ out = path.join(os.tmpdir(), 'ruyi-check-pack'), node = process.execPath, version, soundSeconds = 300, zips = [] } = {}) {
   const release = version || JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).version;
-  if (!/^\d+\.\d+\.\d+$/.test(release)) throw Error('version must look like 3.5.0');
+  if (!/^\d+\.\d+\.\d+(-(preview|rc)\.\d+)?$/.test(release)) throw Error('version must look like 3.5.0 or 4.0.0-preview.1');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-check-make-'));
   try {
     const samples = path.join(work, 'samples'), made = makeSamples(samples, zipWrite, { soundSeconds });

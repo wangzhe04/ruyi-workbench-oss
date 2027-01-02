@@ -6,6 +6,8 @@ const fs = require('node:fs'), path = require('node:path');
 
 const UNKNOWN = 'unknown', NAME_SHAPE = /^[A-Za-z0-9 ()-]{1,60}$/;
 const int = (max = 1e13) => ({ t: 'int', max }), bool = { t: 'bool' }, word = (...w) => ({ t: 'word', w });
+// A version is numbers; of words only those of a preview: 4.0.0-preview.1, 3.1.0-rc.14.
+const VERSION = /^\d{1,10}(\.\d{1,10}){0,3}(-(preview|rc)\.\d{1,3})?$/;
 const version = { t: 'version' }, sha = { t: 'sha' }, stamp = { t: 'stamp' }, name = { t: 'name' };
 const list = (of, max) => ({ t: 'list', of, max }), obj = f => ({ t: 'obj', f });
 
@@ -85,7 +87,7 @@ function validate(value, spec = RECORD, { never = [] } = {}, where = 'record') {
   const good = spec.t === 'int' ? Number.isSafeInteger(value) && value >= 0 && value <= spec.max
     : spec.t === 'bool' ? typeof value === 'boolean'
       : spec.t === 'word' ? text && spec.w.includes(value)
-          : spec.t === 'version' ? text && /^\d{1,10}(\.\d{1,10}){0,3}$/.test(value)
+          : spec.t === 'version' ? text && VERSION.test(value)
             : spec.t === 'sha' ? text && /^[0-9a-f]{64}$/.test(value)
               : spec.t === 'stamp' ? text && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(value)
                 : spec.t === 'name' ? text && NAME_SHAPE.test(value) && PRODUCT.test(value) && !holds(value, never)
@@ -117,4 +119,4 @@ function readRecord(file, options) {
   try { return validate(JSON.parse(fs.readFileSync(file, 'utf8')), RECORD, options); } catch { return null; }
 }
 
-module.exports = { RECORD, MEASURE, STEP_IDS, VC, COMPONENTS, STATES, UNKNOWN, HELD, cleanName, validate, textOfRecord, writeRecord, readRecord };
+module.exports = { RECORD, MEASURE, STEP_IDS, VC, COMPONENTS, STATES, UNKNOWN, VERSION, HELD, cleanName, validate, textOfRecord, writeRecord, readRecord };

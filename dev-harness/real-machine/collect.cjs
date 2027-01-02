@@ -8,7 +8,7 @@ const gates = {
   int: (v, max = 1e13) => { const n = typeof v === 'string' && /^\d+(\.\d+)?$/.test(v) ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n) : UNKNOWN; },
   bool: v => (typeof v === 'boolean' ? v : UNKNOWN),
   word: (v, words, other = UNKNOWN) => (words.includes(v) ? v : other),
-  version: v => (typeof v === 'string' && /^\d{1,10}(\.\d{1,10}){0,3}$/.test(v.trim().replace(/^v/i, '')) ? v.trim().replace(/^v/i, '') : UNKNOWN),
+  version: v => (typeof v === 'string' && report.VERSION.test(v.trim().replace(/^v/i, '')) ? v.trim().replace(/^v/i, '') : UNKNOWN),
   sha: v => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v) ? v.toLowerCase() : UNKNOWN),
   name: (v, never) => report.cleanName(v, never),
 };

@@ -93,6 +93,18 @@ test('what is not declared throws and is not written', () => {
   assert.equal(report.readRecord(file, options).computer, 'A');
 });
 
+test('the version of a preview is a version, and comes before the one it is a preview of', () => {
+  for (const good of ['3.5.0', '4.0.0-preview.1', '3.1.0-rc.14', '120.0.2210.91']) { assert.equal(collect.gates.version(good), good); const r = skeleton(); r.check.version = good; assert.equal(report.validate(r), r, good); }
+  for (const bad of ['4.0.0-somebody.1', '4.0.0-preview', '4.0.0-preview.1 of mine', '4.0.0-preview.C']) { assert.equal(collect.gates.version(bad), 'unknown', bad); const r = skeleton(); r.check.version = bad; assert.throws(() => report.validate(r), undefined, bad); }
+  const { older } = check(), sorted = ['3.5.0', '3.10.0-rc.2', '3.10.0', '4.0.0-preview.2', '4.0.0-preview.10', '4.0.0', '4.0.1'];
+  for (const [i, a] of sorted.entries()) for (const [j, b] of sorted.entries()) assert.equal(older(a, b), i < j, a + ' ' + b);
+  assert.equal(older('unknown', '4.0.0'), false);
+  const zip = ruyiZip(path.join(temp, 'preview', 'Ruyi-v4.0.0-preview.1-full.zip'), PACKAGE), node = path.join(temp, 'node-p.exe'); fs.writeFileSync(node, 'not a real program');
+  const made = pack({ out: path.join(temp, 'out-preview'), node, version: '4.0.0-preview.1', soundSeconds: 0, zips: [zip] });
+  zips.extract(made.file, path.join(temp, 'p')); const list = JSON.parse(fs.readFileSync(path.join(temp, 'p', 'RuyiCheck', 'meta.json')));
+  assert.deepEqual([list.version, list.packages[0].version, list.packages[0].kind], ['4.0.0-preview.1', '4.0.0-preview.1', 'full']);
+});
+
 test('the name of a card keeps letters, digits, space, brackets and hyphen, at most 60', () => {
   assert.equal(report.cleanName('Intel(R) Core(TM) i7-12700 CPU @ 2.10GHz'), 'Intel(R) Core(TM) i7-12700 CPU 210GHz');
   assert.equal(report.cleanName('NVIDIA GeForce RTX 3060'), 'NVIDIA GeForce RTX 3060');

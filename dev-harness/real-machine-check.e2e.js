@@ -229,7 +229,7 @@ async function computerC(c) {
   const old = path.join(dir, 'RuyiOld'), long = () => /\n {2}(\S.*ruyi-check-long.*)\r?\n/.exec(c.check.output().slice(c.check.output().lastIndexOf('[C2] ')))?.[1]?.trim() || '';
   copyFolder(APP, path.join(old, 'app'));
   const server = path.join(old, 'app', 'server.js'), source = fs.readFileSync(server, 'utf8');
-  fs.writeFileSync(server, source.replace(/const VERSION = '[\d.]+';/, "const VERSION = '3.0.0';"));
+  fs.writeFileSync(server, source.replace(/const VERSION = '[^']+';/, "const VERSION = '3.0.0';"));
   fs.writeFileSync(path.join(old, 'package.json'), JSON.stringify({ version: '3.0.0' }));
   fs.writeFileSync(path.join(old, 'Start-Workbench.cmd'), '@echo off\r\n');
   await begin('3', false);
