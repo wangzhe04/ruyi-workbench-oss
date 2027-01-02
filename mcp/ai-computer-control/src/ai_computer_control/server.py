@@ -53,7 +53,7 @@ import time
 from mcp.server.fastmcp import FastMCP
 
 from ai_computer_control.utils.errors import exc_text, hint_for
-from ai_computer_control.utils.hands import HANDS, Stopped
+from ai_computer_control.utils.hands import HANDS, NotYours, Stopped
 from ai_computer_control.utils.sharing import SHARE
 
 VERSION = "1.11.0"
@@ -406,7 +406,10 @@ def main():
     """Run the MCP server."""
     _add_unreal()
     try:
-        SHARE.refresh()   # from now on it is known which windows the person uses
+        try:
+            SHARE.refresh()   # from now on it is known which windows the person uses
+        except NotYours:
+            pass      # somebody has the settings in use: each step asks for them again
         mcp.run(transport="stdio")
     finally:
         HANDS.close()   # nothing stays held down
