@@ -74,12 +74,12 @@ function formatQuestionGuidance(answer) {
 // What this turn gives by itself: the words of the program before (putIn), and the message. The person may have sent an unread sentence anew: then the message is that sentence, and it is not said twice.
 const filesOf = row => JSON.stringify((row.attachments || []).map(file => file?.id || file?.path || file?.name));
 function unheardWords(session, slashCommand, { putIn = [], ...sent } = {}) {
-  const same = row => row.content === sent.message && filesOf(row) === filesOf(sent);
+  const same = row => row.content === sent.message && conversationSpeaker(row) === conversationSpeaker({ role: 'user', meta: sent.messageMeta }) && filesOf(row) === filesOf(sent);
   const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard && !putIn.some(word => word.row === row)
     && (!row.nativeQuestionId || row.unheard === true || same(row)));
   const text = rows.filter(row => !same(row)).map(row =>
     row.nativeQuestionId ? formatQuestionGuidance(row) + '\n\n' :
-    `[用户插话,${row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN}] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
+    steerPrefix(row, row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN) + `${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
   return { rows, was: new Map(rows.map(row => [row, row.unheard])), text };
 }
 // Before the program gets them, and (told false) when it did not start after all. 只改标记:页面这时写进线程的别的东西都留着。

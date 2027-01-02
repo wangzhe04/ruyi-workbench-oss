@@ -482,11 +482,14 @@ function progressWritten(id, now, writer) {
 }
 const sessionTaskOnDisk = new Map();   // sessionId -> 头上那个任务的 createdAt(没有任务 = '')。头只有本进程写,所以不用读盘就知道
 // 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。带回调时在写链内发布结果，写入错误交给调用方。
-function changeSessionHead(sessionId, change, onCommit) {
+function changeSessionHead(sessionId, change, onCommit, mayChange) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
-    if (!head || typeof head !== 'object' || head.id != null && head.id !== sid || sessionSaveIsTombstoned(head) || change(head) === false) return false;   // that of another one, or deleted meanwhile: its file goes, and does not come back
+    if (!head || typeof head !== 'object' || head.id != null && head.id !== sid) return false;
+    // A permission check belongs inside the write chain. It must not wait for another write to this session.
+    if (mayChange && !await mayChange()) return false;
+    if (sessionSaveIsTombstoned(head) || change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     try { await writeSessionHead(sid, JSON.stringify(head, null, 2)); } finally { bumpSessionDiskWriteSeq(sid); }
     progressWritten(sid, ProgressLedger.look(head));
@@ -1004,6 +1007,21 @@ Object.defineProperty(sessionBodyPerfStats, 'stateEntries', { enumerable: true, 
 function sessionLineHash(line) {
   sessionBodyPerfStats.lineHashes++;
   return crypto.createHash('sha1').update(line).digest('hex').slice(0, 16);
+}
+
+// A protocol user row can also carry a notification, a relay or an automatic continuation.
+// Use its provenance, never an apparent label in the text, to decide who spoke.
+function conversationSpeaker(row) {
+  if (row?.role !== 'user') return row?.role;
+  const origin = row.meta?.origin;
+  if (origin === 'agent_message') return 'peer';
+  if (origin === 'agent_wake') return 'system';
+  if (row.source === 'mission-driver' || row.source === 'steward' || origin && origin !== 'external-owner') return 'steward';
+  return 'user';
+}
+function steerPrefix(row, note = '') {
+  const speaker = conversationSpeaker(row?.role ? row : { role: 'user', meta: row?.meta });
+  return '[' + (speaker === 'steward' ? '管家' : '用户') + '插话' + (note ? ',' + note : '') + '] ';
 }
 
 // ── perf(前端长会话):展示消息的【前缀戳】与增量取(GET /api/sessions/:id?fromIndex=N&prefixStamp=S)──────────────

@@ -1779,7 +1779,9 @@ function appendDisplayMessagesToProviderHistory(session, start) {
       if (m.nativeQuestionId && m.unheard === 'maybe') continue;   // only the person can repeat an uncertain answer
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: (m.unheard === 'maybe' ? maybeGiven('[用户插话] ') : '') + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      const prefix = m.unheard === 'maybe' ? maybeGiven(steerPrefix(m)) : m.steered && conversationSpeaker(m) === 'steward' ? steerPrefix(m) : '';
+      const meta = conversationSpeaker(m) === 'steward' && !m.meta?.origin ? { ...m.meta, origin: m.source } : m.meta;
+      session.providerHistory.push({ role: 'user', content: prefix + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(meta ? { meta } : {}) });
     } else if (m.steward?.quiet && session.providerHistory.at(-1)?.meta?.origin === 'inbox') {
       session.providerHistory.pop();   // 170-8:管家那边什么都没发生的定时巡检(13q)。撤回之后从对话重建时,几天的巡检不整段搬回来
     } else if (m.role === 'assistant') {

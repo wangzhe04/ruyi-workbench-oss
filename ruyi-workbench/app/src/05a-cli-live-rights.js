@@ -239,7 +239,7 @@ function followClaudeRights(host, { began, wanted, write, onMissed, onTaken, che
 //   maybe     a request was made around the same moment, or nobody knows when.
 // When it makes a request it says so ("requesting") if it streams its answers. Otherwise that was somewhere between the last result of a tool, or the start of the run, and the answer.
 const CLAUDE_TAKES_MS = 2000, MAYBE_GIVEN = '可能已经给过你一次,照它做过的就不要再做';
-const maybeGiven = text => text.replace(/^\[(用户插话|编排者插话)\]/, `[$1,${MAYBE_GIVEN}]`);
+const maybeGiven = text => text.replace(/^\[(用户插话|管家插话|编排者插话)\]/, `[$1,${MAYBE_GIVEN}]`);
 // again: what the program before this one was given and has not certainly read. It waits like everything that is said before the first message (05 followClaudeTurn first).
 // A word: { envelope, row (in the thread), steerId, at (0: not written yet), state, doubt (a program before this one may have had it) }.
 function claudePutIn(again = []) {

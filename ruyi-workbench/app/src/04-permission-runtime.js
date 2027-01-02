@@ -4426,7 +4426,7 @@ function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file 
     if (!content && !files) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     content = [content, files].filter(Boolean).join('\n');
-    const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
+    const label = m.role === 'system' ? 'system-context-management' : conversationSpeaker(m);
     const row = `<${label}>\n${content}\n</${label}>`;
     if (chars + row.length > CLAUDE_RECOVERY_HISTORY_CHARS) { omitted = true; break; }
     rows.unshift(row);

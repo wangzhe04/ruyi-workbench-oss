@@ -592,7 +592,8 @@ function expiredAttachmentDrain() {
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   const { functionBlock } = require('../lib/source-slice');
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
-  return vm.runInNewContext('(' + functionBlock(source, 'drainSteerQueue') + ')', {
+  const store = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
+  return vm.runInNewContext(functionBlock(store, 'conversationSpeaker') + '\n' + functionBlock(store, 'steerPrefix') + '\n(' + functionBlock(source, 'drainSteerQueue') + ')', {
     buildAttachmentPrompt() { throw new Error('expired'); }, nowIso: () => '', logEvent() {},
   });
 }

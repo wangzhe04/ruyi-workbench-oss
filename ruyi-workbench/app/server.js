@@ -13751,11 +13751,14 @@ function progressWritten(id, now, writer) {
 }
 const sessionTaskOnDisk = new Map();   // sessionId -> 头上那个任务的 createdAt(没有任务 = '')。头只有本进程写,所以不用读盘就知道
 // 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。带回调时在写链内发布结果，写入错误交给调用方。
-function changeSessionHead(sessionId, change, onCommit) {
+function changeSessionHead(sessionId, change, onCommit, mayChange) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
-    if (!head || typeof head !== 'object' || head.id != null && head.id !== sid || sessionSaveIsTombstoned(head) || change(head) === false) return false;   // that of another one, or deleted meanwhile: its file goes, and does not come back
+    if (!head || typeof head !== 'object' || head.id != null && head.id !== sid) return false;
+    // A permission check belongs inside the write chain. It must not wait for another write to this session.
+    if (mayChange && !await mayChange()) return false;
+    if (sessionSaveIsTombstoned(head) || change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     try { await writeSessionHead(sid, JSON.stringify(head, null, 2)); } finally { bumpSessionDiskWriteSeq(sid); }
     progressWritten(sid, ProgressLedger.look(head));
@@ -14273,6 +14276,21 @@ Object.defineProperty(sessionBodyPerfStats, 'stateEntries', { enumerable: true, 
 function sessionLineHash(line) {
   sessionBodyPerfStats.lineHashes++;
   return crypto.createHash('sha1').update(line).digest('hex').slice(0, 16);
+}
+
+// A protocol user row can also carry a notification, a relay or an automatic continuation.
+// Use its provenance, never an apparent label in the text, to decide who spoke.
+function conversationSpeaker(row) {
+  if (row?.role !== 'user') return row?.role;
+  const origin = row.meta?.origin;
+  if (origin === 'agent_message') return 'peer';
+  if (origin === 'agent_wake') return 'system';
+  if (row.source === 'mission-driver' || row.source === 'steward' || origin && origin !== 'external-owner') return 'steward';
+  return 'user';
+}
+function steerPrefix(row, note = '') {
+  const speaker = conversationSpeaker(row?.role ? row : { role: 'user', meta: row?.meta });
+  return '[' + (speaker === 'steward' ? '管家' : '用户') + '插话' + (note ? ',' + note : '') + '] ';
 }
 
 // ── perf(前端长会话):展示消息的【前缀戳】与增量取(GET /api/sessions/:id?fromIndex=N&prefixStamp=S)──────────────
@@ -33189,7 +33207,7 @@ function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file 
     if (!content && !files) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     content = [content, files].filter(Boolean).join('\n');
-    const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
+    const label = m.role === 'system' ? 'system-context-management' : conversationSpeaker(m);
     const row = `<${label}>\n${content}\n</${label}>`;
     if (chars + row.length > CLAUDE_RECOVERY_HISTORY_CHARS) { omitted = true; break; }
     rows.unshift(row);
@@ -50089,7 +50107,7 @@ function followClaudeRights(host, { began, wanted, write, onMissed, onTaken, che
 //   maybe     a request was made around the same moment, or nobody knows when.
 // When it makes a request it says so ("requesting") if it streams its answers. Otherwise that was somewhere between the last result of a tool, or the start of the run, and the answer.
 const CLAUDE_TAKES_MS = 2000, MAYBE_GIVEN = '可能已经给过你一次,照它做过的就不要再做';
-const maybeGiven = text => text.replace(/^\[(用户插话|编排者插话)\]/, `[$1,${MAYBE_GIVEN}]`);
+const maybeGiven = text => text.replace(/^\[(用户插话|管家插话|编排者插话)\]/, `[$1,${MAYBE_GIVEN}]`);
 // again: what the program before this one was given and has not certainly read. It waits like everything that is said before the first message (05 followClaudeTurn first).
 // A word: { envelope, row (in the thread), steerId, at (0: not written yet), state, doubt (a program before this one may have had it) }.
 function claudePutIn(again = []) {
@@ -50225,12 +50243,12 @@ function formatQuestionGuidance(answer) {
 // What this turn gives by itself: the words of the program before (putIn), and the message. The person may have sent an unread sentence anew: then the message is that sentence, and it is not said twice.
 const filesOf = row => JSON.stringify((row.attachments || []).map(file => file?.id || file?.path || file?.name));
 function unheardWords(session, slashCommand, { putIn = [], ...sent } = {}) {
-  const same = row => row.content === sent.message && filesOf(row) === filesOf(sent);
+  const same = row => row.content === sent.message && conversationSpeaker(row) === conversationSpeaker({ role: 'user', meta: sent.messageMeta }) && filesOf(row) === filesOf(sent);
   const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard && !putIn.some(word => word.row === row)
     && (!row.nativeQuestionId || row.unheard === true || same(row)));
   const text = rows.filter(row => !same(row)).map(row =>
     row.nativeQuestionId ? formatQuestionGuidance(row) + '\n\n' :
-    `[用户插话,${row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN}] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
+    steerPrefix(row, row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN) + `${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
   return { rows, was: new Map(rows.map(row => [row, row.unheard])), text };
 }
 // Before the program gets them, and (told false) when it did not start after all. 只改标记:页面这时写进线程的别的东西都留着。
@@ -50595,7 +50613,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const heard = unheardWords(session, slashCommand, { message, attachments, putIn: _putIn }), basePrompt = `${heard.text}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
+  const heard = unheardWords(session, slashCommand, { message, messageMeta, attachments, putIn: _putIn }), basePrompt = `${heard.text}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -63930,7 +63948,7 @@ const MEMORY_PROJECT_ONLY_RE = /(?:(?:这个|本|当前|该)(?:项目|仓库?|�
 // 自动续跑,都以 user 行落在对话里,却不是他说的:不能当成「用户说过以后都这样」。绑定账号从外面发来的(external-owner)是他说的。
 // 插话也是他说的,但属于已经在跑的那个诉求,不单独算一条。
 function memoryUsersWords(m) {
-  return !!m && m.role === 'user' && !m.steered && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+  return conversationSpeaker(m) === 'user' && !m.steered;
 }
 // 最近 limit 条(新→旧)用户自己说的话的原文。
 function memoryRecentUserTexts(session, limit = 3) {
@@ -64439,7 +64457,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered && m.meta?.origin !== 'steward' || memoryUsersWords(m) ? '用户' : '管家') : '');
+    const role = m?.role === 'assistant' ? 'AI' : m?.role === 'user' ? (conversationSpeaker(m) === 'user' ? '用户' : '管家') : '';
     if (!role) return '';
     return role + ': ' + await PrivacyGateway.excerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
   }))).filter(Boolean).join('\n');
@@ -73868,7 +73886,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
 // v0.8-S7: drain the steering queue at a SAFE injection point (§4 A3). Called ONLY at the iteration
 // boundary (loop top, before the next API call). A steer is a plain user string queued by /api/steer
 // while this turn is live. For each queued item we:
-//   • push a `[用户插话] <text>` user message into providerHistory — this is legal ONLY at a boundary
+//   • append the speaker and text to providerHistory — this is legal ONLY at a boundary
 //     where the previous assistant/tool block is COMPLETE AND CONTIGUOUS (an assistant.tool_calls message
 //     followed immediately by all its role:'tool' replies, nothing wedged between). The loop top satisfies
 //     that: it runs after `continue`, which followed the full tool batch + its tool messages. Draining
@@ -73899,11 +73917,11 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
         try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
         catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
       }
-      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments) + work;
+      const prompt = steerPrefix(text) + t + buildAttachmentPrompt(attachments) + work;
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)' + work;
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = steerPrefix(text) + t + '\n(随这句话来的附件没有读到)' + work;
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
@@ -80744,7 +80762,9 @@ function appendDisplayMessagesToProviderHistory(session, start) {
       if (m.nativeQuestionId && m.unheard === 'maybe') continue;   // only the person can repeat an uncertain answer
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: (m.unheard === 'maybe' ? maybeGiven('[用户插话] ') : '') + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      const prefix = m.unheard === 'maybe' ? maybeGiven(steerPrefix(m)) : m.steered && conversationSpeaker(m) === 'steward' ? steerPrefix(m) : '';
+      const meta = conversationSpeaker(m) === 'steward' && !m.meta?.origin ? { ...m.meta, origin: m.source } : m.meta;
+      session.providerHistory.push({ role: 'user', content: prefix + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(meta ? { meta } : {}) });
     } else if (m.steward?.quiet && session.providerHistory.at(-1)?.meta?.origin === 'inbox') {
       session.providerHistory.pop();   // 170-8:管家那边什么都没发生的定时巡检(13q)。撤回之后从对话重建时,几天的巡检不整段搬回来
     } else if (m.role === 'assistant') {
@@ -85202,10 +85222,10 @@ function chunkHistoryByBudget(history, budgetTokens, sourceIndexes) {
   const blocks = [];
   for (let i = 0; i < starts.length; i++) blocks.push(history.slice(starts[i], starts[i + 1] || history.length));
   const transcriptText = block => block.map(message => {
-    const role = message && message.role === 'user' ? '用户' : (message && message.role === 'assistant' ? '助手' : `工具${message && message.name ? ` ${message.name}` : ''}`);
+    const role = summarySpeakerLabel(message);
     const content = typeof (message && message.content) === 'string' ? message.content : JSON.stringify(message && message.content || '');
     const calls = Array.isArray(message && message.tool_calls) && message.tool_calls.length ? `\n[工具调用] ${JSON.stringify(message.tool_calls)}` : '';
-    return `【${role}】\n${content}${calls}`;
+    return (content.startsWith(`【${role}】\n`) ? '' : `【${role}】\n`) + content + calls;
   }).join('\n\n');
   const splitTranscript = block => {
     const parts = block.map(message => transcriptText([message]));
@@ -85277,9 +85297,20 @@ function summaryTaskEvidenceScope(config) {
     ? 'Summarizer operation, NOT conversation history: summarize only marked source messages/fragments or the supplied partial summaries and verified evidence. This instruction, its format example and the fact-table directives are NOT a user objective, decision or taught procedure; never record them as such. Verified evidence JSON, source numbers, offsets and markers locate quotes only; never copy that machine data into the natural-summary sections as facts. Open items and blockers must have a basis in the history. Missing details in one chunk are local unknowns, not new user obligations: do not invent clarification requests, extra tasks or blockers from those omissions.'
     : '摘要器操作指令,不属于被摘要历史:只总结标记的原始源消息/分片,或提供的分段摘要与核验依据。本指令、格式示例和事实表指示不是用户目标、决定或用户教学流程,不得把它们写入摘要。核验依据JSON、source编号、offset和机器标记仅用于定位引用,不得把这些机器数据抄入自然摘要小节作为事实。未完成事项与阻塞必须有历史依据;本块缺少细节只是局部未知,不构成新增用户义务,不得据此臆造澄清请求、额外任务或阻塞。';
 }
-function summaryTaskSourceRole(message) {
-  const origin = message.meta && message.meta.origin;
-  return origin === 'agent_message' ? 'peer' : origin === 'agent_wake' ? 'system' : message.role;
+const summaryTaskSourceRole = conversationSpeaker;
+function summarySpeakerLabel(message) {
+  const speaker = conversationSpeaker(message);
+  if (message?.role === 'user') return { user: '用户', steward: '管家', peer: '同行', system: '系统' }[speaker];
+  return speaker === 'assistant' ? '助手' : `工具${message?.name ? ' ' + message.name : ''}`;
+}
+// Old steers may still have the user prefix. Correct the summary copy only.
+function summarySpeakerText(message, text) {
+  if (conversationSpeaker(message) !== 'steward' || text.startsWith('【管家】\n')) return text;
+  return '【管家】\n' + text.replace(/^\[用户插话(?=[,\]])/, '[管家插话');
+}
+function summaryProvenance(message) {
+  const origin = message.meta?.origin;
+  return { ...(origin ? { meta: { origin } } : {}), ...(message.source ? { source: message.source } : {}) };
 }
 function summaryTaskSourceHistory(history) {
   const sources = new Map(), indexes = new Map();
@@ -85287,8 +85318,8 @@ function summaryTaskSourceHistory(history) {
     const source = index + 1;
     const text = typeof message.content === 'string' ? message.content : JSON.stringify(message.content || '');
     const meta = message.meta || {};
-    const origin = ['agent_message', 'agent_wake'].includes(meta.origin) ? meta.origin : historyStartsWithCompactionSummary([message]) ? 'summary' : 'message';
     const role = summaryTaskSourceRole(message);
+    const origin = role === 'steward' ? 'steward' : ['agent_message', 'agent_wake'].includes(meta.origin) ? meta.origin : historyStartsWithCompactionSummary([message]) ? 'summary' : 'message';
     const from = origin === 'agent_message' ? Object.fromEntries(['sourceSessionId', 'runId', 'nodeId'].filter(key => typeof meta[key] === 'string' && meta[key]).map(key => [key, meta[key]])) : null;
     sources.set(source, { source, role, origin, text, ...(from && Object.keys(from).length ? { from } : {}) });
     const tagged = { ...message, content: `[source ${source}; role=${role}; origin=${origin}]\n` + text };
@@ -85372,7 +85403,7 @@ function summaryTranscript(history) {
     }
     if (role === 'tool') body = '[工具结果 ' + (tool_call_id || '') + ']\n' + body;
     if (role === 'system' || role === 'developer') body = '[历史系统消息]\n' + body;
-    return { role, content: VisualPipeline.mediaText(body) || '[空消息]', ...(meta ? { meta } : {}) };
+    return { role, content: summarySpeakerText(message, VisualPipeline.mediaText(body) || '[空消息]'), ...(message.source ? { source: message.source } : {}), ...(meta ? { meta } : {}) };
   });
 }
 
@@ -85785,6 +85816,19 @@ const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, memoryTaken: true, error
 const summaryRequestBuilders = new WeakMap();
 // 这一回合里试过、没成的会话(模型去调工具、漏节、请求失败):同一回合不再为它多付一次。
 const prefixSummaryRefused = new WeakSet();
+// Preserve the cached prefix byte for byte. Identify the steward's turns in the appended instruction.
+function summarySpeakerNote(history, upto, en) {
+  const turns = [];
+  let number = 0;
+  for (const row of history.slice(0, upto)) {
+    if (row?.role !== 'user') continue;
+    number++;
+    if (conversationSpeaker(row) === 'steward') turns.push(number);
+  }
+  if (!turns.length) return '';
+  return en ? '\nCounting user messages from 1, the steward wrote messages ' + turns.join(', ') + '. Do not treat these as the person’s words or consent.'
+    : '\n按 user 消息从 1 开始数，第 ' + turns.join('、') + ' 条是管家说的，不能算作用户的原话或授权。';
+}
 // 自动压缩的摘要接着上一次请求往下问。修前每次都把历史改写成纯文本另发一遍,服务商一个字都命中不了缓存:1M 窗口、12 万 token 的
 // 历史,同一份摘要要多付近一倍。模型看到的也是原样的工具往来,不是压平的转写。
 // 返回 null = 拼不出同一个前缀;返回 ok:false = 发了但不能用(已付的用量在 usage 里)。两种都由调用方退回 providerSummaryCall。
@@ -85802,7 +85846,7 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
       : '\n写在 <workbench-memory…> 几段里的是工作台记忆,每一轮都会重新给,不要写进摘要。');
   const memory = await ThreadMemoryHooks.forSummary?.(session, history);
   memory?.view(history);
-  const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
+  const prepared = await summaryRequestBuilders.get(session)({ instruction: instruction + summarySpeakerNote(history, upto, en), upto });
   if (!prepared) return null;
   const assertRequest = () => { memory?.check(); if (prepared.moved?.()) throw new Error(SUMMARY_MEMORY_TAKEN.error); };   // it has the prompt in it, with the memories that stand there
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
@@ -85889,7 +85933,7 @@ function compactHistoryFromSession(session) {
       if (encoded) content += `\n\n[Ruyi 本轮操作证据]\n${encoded.slice(0, privacySummarySliceEnd(encoded, 0, 12000))}`;
     }
     if (!content) continue;
-    out.push({ role: message.role, content });
+    out.push({ role: message.role, content: summarySpeakerText(message, content), ...summaryProvenance(message) });
   }
   return out;
 }
@@ -86016,13 +86060,13 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       const tool_calls = message.role === 'assistant' && Array.isArray(message.toolCalls) ? message.toolCalls.map((call, index) => ({
         id: 'compact-source-' + index, type: 'function', function: { name: String(call && call.name || ''), arguments: JSON.stringify(call && call.input !== undefined ? call.input : {}) },
       })) : [];
-      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot); slot.source = message.source;
+      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot); slot.provenance = summaryProvenance(message);
     }
     const owner = {}; PrivacyGateway.bindHostHistory(owner, sourceRows);
     const protectedRows = await PrivacyGateway.protectHostHistory(owner, sourceRows);
     compactSource = { messages: protectedRows.map((row, index) => {
       const slot = slots[index], parts = Array.isArray(row.content) ? row.content : [{ text: String(row.content || '') }];
-      const next = { role: row.role, content: String(parts[0]?.text || ''), source: slot.source };
+      const next = { role: row.role, content: String(parts[0]?.text || ''), ...slot.provenance };
       if (slot.attachments.length && Array.isArray(row.content)) next.attachments = slot.attachments.map(at => ({ path: String(parts[at]?.text || '') }));
       if (slot.summary !== undefined && Array.isArray(row.content)) {
         const text = String(parts[slot.summary]?.text || '');
@@ -86287,7 +86331,7 @@ function compactionTaskText(message) {
     const end = goal && sections.find(section => section.pos > goal.pos);
     text = goal ? body.slice(goal.pos, end ? end.pos : body.length).trim() : body.split('\n\n' + COMPACTION_TOOL_INDEX_HEADER)[0].slice(0, 1200);
   }
-  return text;
+  return summarySpeakerText(message, text);
 }
 // ── 压缩摘要后附的「已执行工具调用」机器索引 ──────────────────────────────────────────────────────────────
 // 2026-10(用户转来的本机 agent 评估):L2 摘要是五节自然语言,写不写工具清单由摘要模型定;被摘要掉的那段历史里「调过什么、
@@ -86450,7 +86494,7 @@ function compactionQuote(clean, cap) {
   } while (quote.length > cap && span > 0);
   return quote;
 }
-const compactionSaidByPerson = m => m?.role === 'user' && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+const compactionSaidByPerson = m => conversationSpeaker(m) === 'user';
 
 // 170-1:管家的对话压缩多少次,用户对它说过的话都原文留住。修前只保证第一句和最近八句里的三段,中途交代的「周五前别动这条线程」
 // 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、归档走的
@@ -86466,7 +86510,7 @@ async function stewardWordsKept(plan, session, signal) {
     const m = session.messages[i];
     if (!compactionSaidByPerson(m) || typeof m.content !== 'string' || !m.content.trim() || seen.has(m.content)) continue;
     seen.add(m.content);
-    const start = (m.steered ? '[用户插话] ' : '') + m.content;
+    const start = (m.steered ? steerPrefix(m) : '') + m.content;
     if (!shown.some(body => body === start || body.startsWith(start + '\n\n'))) said.push(m);
   }
   let left = STEWARD_WORDS_CHARS, both = Math.floor(plan.budget * 0.1), wanted = 0;
@@ -86563,14 +86607,14 @@ const CompactionPlan = (() => {
       ? first.content.split(COMPACTION_QUOTE_HEADER)[1]?.split('\n\n')[0]?.split('\n') || [] : [];
     const textOf = m => typeof m.content === 'string' ? m.content : m.content?.[0]?.text;
     const end = kept.length ? plan.boundary : history.length;
-    const users = history.filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'));
+    const users = history.filter(compactionSaidByPerson);
     for (let i = session.messages.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
       const m = session.messages[i];
       if (!compactionSaidByPerson(m)) continue;
       seen++;
       const text = m.content;
       if (typeof text !== 'string' || !text.trim() || candidates.some(item => item.text === text)) continue;
-      const prefix = (m.steered ? '[用户插话] ' : '') + text;
+      const prefix = (m.steered ? steerPrefix(m) : '') + text;
       const row = users.findLast(entry => {
         const body = textOf(entry);
         return body === prefix || body?.startsWith(prefix + '\n\n');
@@ -87434,6 +87478,9 @@ async function checkTurnTarget(loadedSession, body, storedConfig) {
     if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   }
 }
+function resetTurnWakes(id) {
+  agentWakeChain.delete(id); commandWakeChain.delete(id); agentWakeSuppressed.delete(id); dropAgentWakeRetry(id);
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -87580,7 +87627,8 @@ async function runSessionTurn(input) {
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
-  if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
+  const guarded = source === 'steward' && typeof body.checkStewardStart === 'function';
+  if (source !== AGENT_WAKE_SOURCE && !guarded) resetTurnWakes(session.id);
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`
@@ -87711,8 +87759,7 @@ async function runSessionTurn(input) {
   };
   recordSessionExecutionOwner(session.id, settleEntry);
   ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || previousOwner?.spoken || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
-  let turnError = '';
-  let privacySettingsResult = null;
+  let turnError = '', privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,
   // 这个变量恒为 null,收尾的 release 是一次 if 判空 —— runSessionTurn 的既有路径逐字节不变。
   let stewardSlot = null;
@@ -87791,9 +87838,7 @@ async function runSessionTurn(input) {
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
-      if (stewardSlot && stewardSlot.granted === false) {
-        throw Object.assign(new Error('回合在排队时被取消'), { code: 'STEWARD_TURN_CANCELLED' });
-      }
+      if (stewardSlot?.granted === false) throw Object.assign(new Error('回合在排队时被取消'), { code: 'STEWARD_TURN_CANCELLED' });
     }
     assertSessionExecutionOwner(session.id, settleEntry);
     if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
@@ -87806,7 +87851,10 @@ async function runSessionTurn(input) {
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
       const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider) ?? (session.id === STEWARD_SESSION_ID && config.stewardProviderId && EffortLevels.ofRole(config, 'steward') || undefined);   // the steward's own level counts when he has a model of his own (Settings, who uses which model)
+      const refusal = !driverAuto && guarded && await body.checkStewardStart();
       assertSessionExecutionOwner(session.id, settleEntry);
+      if (refusal) throw Object.assign(new Error(refusal.message), { stewardRefusal: refusal });
+      if (!driverAuto && guarded) { resetTurnWakes(session.id); body.stewardAdmitted(); }
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
@@ -87843,6 +87891,7 @@ async function runSessionTurn(input) {
         isAlive: () => !disconnectHandled && !finished && !turnStopped && !settleEntry.cancelRequested && !settleEntry.noMore, ownsSession: () => turnSettlers.get(session.id) === settleEntry, executionOwner: settleEntry });
     }
   } catch (err) {
+    if (err?.stewardRefusal) return { stewardRefusal: err.stewardRefusal };
     // 116h:排队中被取消 -> 与「被 /api/stop 停掉」同一条语义(process/stopped),不是错误信封。
     // 还在发送前的准备里就被停掉或被下一条消息顶掉:准备步骤各自抛出自己的中止错误(memory_semantic.aborted 等)。这是「已停止」,
     // 修前那串内部代码直接显示给用户,或者一个收尾事件都没有。
@@ -87914,9 +87963,7 @@ async function runSessionTurn(input) {
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。
     //   ② 补写没东西可写才起名:此刻主回合已经收工、有助手回复,概括更准(150 U6:这是唯一的一次机会,
     //      模型回了但不是合法名字就放弃,只有端点没回话才退避重试)。
-    if (briefSettleCandidate) {
-      void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
-    }
+    if (briefSettleCandidate && (!guarded || session.turnSeq > settleEntry.turnSeqAtStart)) void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
   }
   return {
     ok: !turnError,
@@ -107389,7 +107436,7 @@ function createTurnInput({ session, config, provider, message, fullPrompt, messa
     const imageBatchStart = withImages ? session.providerHistory.length : null;
     // For text input prune before appending. New image parts must be present when pruning an image batch.
     const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
-    session.providerHistory.push({ role: 'user', content, ...(messageMeta ? { meta: messageMeta } : {}) });
+    session.providerHistory.push({ role: 'user', content, ...(driverAuto ? { meta: { origin: 'mission-driver' } } : messageMeta ? { meta: messageMeta } : {}) });
     return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
   }
   return { reverts, history, append };
@@ -112593,7 +112640,7 @@ async function steerAttachments(raw) {
   return out;
 }
 function normalizeSteerText(value) {
-  return String(value || '').trim().replace(/^(?:\[用户插话\]\s*)+/, '').trim();
+  return String(value || '').trim().replace(/^(?:\[(?:用户|管家)插话\]\s*)+/, '').trim();
 }
 async function steerSessionCore(input) {
   const o = (input && typeof input === 'object') ? input : {};
@@ -112628,7 +112675,7 @@ async function steerSessionCore(input) {
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if ((attachments.length || meta) && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
-    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
+    const envelope = buildUserEnvelope(steerPrefix({ meta }) + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
     if (VisualPipeline.hasImageAttachment(attachments)) {
       const parts = await VisualPipeline.buildUserContentParts(envelope.message.content[0].text, attachments);
       envelope.message.content = parts.map(part => part.type === 'image_url'
@@ -120938,26 +120985,28 @@ function stewardLaunchTurn(input, tool) {
   // origin:'inbox' 同一个机制)。修前 thread_new 的委托书、thread_continue 的递话、quick_ask 的问题落在线程里都是一条
   // 没有任何标记的 role:'user' 消息,于是 steward_memory_write 的来源校验(13l stewardSourceUserTexts)分不出
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
-  // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
-  // input 里调用方自己给的 messageMeta 优先(目前没有)。
+  // 两个引擎都接 messageMeta。修订交付时沿用调用方给的来源。
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
   // 用户对管家开口说的话,由管家转到线程里,在那条线程里也还是说出来的。
   const meta = input.byUser === true ? input.messageMeta : { ...(input.messageMeta || { origin: 'steward', tool: String(tool || '') }), ...(StewardHooks.currentTurnSpoken?.() ? { spoken: true } : {}) };
-  const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
+  // The session event reserves a place. For unattended relays only the engine admission confirms delivery.
+  const admitted = () => { DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID); tell(own); };
+  const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, stewardAdmitted: input.checkStewardStart && admitted, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
-      if (input.byUser !== true) DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID);      // 13by: 「停」 was said while he was still at it
       own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
       } : null;
       // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
       // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
-      if (input.byUser !== true || !own) tell(own);
+      if (input.checkStewardStart) return;
+      if (input.byUser !== true) admitted();
+      else if (!own) tell(null);
       else { const late = setTimeout(() => { if (!earlyError) tell(own); }, 1500); if (late.unref) late.unref(); }
-    } else if (own && !told) { if (event && event.type === 'error') earlyError = true; else if (!earlyError) tell(own); }
+    } else if (input.byUser === true && own && !told) { if (event && event.type === 'error') earlyError = true; else if (!earlyError) tell(own); }
   } });
   // 已经当场告诉用户「没递进去」的,不改上一回合的账(与在工作台里发一句没发成相同);回过「已送达」的必须留下一笔,否则那句话没了也没人知道。
   const refusedInPerson = () => input.byUser === true && !(told && told.value);
@@ -120973,6 +121022,8 @@ function stewardLaunchTurn(input, tool) {
       if (!refusedInPerson() && !isModelRefusal(error) && !(error?.code === 'DELIVERY_CHANGED' && !input.expectedDelivery)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
+    if (result?.stewardRefusal) return result;
+    if (input.checkStewardStart && !told && result?.stopped && !result.ran) return { stewardRefusal: stewardTargetStopped(launchSid) };
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
     if (earlyError) {
       // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
@@ -121355,9 +121406,22 @@ async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where }
   const owner = turnOutcomePending.get(sessionId), head = await stewardReadSessionHead(sessionId);
   if (!head?.id) return { stops: stewardFail('not_found', `thread ${sessionId} not found`) };
   const notMine = stewardNotHandedOver(head, sessionId, ctx?.selfServe === true && stewardWatchOf(head) === false ? { ...ctx, selfServe: false } : ctx); if (notMine) return { stops: notMine };   // what the program does for him by itself has looked before (13p), and not since
-  const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
-  if (which) return { stops: stewardFail('propose_required', stewardStoppedRefusal(which), { reason: 'target_stopped', sessionId, ...(runId ? { runId } : {}), ...where, stopped: which }) };
+  const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || !runId && agentWakeSuppressed.has(sessionId) || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
+  if (which) return { stops: stewardTargetStopped(sessionId, which, { ...(runId ? { runId } : {}), ...where }) };
   return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };
+}
+function stewardTargetStopped(sessionId, stopped = 'thread', where = {}) {
+  return stewardFail('propose_required', stewardStoppedRefusal(stopped), { reason: 'target_stopped', sessionId, ...where, stopped });
+}
+function stewardTurnChanged(sessionId) {
+  return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
+}
+function stewardStartGuard(sessionId, ctx, expectedTurnSeq) {
+  if (expectedTurnSeq === undefined) return {};
+  return { expectedTurnSeq, async checkStewardStart() {
+    const now = await stewardThreadStandsStill(sessionId, ctx);
+    return now.stops || (now.turnSeq !== expectedTurnSeq ? stewardTurnChanged(sessionId) : null);
+  } };
 }
 // 结构化拒绝:那道提问 / 权限正摆在用户面前,这一道由他自己答。错误码沿用 'seated_by_user'(行动流水与既有
 // 消费者认它),与 propose_required 那一族一样带 `reason`,事后能分清「管家没做」的两种原因。
@@ -121594,14 +121658,15 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
       const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...(now.turnSeq === undefined ? {} : { expectedTurnSeq: now.turnSeq }),
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
         const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
+        if (failed?.stewardRefusal) return failed.stewardRefusal;
         if (noModel) return noModel;
-        if (failed?.code === 'DELIVERY_CHANGED' && !revision) return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
+        if (failed?.code === 'DELIVERY_CHANGED' && !revision) return stewardTurnChanged(sessionId);
         if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
@@ -132821,14 +132886,15 @@ const threadMemorySeen = thread => Object.assign(applyThreadMemory(thread), { me
 // Then in the turn that runs. rev: the revision the change was made from; if the thread has another one by now, nothing is changed. A whole list needs it.
 // whole: all of them or none. since (memoryPlanSince): if one of these notes was written over or is gone by now, nothing is changed either. registry: the library, read just before. Gives { ok, results: [what 00e says to each], at, session: the thread after it } or
 // { ok: false, refused }.
-async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since } = {}) {
+async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since, check } = {}) {
   const at = nowIso(), library = memoryLibraryFor(registry, cwd); let results = null, refused = '', fresh = null;
   try { const stored = await changeSessionHead(sessionId, head => {
     fresh = { ...head, ...cleanThreadMemory(head) }; if ((rev === undefined ? changes.some(change => change.act === 'list') : threadMemoryRev(fresh) !== rev) || since && memoryPlanMoved(since, changes)) { refused = 'thread_changed'; return false; }
     let some = false; results = changes.map(change => { const outcome = changeThreadMemory(fresh, { at, ...change }, library); if (outcome.fields && putThreadMemory(fresh, outcome.fields)) some = true; return outcome; });
     refused = whole && results.find(row => row.refused)?.refused || ''; if (!some || refused) return false;
     putThreadMemory(head, fresh); return true;
-  }, () => { threadMemoryStored.set(sessionId, cleanThreadMemory(fresh)); applyThreadMemory(activeChildren.get(sessionId)?.session); threadMemorySeen(fresh); });
+  }, () => { threadMemoryStored.set(sessionId, cleanThreadMemory(fresh)); applyThreadMemory(activeChildren.get(sessionId)?.session); threadMemorySeen(fresh); },
+  check && (async () => { if (!await check()) return true; refused = 'ask_first'; return false; }));
   if (refused || !results) return { ok: false, refused: refused || 'not_found' };
   if (!stored) return { ok: true, results, at, session: null }; } catch (error) { if (error?.code === 'ENOENT') return { ok: false, refused: 'not_found' }; throw error; }
   RUYI_EVENTS.emit('thread.memory', { sessionId, rev: threadMemoryRev(fresh) });
@@ -133003,8 +133069,8 @@ async function stewardImplThreadMemories(args, ctx, config) {
 }
 
 // Stores the steps of a plan. Gives { given, takenBack, skipped, session, at }.
-async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false } = {}) {
-  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : {}) }), given = [], takenBack = [], skipped = [];
+async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false, check } = {}) {
+  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : { check }) }), given = [], takenBack = [], skipped = [];
   steps.forEach((step, i) => {
     const outcome = done.ok ? done.results[i] : { refused: pressed && done.refused !== 'not_found' ? 'changed_since_shown' : done.refused };
     if (!outcome.fields) skipped.push(stewardMemorySkipped(step.entry.id, outcome.refused || 'not_changed')); else (step.act === 'give' ? given : takenBack).push({ id: step.entry.id, says: step.says });
@@ -133041,8 +133107,10 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   const not = pressed ? null : await stewardMemoryNeedsPerson(plan.steps, { sessionId: session.id, quote: args.userQuote ?? '' }, ctx, config);
   if (not) return stewardFail('propose_required', not.reason === 'read_from_outside' ? '你刚读过外部内容,改线程的记忆要用户按按钮:按钮会逐条写出来。把它交给他,不要重试' : '改一条已有线程的记忆要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为按钮交给他,不要重试',
     { reason: 'confirm_required', ...(not.unanswered ? { unanswered: true } : {}), askable: ctx?.trigger === 'user' && not.reason !== 'read_from_outside', sessionId: session.id });
-  const late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config); if (late) return late;
-  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after, at } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }), skipped = [...plan.skipped, ...kept];
+  let late;
+  const check = async () => (late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config));
+  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after, at } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check }), skipped = [...plan.skipped, ...kept];
+  if (late) return late;
   if (!given.length && !takenBack.length) return kept.some(row => row.reason === 'changed_since_shown') ? stewardFail('memory_changed', STEWARD_MEMORY_CHANGED, { sessionId: session.id }) : stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
   const auto = !pressed && stewardMemoryFreely(ctx, config).free;
   const undoRef = { kind: 'thread_memory', sessionId: session.id, before, ...(auto ? stewardMemoryGifts(after, plan.steps, at, config) : {}) };
@@ -133089,9 +133157,8 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     if (!plan.steps.length || not) return out;
     out.store = async () => {
       out.store = async () => {};
-      if (!pressed && await stewardMemoryNoLonger(ctx, config)) { none('ask_first'); return; }
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
-      const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
+      const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check: () => stewardMemoryNoLonger(ctx, config) }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);
       if (pressed && !done.given.length) { none('changed_since_shown'); return stale(); }
       if (done.given.length) out.undo = async () => {

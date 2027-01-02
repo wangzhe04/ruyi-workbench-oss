@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 214,
-    "providedSymbols": 6696,
-    "requiredSymbols": 6928,
+    "providedSymbols": 6706,
+    "requiredSymbols": 6939,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2221,6 +2221,7 @@
         "compactMemoryCheckForMessage",
         "completeMission",
         "confirmNativeAnswer",
+        "conversationSpeaker",
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
@@ -2623,6 +2624,7 @@
         "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
+        "steerPrefix",
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
         "stopSessionForDeletion",
@@ -5192,6 +5194,13 @@
           "symbol": "WorkDataJournals",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -8154,6 +8163,13 @@
       "requires": [
         {
           "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -8162,6 +8178,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -11522,6 +11545,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "folderProbe",
           "kinds": [
             "call"
@@ -14151,6 +14181,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -17138,6 +17175,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "folderSilent",
           "kinds": [
             "call"
@@ -17216,6 +17260,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -19332,6 +19383,7 @@
         "rehydrateObservation",
         "rememberObservationSnapshot",
         "renderSessionNotesMarkdown",
+        "resetTurnWakes",
         "resolveCompactionProvider",
         "resolveContextWindow",
         "resolveSummaryCallPolicy",
@@ -19373,12 +19425,16 @@
         "summaryPromptIsEnglish",
         "summaryPromptWithGuidance",
         "summaryProse",
+        "summaryProvenance",
         "summaryRegexEscape",
         "summaryRequestBuilders",
         "summarySectionLocations",
         "summarySingleShotCap",
         "summarySingleShotReserveTokens",
         "summarySourceText",
+        "summarySpeakerLabel",
+        "summarySpeakerNote",
+        "summarySpeakerText",
         "summaryStopSignal",
         "summaryStoppedResult",
         "summaryTaskEvidenceDirective",
@@ -19822,6 +19878,14 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "createSession",
           "kinds": [
             "call"
@@ -19970,6 +20034,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -30161,6 +30232,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "workspaceBaselinePathKey",
           "kinds": [
             "call"
@@ -34014,10 +34092,13 @@
         "stewardResolveAnswerBasis",
         "stewardResolveThreadCwd",
         "stewardSkillWorkspace",
+        "stewardStartGuard",
+        "stewardTargetStopped",
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
         "stewardThreadStandsStill",
         "stewardTriggerOf",
+        "stewardTurnChanged",
         "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
@@ -34825,6 +34906,13 @@
           "symbol": "stewardThreadLastRunIncomplete",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "agentWakeSuppressed",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -58460,6 +58548,7 @@
       "from": "04-permission-runtime.js",
       "to": "02-session-store.js",
       "symbols": [
+        "conversationSpeaker",
         "registerIntervention",
         "settleIntervention"
       ],
@@ -60326,8 +60415,10 @@
       "from": "05b-cli-turn-prep.js",
       "to": "02-session-store.js",
       "symbols": [
+        "conversationSpeaker",
         "loadSession",
         "mutateSession",
+        "steerPrefix",
         "wordsWereRead"
       ],
       "direction": "backward"
@@ -60718,6 +60809,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
+        "conversationSpeaker",
         "folderProbe",
         "folderSilent",
         "loadSession",
@@ -61476,7 +61568,8 @@
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
         "saveSession",
-        "settleIntervention"
+        "settleIntervention",
+        "steerPrefix"
       ],
       "direction": "backward"
     },
@@ -62328,6 +62421,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "captureTurnFolders",
+        "conversationSpeaker",
         "folderSilent",
         "journalRevertNoticesAck",
         "journalRevertNoticesPeek",
@@ -62340,6 +62434,7 @@
         "sessionHeadIsWorkDataError",
         "sessionSaveIsTombstoned",
         "settleIntervention",
+        "steerPrefix",
         "workspaceBaselinePathKey"
       ],
       "direction": "backward"
@@ -63059,6 +63154,7 @@
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
         "ThreadHooks",
+        "conversationSpeaker",
         "createSession",
         "createSessionFullTextSource",
         "journalBytesAdjust",
@@ -63080,6 +63176,7 @@
         "sessionMessagesStamp",
         "sessionObjectIsStale",
         "sessionSaveIsTombstoned",
+        "steerPrefix",
         "toolImageSessionTag",
         "withJournalWriteLock",
         "withLiveChoices",
@@ -67425,6 +67522,7 @@
         "readSessionRouteHead",
         "rewindSession",
         "saveSession",
+        "steerPrefix",
         "workspaceBaselinePathKey"
       ],
       "direction": "backward"
@@ -71418,6 +71516,7 @@
       "from": "13k-steward-threads.js",
       "to": "10-context-governance.js",
       "symbols": [
+        "agentWakeSuppressed",
         "runSessionTurn"
       ],
       "direction": "backward"
