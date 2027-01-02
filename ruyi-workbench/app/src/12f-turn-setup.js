@@ -49,7 +49,7 @@ function createTurnInput({ session, config, provider, message, fullPrompt, messa
     const imageBatchStart = withImages ? session.providerHistory.length : null;
     // For text input prune before appending. New image parts must be present when pruning an image batch.
     const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
-    session.providerHistory.push({ role: 'user', content, ...(driverAuto ? { meta: { origin: 'mission-driver' } } : messageMeta ? { meta: messageMeta } : {}) });
+    session.providerHistory.push({ role: 'user', content, ...(driverAuto && !messageMeta?.origin ? { meta: { ...messageMeta, origin: 'mission-driver' } } : messageMeta ? { meta: messageMeta } : {}) });
     return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
   }
   return { reverts, history, append };
