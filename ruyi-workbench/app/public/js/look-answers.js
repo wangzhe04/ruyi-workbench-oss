@@ -223,6 +223,7 @@ let seen = new WeakMap();
 export function quietLive(main) {
   if (!box || !main) return;
   const count = kind => main.getElementsByClassName(kind), card = count('narrative-mission')[0], goals = card?.goals, parts = partsOf(main), was = seen.get(main), all = count('tool-card'), ends = [card, all[0], all[all.length - 1]];   // a turn that is seen as snapshots loses its first steps
+  liveRefusals(main, count('state-denied'));
   const now = JSON.stringify([parts.length, all.length, count('err').length, count('running').length]);
   for (const kind of ['tool-group', 'narrative-process-group']) for (const fold of count(kind)) {
     const n = fold.lastElementChild.getElementsByClassName('tool-card').length, words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess'), head = fold.firstElementChild;
@@ -441,10 +442,64 @@ function presentFiles(card, bar, moves, state = {}) {
 
 // Restore the direct children before takeOver matches them and removes old nodes.
 export function releaseMessage(row) {
+  clearLiveRefusals(row.querySelector?.(':scope > .msg-main'));
   const settle = leaving.get(row)?.();
   dressed.get(row)?.();
   dressed.delete(row);
   settle?.();
+}
+
+// A streaming turn and its snapshots replace individual cards. Keep them in their slots.
+const liveGroups = new WeakMap();
+function clearLiveRefusals(main) {
+  liveGroups.get(main)?.back();
+  liveGroups.delete(main);
+}
+function liveRefusals(main, denied) {
+  const was = liveGroups.get(main);
+  if (!was && denied.length < 2 || was && was.nodes.length === denied.length && was.nodes.every((node, i) => node === denied[i])) return;
+  clearLiveRefusals(main);
+  if (denied.length < 2) return;
+  const moves = createMoves();
+  liveGroups.set(main, { nodes: Array.from(denied), back: moves.back });
+  foldRefusals(main, moves, true);
+}
+function liveDisclosure(moves, nodes, words) {
+  const first = nodes[0], button = moves.add(el('button', 'look-word look-live-refusals', words), first, first.firstChild);
+  button.type = 'button';
+  const show = open => {
+    button.setAttribute('aria-expanded', String(open));
+    for (const node of nodes) if (open) node.removeAttribute('data-look-refused'); else node.setAttribute('data-look-refused', '');
+  };
+  show(false);
+  moves.listen(button, 'click', () => show(button.getAttribute('aria-expanded') !== 'true'));
+  moves.later(() => show(true));
+}
+
+// A stored permission may only name the tool. When its call stands just before it in
+// the process list, compare that input too. Never group across words or another action.
+function foldRefusals(main, moves, live = false) {
+  const parts = flat(partsOf(main)), runs = [];
+  let previous = '', call;
+  for (const [i, node] of parts.entries()) {
+    const segment = node.refusal;
+    if (node.matches('.tool-card') && node.call?.name && parts[i + 1]?.refusal?.toolName === node.call.name) { call = node.call; continue; }
+    if (!segment) { previous = ''; call = null; continue; }
+    const key = JSON.stringify([segment.toolName, segment.tier, segment.jobKind, segment.note, segment.input ?? segment.command ?? segment.toolInput ?? call?.input ?? call?.inputPreview, node.textContent]);
+    if (key !== previous) runs.push([]);
+    runs.at(-1).push(node);
+    previous = key; call = null;
+  }
+  for (const nodes of runs) {
+    if (nodes.length < 2) continue;
+    const first = nodes[0], title = first.querySelector('.narrative-state-title').textContent;
+    const label = first.refusal.note === 'permission prompt timed out' ? 'look.timeouts' : 'look.refusals';
+    const words = title + ' · ' + t(label, { n: nodes.length });
+    if (live) { liveDisclosure(moves, nodes, words); continue; }
+    const group = moves.add(el('details', 'look-refusals'), first.parentNode, first);
+    group.append(el('summary', '', words));
+    for (const node of nodes) moves.move(node, group);
+  }
 }
 
 function answered(main, moves) {
@@ -457,6 +512,7 @@ export function presentMessage(row, interrupted = false, scroll) {
   if (!box || row?.parentElement !== box || dressed.has(row) || !row.matches('.message')) return;
   const main = row.querySelector(':scope > .msg-main');
   if (!main) return;
+  clearLiveRefusals(main);
   const bar = main.querySelector(':scope > .msg-actions');
   scroll?.keepPlace();
   const moves = createMoves();
@@ -464,7 +520,7 @@ export function presentMessage(row, interrupted = false, scroll) {
   if (bar) actions(main, bar, moves);
   if (row.matches('.assistant')) {
     interrupted ||= Boolean(row.dataset.live || brokeOff(main));
-    processLine(main, moves, interrupted); answered(main, moves);
+    processLine(main, moves, interrupted); answered(main, moves); foldRefusals(main, moves);
     if (!interrupted) leadSentence(main, moves);
     const card = main.querySelector(':scope > .turn-summary');
     if (card) presentFiles(card, bar, moves, operations.get(card));

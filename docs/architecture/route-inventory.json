@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-02T03:19:13.763Z",
+  "generatedAt": "2027-01-02T05:11:28.464Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -5454,6 +5454,7 @@
         "dev-harness\\unit\\search-broken-thread.test.js",
         "dev-harness\\unit\\second-folder.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
+        "dev-harness\\unit\\skill-project-shadow.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-drawer-reads.test.js",
@@ -5891,6 +5892,7 @@
         "dev-harness\\unit\\search-broken-thread.test.js",
         "dev-harness\\unit\\second-folder.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
+        "dev-harness\\unit\\skill-project-shadow.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-drawer-reads.test.js",
@@ -5954,7 +5956,9 @@
         "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.browser.e2e.js",
-        "dev-harness\\second-folder.e2e.js"
+        "dev-harness\\second-folder.e2e.js",
+        "dev-harness\\unit\\new-task.test.js",
+        "dev-harness\\unit\\second-folder.test.js"
       ]
     },
     {

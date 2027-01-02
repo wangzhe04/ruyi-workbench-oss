@@ -1,6 +1,6 @@
 'use strict';
 import { isNextLook, LOOK_EVENT } from './look.js';
-import { openLookSettings } from './look-settings.js';
+import { watchSettingsLook } from './look-settings.js';
 import { helpersItem, SIDE_DRAWER, sideLiesOver } from './look-talk.js'; import { onSight } from './beside.js';
 import { providerModels, bindModelSelect, modelName, enabledServices, serviceName } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
@@ -871,8 +871,8 @@ function openModal(id) {
   bd.classList.remove('hidden');
   if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
     fillSettings();
-    if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus, patch => saveConfigPartial(patch), later => closeModal(id, later));
-    else { switchSettingsTab(state._settingsTab || 'basic'); void refreshSettingsStatus(); }
+    watchSettingsLook(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus, patch => saveConfigPartial(patch), later => closeModal(id, later));
+    if (!isNextLook()) { switchSettingsTab(state._settingsTab || 'basic'); void refreshSettingsStatus(); }
   }
   const panel = bd.querySelector('.modal, .palette');
   // 打开者若已把焦点放进弹层（如左栏「定时任务」直达某一段），就不再抢回页首第一个控件——抢回会把滚动拽回顶部。

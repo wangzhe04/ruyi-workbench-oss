@@ -54,17 +54,24 @@ async function foldedWarnings() {
   const { presentMessage, releaseMessage } = await import('/js/look-answers.js');
   const { createChatRenderPrimitives } = await import('/js/chat-render-primitives.js');
   const { createSessionExperienceDomain } = await import('/js/session-experience.js');
+  const { createStateCards } = await import('/js/turn-pieces.js');   // before the cards are made: the one with a conflict opens itself a moment later
   const { toolCard } = createChatRenderPrimitives({ el, icon, t, tCount, humanizeToolName: name => name });
   const row = el('article', 'message assistant'), main = el('div', 'msg-main');
   const conflict = toolCard({ name: 'powershell', result: { folderNote: { files: ['draft.txt'] } } });
   const cached = toolCard({ name: 'web_fetch', result: { fromCache: true } });
   const refused = toolCard({ name: 'powershell', isError: true, result: { ok: false } });
+  const { narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName: () => 'Run' });
+  for (let i = 0; i < 3; i++) main.append(narrativeSemanticCard({ type: 'permission', status: 'denied', toolName: 'run', requestId: 'r' + i, note: 'denied by user', input: { command: 'list' } }));
   main.append(conflict.d, cached.d, refused.d, createSessionExperienceDomain().turnSummaryCard({ commands: 2 }));
   row.append(main);
   document.getElementById('messages').append(row);
   try {
     presentMessage(row);
     await Promise.resolve();
+    const fold = main.querySelector('.look-refusals'), shown = () => [...main.querySelectorAll('.narrative-permission')].filter(node => node.checkVisibility());   // what a closed fold holds has its boxes all the same
+    if (shown().length || !fold?.innerText.includes(t('look.refusals', { n: 3 }))) return false;
+    fold.querySelector('summary').click();
+    if (shown().length !== 3) return false;
     const warning = conflict.d.querySelector('[data-folder-note]').textContent;
     return !conflict.d.getClientRects().length && !cached.d.getClientRects().length
       && main.innerText.includes(warning) && main.innerText.includes(cached.staleHost.textContent)

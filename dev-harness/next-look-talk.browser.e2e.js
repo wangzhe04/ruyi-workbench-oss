@@ -128,7 +128,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
       ok(measure.width === Math.min(368, width - 16) && measure.trigger === 32 && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
         measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 32) && measure.pressed === chosen && ratio >= 4.5 &&
         measure.modelScope === words[running ? 'look.model.scopeNext' : 'look.model.scope'] &&
-        measure.title === words['modelMenu.thinkingEffort'] && measure.names.join() === 'Low,High,Max',
+        measure.title === words['look.think.label'] + (chosen ? '' : ' · ' + words['provider.reasoningEffort.default']) && measure.names.join() === 'Low,High,Max',
       `D1a ${width} ${locale} ${theme} effort menu, contrast ${ratio.toFixed(2)} (${JSON.stringify(measure)})`);
     };
     for (const locale of ['zh-CN', 'en-US']) for (const theme of ['light', 'dark']) {

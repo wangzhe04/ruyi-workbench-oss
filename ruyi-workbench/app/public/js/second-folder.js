@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { popover } from './popover.js';
-import { choicesMade, ownPlace } from './new-task.js';
+import { choicesMade, chooseForTask, keepChoices, ownPlace, taskChoices, choosing, NEW_TASK } from './new-task.js';
 
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false,
   pickWorkspace = () => {}, newSession = async () => null, making = () => null, removeSession = async () => {}, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
@@ -37,7 +37,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     const id = here(), mine = ++seq;
     if (id !== shown) { shown = id; asked?.(); draw([]); }
     else draw(folders);
-    if (!id) return;
+    if (!id) return draw(taskChoices()?.folders || []);
     let answer = null;
     try { answer = await api('/api/session/second-folder?' + new URLSearchParams({ sessionId: id })); } catch { return; /* what stands there stays */ }
     if (mine === seq && here() === id) draw(answer.folders || (answer.folder ? [answer.folder] : []));
@@ -46,7 +46,14 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   const soon = () => { timer ||= setTimeout(() => { timer = 0; void refresh(); }, 150); };
   // Everything is about the thread it was pressed for; its answer is only shown if that thread is still open.
   async function act(action, view, node, id = here()) {
-    if (!id) return null;
+    if (!id) {
+      const owner = chooseForTask(); if (!owner) return null;
+      held = holds();
+      const work = editing.then(() => editDraft(owner, action, view, node));
+      editing = work.catch(() => null);
+      choosing(NEW_TASK, work.then(answer => answer && !answer.refused?.length));
+      return work;
+    }
     held = holds();   // a button that cannot be pressed loses the keyboard
     if (node) node.disabled = true;
     try {
@@ -68,6 +75,28 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       held = '';
     }
   }
+  // Each successful change replaces the handle. Two quick removals must use successive handles.
+  let editing = Promise.resolve();
+  async function editDraft(task, action, view, node) {
+    if (node) node.disabled = true;
+    const { draft, cwd } = task;
+    try {
+      const answer = await api('/api/session/second-folder', { method: 'POST', body: JSON.stringify({ action, path: view?.path, draft: draft || '', cwd: cwd || (state.chosenWorkspace === state.config?.defaultWorkspace && state.chosenWorkspace) || '' }) });
+      if (answer.cancelled || !answer.draft) return answer.cancelled ? null : answer;
+      Object.assign(task, { draft: answer.draft, folders: answer.folders, ...(answer.cwd && cwd === task.cwd ? { cwd: answer.cwd } : {}) }); keepChoices();
+      if (taskChoices() !== task) return answer;
+      draw(task.folders); if (answer.cwd) moved();
+      if (action === 'remove') toast(t('secondFolder.removed', { name: view.name }));
+      return answer;
+    } catch (error) {
+      const { params } = apiErrorInfo(error);
+      if (params?.expired) { delete task.draft; delete task.folders; keepChoices(); if (taskChoices() === task) draw([]); }
+      report([[params.path, apiErrText(error)].filter(Boolean).join(' · ')]);
+      return null;
+    }
+    finally { if (node) { node.disabled = false; if (held && document.activeElement === document.body && node.isConnected) node.focus(); } held = ''; }
+  }
+
   // The thread was made for the folders, and there are none: it goes again, unless the person wrote or chose something for it meanwhile.
   async function dropUnused({ id, updatedAt }, choices) {
     const untouched = () => here() === id && choicesMade() === choices && empty() && !state.attachments?.length && !state.uploading && !document.getElementById('promptInput')?.value.trim();
@@ -81,7 +110,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     picking = true;
     let unused = null, choices = 0;
     try {
-      if (!thread) {
+      if (!thread && (!taskChoices() || making())) {
         const shared = Boolean(making()); choices = choicesMade(); const made = await newSession();   // shared: something else has asked for it already, a model perhaps, and needs it with or without folders
         if (!made || here() !== made.id) return;
         thread = made.id; if (!shared) unused = made;
@@ -107,7 +136,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   const holds = () => (host?.contains(document.activeElement) ? document.activeElement.dataset.folderAction || '' : '');
   const empty = () => !state.streaming && !state.currentSession?.turnSeq && !state.currentSession?.messages?.length;
   function draw(list) {
-    const cwd = state.currentSession?.cwd || state.config?.defaultWorkspace || '';
+    const cwd = state.currentSession?.cwd || taskChoices()?.cwd || state.config?.defaultWorkspace || '';
     const now = JSON.stringify([here(), cwd, list, t('secondFolder.add')]);
     folders = list;
     if (host?.firstChild) host.firstChild.disabled = Boolean(state.streaming);   // a turn that begins or ends draws nothing anew: the explanation would close under the hand
@@ -190,7 +219,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     node.onclick = () => { close(); void add(); };
     return node;
   }
-  for (const name of ['ruyi:thread-shown', 'ruyi:thread-gone']) globalThis.document?.addEventListener(name, () => void refresh());
+  for (const name of ['ruyi:thread-shown', 'ruyi:thread-gone', 'ruyi:task-folders-expired']) globalThis.document?.addEventListener(name, () => void refresh());
   // Another page can have changed it, or the folder is gone: asked again when the person comes back to this page.
   globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   globalThis.document?.addEventListener(CONFIG_CHANGED_EVENT, soon);

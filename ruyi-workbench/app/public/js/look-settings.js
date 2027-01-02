@@ -32,7 +32,7 @@ const write = (node, value) => { if (node.textContent !== value) node.textConten
 
 // A push carries only a few settings. If it arrives during a read, that read can still have
 // the old values. Keep one more read queued, even if a local save also finishes in between.
-function followSettings(visit, page, search, onWritten, refresh) {
+function followSettings(visit, page, search, onWritten, refresh, resume) {
   let busy = false, again = false, closed = false, timer;
   const notice = el('div', 'look-settings-notice'), message = el('span'), retry = button('', () => read());
   notice.hidden = true; message.setAttribute('role', 'status');
@@ -53,7 +53,7 @@ function followSettings(visit, page, search, onWritten, refresh) {
   if (onWritten) visit.later(onWritten(() => { clearTimeout(timer); timer = setTimeout(() => read(true), 250); }));
   visit.later(() => { closed = true; clearTimeout(timer); });
   visit.listen(window, 'i18n:change', translate);
-  translate(); void read();
+  translate(); if (!resume) void read();
 }
 
 function land(node) {
@@ -68,8 +68,19 @@ function land(node) {
 }
 
 // A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
+// Follow the same visit across look changes. The original panel and its inputs stay mounted.
+export function watchSettingsLook(modal, ...args) {
+  const enter = () => {
+    if (isNextLook() && !modal.classList.contains('has-look')) openLookSettings(modal, ...args, true);
+  };
+  document.addEventListener(LOOK_EVENT, enter);
+  modal.addEventListener('ruyi:modalclosed', () => document.removeEventListener(LOOK_EVENT, enter), { once: true });
+  if (isNextLook()) openLookSettings(modal, ...args);
+}
+
 // Only immediate controls travel to a line. Restore them before looking up a field or navigating.
-export function openLookSettings(modal, state, switchTab, onWritten, refresh, save, close) {
+export function openLookSettings(modal, state, switchTab, onWritten, refresh, save, close, resume = false) {
+  const position = resume && $('settingsBody').scrollTop;
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
@@ -287,11 +298,12 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
   later(() => { fold(); modal.classList.remove('look-overview'); });
   listen(document, LOOK_EVENT, () => {
     if (isNextLook()) return;
-    const wasHome = overview();
+    const wasHome = overview(), position = body.scrollTop;
     visit.back();
     if (wasHome) { switchTab('basic'); tabButton('basic').focus(); }
+    else body.scrollTop = position;
   });
   listen(modal, 'ruyi:modalclosed', visit.back);
-  home(false);
-  if (refresh) followSettings(visit, page, search, onWritten, refresh);
+  if (resume) { repaint(); body.scrollTop = position; } else home(false);
+  if (refresh) followSettings(visit, page, search, onWritten, refresh, resume);
 }

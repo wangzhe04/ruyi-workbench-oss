@@ -1,7 +1,7 @@
 'use strict';
 
 // EC-D：技能、命令、Playbook 与记忆库领域。
-import { state } from './state.js'; import { choosing, draftId, threadForTask } from './new-task.js';
+import { state } from './state.js'; import { chooseForTask, taskChoices } from './new-task.js';
 import { api, apiErrorInfo } from './net.js';
 import { followPendingListing } from './boot-failure.js';
 import { apiErrorSentence } from './api-error-i18n.js';   // 起草时没有模型可用的那两句
@@ -319,7 +319,7 @@ function createToggleQueue(render, projectKey = () => '') {
 const skillToggles = createToggleQueue(() => { renderSkillList(); updateSkillBadge(); });
 // P2-2: session.skills 元素为 {id, source}(或旧裸字符串);统一取出 id 列表。
 function enabledSkillIds() {
-  const arr = (state.currentSession && Array.isArray(state.currentSession.skills)) ? state.currentSession.skills : [];
+  const arr = state.currentSession?.skills || taskChoices()?.skills; if (!Array.isArray(arr)) return [];
   return arr.map(x => (typeof x === 'string' ? x : (x && x.id))).filter(Boolean);
 }
 function residentSkillEntries() {
@@ -485,9 +485,8 @@ function buildGhostRow(id) {
 }
 // P3-6: 移除一个失效技能 —— 从启用集里剔除该 id 并落盘(服务端只保留注册表里存在的技能,失效 id 自然被清)。
 async function removeGhostSkill(id) {
-  const session = state.currentSession;
-  if (!session) return;
-  const next = enabledSkillIds().filter(x => x !== id);
+  const session = state.currentSession, next = enabledSkillIds().filter(x => x !== id);
+  if (!session) { if (chooseForTask({ skills: next })) { renderSkillList(); updateSkillBadge(); } return; }
   try {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(x => ({ id: x, source: '' }));
@@ -681,10 +680,10 @@ function buildPlaybookRow(s, i) {
   return it;
 }
 // 启用/停用一个技能:更新 session.skills 并 POST 落盘。不限个数;不可用技能拒启用。
-// With a thread the choice is in the queue before this returns: a message sent right after it waits for it. A new task gets its thread first, and the message waits for that.
+// A first message waits for this queue too. The server checks the selection in the chosen workspace.
 function toggleSkill(entry) {
-  const queue = thread => { if (thread) skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session)); else toast(t('skills.toast.selectSession'), 'err'); return Boolean(thread); };
-  if (state.currentSession) queue(state.currentSession); else choosing(draftId(), threadForTask().then(thread => queue(thread) && skillToggles.settled()));
+  if (!state.currentSession && !taskChoices()) return toast(t('skills.toast.selectSession'), 'err');
+  skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
 }
 async function doToggleSkill(entry, session) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)
@@ -693,6 +692,7 @@ async function doToggleSkill(entry, session) {
   let next;
   if (on) next = cur.filter(x => x !== entry.id);
   else next = cur.concat(entry.id);
+  if (!session) return chooseForTask({ skills: next }) ? null : false;
   try {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(id => ({ id, source: '' }));

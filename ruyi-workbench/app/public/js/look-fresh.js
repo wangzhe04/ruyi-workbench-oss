@@ -1,6 +1,7 @@
 'use strict';
 
 import { el, workspaceKey } from './util.js';
+import { taskChoices } from './new-task.js';
 import { folderName } from './folder-names.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
@@ -45,7 +46,7 @@ const focusOn = (page, at) => { if (at) [...page.querySelectorAll('button')].fin
 export function freshPage(own) {
   const stood = globalThis.document?.activeElement?.closest?.('.look-fresh') ? keyOf(document.activeElement) : asked;   // the page before this one had the keyboard: this one keeps it
   last = own; const { state, open, choose, ready } = own, first = own.first?.();
-  const { sessions, config, currentSession } = state, here = currentSession?.id, current = currentSession?.cwd || config?.defaultWorkspace || '';
+  const { sessions, config, currentSession } = state, here = currentSession?.id, current = currentSession?.cwd || taskChoices()?.cwd || config?.defaultWorkspace || '';
   const page = el('div', 'empty-state look-fresh'), rows = ownLast(sessions, here), places = (sessions || []).map(one => one.cwd), list = el('div', 'look-fresh-list'), foot = el('div', 'look-fresh-foot');
   page.append(el('h2', '', t('look.fresh.ask'))); if (first) page.append(first);
   for (const row of rows) {

@@ -12,6 +12,7 @@ import { delivery, sameFiles } from './words-in-flight.js';
 import { changesFrom, steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
 import { stepFrom } from './turn-pieces.js';
 import { getLocale } from './i18n.js';
+import { apiErrorInfo } from './net.js';
 
 // 这句话正在发给眼前这条线程：若同时有一条新线程在建，它不该跟过去（composer-drafts.js）。
 function announceComposerTaken() { try { document.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 没有文档事件的宿主 */ } }
@@ -830,7 +831,7 @@ export function createChatStreamRuntime(deps = {}) {
       // await 期间换了会话:这句话是对着原来那条会话打的,不能发进新打开的这条。不发、不清输入框,由用户决定。
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
       if (!state.currentSession) {
-        const created = await newSession().catch(e => { toast(apiErrText(e), 'err'); return null; });
+        const created = await newSession().catch(e => { toast([apiErrorInfo(e).params?.path, apiErrText(e)].filter(Boolean).join(' · '), 'err'); return null; });   // which of its folders
         if (!created || state.currentSession?.id !== created.id) return;
         home = belongsTo(created.id, { typed, composer, tray, draft, words, trayGoesTo });
       }

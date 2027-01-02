@@ -204,6 +204,81 @@ function followNeedsYes(body) {
     throw Object.assign(new Error(`following the default means '${goes}' now, which asks less than this thread does; it requires an explicit confirm:true`), { code: 'permission.confirm_required', permissionMode: goes });
   };
 }
+async function checkThreadChoices(body) {
+  if (body && Object.hasOwn(body, 'threadEffort')) {
+    if (!validThreadEffort(body.threadEffort)) return apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400);
+    if (!(await readConfig()).newLook) return apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409);
+  }
+  // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
+  // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
+  //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
+  //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
+  //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
+  //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
+  //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
+  //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
+  if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
+    const requested = body.permissionMode == null ? '' : String(body.permissionMode);
+    if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
+      return apiFailure('session.invalid_permission_mode', { permissionMode: requested, allowed: PERMISSION_MODES },
+        `permissionMode must be one of ${PERMISSION_MODES.join('/')}, or null/"" to follow the global default`, 400);
+    }
+    if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested) && body.confirm !== true) {
+      return apiFailure('permission.confirm_required', { permissionMode: requested },
+        'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409);
+    }
+    if (!requested) await readConfig();   // followNeedsYes asks what the process has at hand
+  }
+}
+async function recordThreadChoices(session, body) {
+  let effortDefaultSaved;
+  if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+    if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+    current.lastThreadEffort = body.threadEffort;
+  }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
+  const patchedConfig = await readConfig();
+  // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
+  if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
+    logEvent({
+      kind: 'session', source: 'permission_mode', sessionId: session.id,
+      permissionMode: sessionMeta(session).permissionMode,
+      effectivePermissionMode: resolvePermissionMode({ session, config: patchedConfig }),
+      confirmed: body.confirm === true,
+    });
+  }
+  return { patchedConfig, effortDefaultSaved };
+}
+
+// Only a blank user task can have staged choices. Validate before openThread publishes anything.
+async function openPageTask(res, { cwd, title, task }) {
+  runnableAgentCli(task.engineRoute?.engine === 'openai' ? '' : task.engineRoute?.agentCliType);
+  const invalid = await checkThreadChoices(task);
+  if (invalid) return send(res, invalid);
+  if (cwd && typeof cwd === 'string') {
+    // One in the network may be the folder of a thread (the settings know such folders, 03 remoteUncDenial). It is not looked for here: that would call its host.
+    const local = path.isAbsolute(cwd) && await privacyInspectLocalPath(cwd).then(() => true, () => false);
+    if (!path.isAbsolute(cwd) || local && !await fsp.stat(cwd).then(stat => stat.isDirectory(), () => false))
+      return send(res, apiFailure('second_folder.gone', { path: cwd }, 'Choose a folder', 409));
+  }
+  const open = attach => openThread({ by: 'user', title, cwd, engineRoute: task.engineRoute, threadEffort: task.threadEffort, async shape(made) {
+    if (Array.isArray(task.skills) && task.skills.length) {
+      made.skills = await ThreadHooks.requestedSkills(made, task.skills);
+      const names = task.skills.filter(id => !made.skills.some(one => one.id === id)).join(', ');   // chosen for another folder, perhaps
+      if (names) throw apiFailure('skills.not_here', { names }, 'not available in this folder: ' + names, 409);
+    }
+    if (task.permissionMode) made.permissionMode = String(task.permissionMode);
+    if (task.engineRoute) made.engineRouteScope = 'thread';
+    if (attach) await attach(made);
+  } });
+  let session;
+  try { session = task.draft ? await ThreadHooks.claimFolders(task.draft, open) : await open(); }
+  catch (error) { if (error?.status === 409 && error.body) return send(res, error); throw error; }
+  if (task.engineRoute) void rememberLastUsedEngineRoute(session.engineRoute, null, { ifNoneChosen: true, chosen: true });
+  tellThreadChoices(session, task);
+  const { effortDefaultSaved } = await recordThreadChoices(session, task);
+  return send(res, json({ ok: true, session, effortDefaultSaved }));
+}
+
 async function handleSessionApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/composer-drafts') {
     const result = await composerDrafts(await readJsonBody(req));
@@ -251,6 +326,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // A conversation that comes back from a file keeps what it must not be given to remember (00e): what was taken away from it, the list chosen by hand, "off". What
     // the file would give it beyond that - the pins - it does not get: whoever wrote the file would choose what goes along with every message.
     const kept = Array.isArray(messages) && messages.length && body.memory && typeof body.memory === 'object' ? { ...cleanThreadMemory(body.memory), memoryPins: undefined } : null;
+    if (body?.task && typeof body.task === 'object' && !messages) return openPageTask(res, body);
     const session = await openThread({ by: 'user', title, cwd, messages, engineRoute, ...(kept && (kept.memoriesExplicit || kept.memoryExclusions.length) ? { shape: made => { putThreadMemory(made, kept); } } : {}) });
     return send(res, json({ ok: true, session }));
   }
@@ -507,30 +583,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
-      if (body && Object.hasOwn(body, 'threadEffort')) {
-        if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
-        if (!(await readConfig()).newLook) return send(res, apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409));
-      }
-      // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
-      // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
-      //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
-      //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
-      //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
-      //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
-      //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
-      //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
-      if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
-        const requested = body.permissionMode == null ? '' : String(body.permissionMode);
-        if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
-          return send(res, apiFailure('session.invalid_permission_mode', { permissionMode: requested, allowed: PERMISSION_MODES },
-            `permissionMode must be one of ${PERMISSION_MODES.join('/')}, or null/"" to follow the global default`, 400));
-        }
-        if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested) && body.confirm !== true) {
-          return send(res, apiFailure('permission.confirm_required', { permissionMode: requested },
-            'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409));
-        }
-        if (!requested) await readConfig();   // followNeedsYes asks what the process has at hand
-      }
+      const invalid = await checkThreadChoices(body); if (invalid) return send(res, invalid);
       // 117z-E2b 提交②(27 号文 §11.21.7 债 ②):给线程开桌面工具是与「切全自动」同一道门的另一种口径 ——
       // 修前只有 permissionMode 要 confirm:true,`desktopTools:true` 直接过。严格只看 === true:false / null /
       // '' / 不带键都是收紧或清除,与 permissionMode 那条一样不需要确认。错误码沿用同一个,前端一处分支。
@@ -542,21 +595,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
-      let effortDefaultSaved;
-      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
-        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
-        current.lastThreadEffort = body.threadEffort;
-      }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
-      const patchedConfig = await readConfig();
-      // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
-      if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
-        logEvent({
-          kind: 'session', source: 'permission_mode', sessionId: id,
-          permissionMode: sessionMeta(session).permissionMode,
-          effectivePermissionMode: resolvePermissionMode({ session, config: patchedConfig }),
-          confirmed: body.confirm === true,
-        });
-      }
+      const { patchedConfig, effortDefaultSaved } = await recordThreadChoices(session, body);
       // 117z-E2b 提交②:桌面工具的会话级覆盖同样是安全面,照 permission_mode 那条的形状记一行
       //(哪条线程、写成了什么、是不是带 confirm 来的)。desktopTools 读的是落盘后的三态(true/false/null)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'desktopTools')) {

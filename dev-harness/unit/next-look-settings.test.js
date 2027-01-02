@@ -212,6 +212,29 @@ test('reopening Settings needs a fresh read even when the old visit has not fini
   finally { for (const finish of pending) finish(); nav.closeModal('settingsModal'); await page.wait(); }
 });
 
+test('an open panel changes look in place, keeping the field, scroll and one visit', async () => {
+  const { LOOK_EVENT } = await page.load('look.js'), { state } = await page.load('state.js');
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const modal = node('settingsModal'), root = document.documentElement, body = node('settingsBody'), field = node('workspaceAddInput');
+  const change = next => { if (next) root.setAttribute('data-look', 'next'); else root.removeAttribute('data-look'); page.fire(document, LOOK_EVENT); };
+  let filled = 0, reading = 0, follows = 0;
+  state.config = config; modal.classList.add('hidden'); root.removeAttribute('data-look');
+  const nav = createNavigationControlsDomain({ fillSettings: () => filled++, refreshStatus: async () => { reading++; }, onSettingsWritten: () => { follows++; return () => { follows--; }; } });
+  try {
+    nav.openModal('settingsModal'); nav.switchSettingsTab('basic');
+    field.focus(); page.fire(field, 'focusin'); page.type(field, 'unfinished'); body.scrollTop = 183;
+    for (const next of [true, false, true]) {
+      change(next); await page.wait();
+      assert.equal(modal.querySelectorAll('.look-settings').length, Number(next));
+      assert.equal(modal.classList.contains('look-overview'), false);
+      assert.ok(node('stab-basic').classList.contains('active'));
+      assert.equal(node('workspaceAddInput'), field); assert.equal(document.activeElement, field);
+      assert.deepEqual([body.scrollTop, field.value, filled, reading, follows], [183, 'unfinished', 1, 1, Number(next)]);
+    }
+  } finally { page.type(field, ''); nav.closeModal('settingsModal'); root.setAttribute('data-look', 'next'); }
+  assert.equal(follows, 0);
+});
+
 test('changing language while reading results and switching back to the original look keep focus in Settings', async () => {
   const { LOOK_EVENT } = await page.load('look.js');
   const modal = node('settingsModal'), root = document.documentElement;

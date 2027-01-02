@@ -16,7 +16,7 @@ import { followServices } from './model-catalog.js';
 import { createModelLine } from './model-choice.js';
 import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
 import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
-import { isNextLook } from './look.js'; import { NEW_TASK, choosing, newTaskOpen, threadForTask } from './new-task.js';
+import { isNextLook } from './look.js'; import { NEW_TASK, choosing, newTaskOpen, chooseForTask, taskChoices } from './new-task.js';
 // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ export function createThreadHead({
     tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
     late: () => byId('turnActivityBar')?.dataset.rights || '', cliRuns: () => ({ cli: true, openai: false })[byId('turnActivityBar')?.dataset.engine] ?? null, waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({
-    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras, offers: () => newTaskOpen() && NEW_TASK, make: threadForTask, choosing: (id, work) => (isNextLook() ? choosing(id, work) : work),
+    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras, offers: () => newTaskOpen() && NEW_TASK, stage: chooseForTask, choosing: (id, work) => (isNextLook() ? choosing(id, work) : work),
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
     noteSink: (text, kind) => toast(text, kind === 'err' ? 'err' : 'ok'),
     onChanged: session => {
@@ -354,7 +354,7 @@ export function createThreadHead({
     renderIdentity(row);
     renderStewardBand(row); paintTalk(row, another, row ? stewardThreadStateOf(row) : '', usedRoom); if (state?.config) modelLine.paint();
     const last = lastSaid.get(id); if (session && session !== fed && last && Date.now() - last.at < LATE_MS && String(session.updatedAt || '') <= last.updatedAt) put(session, last);
-    fed = session; chips.setSession(session);
+    fed = session; chips.setSession(session || taskChoices());
     // 128f-⑫（审计 C）：chip 上「跟随全局」那一档显示的是全局默认，设置页存完、引导向导存完（组合根 onEngineConfigChanged → 本函数）
     // 它就该换字。所有实例一起按当前配置重画（纯文本，零请求）。
     rerenderAllQuickSwitchChips();

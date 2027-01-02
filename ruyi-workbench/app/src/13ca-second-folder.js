@@ -12,12 +12,52 @@
 // path only says which folder of the list is meant (a page that knows one folder may leave it out while there is one). It never brings a new one: the
 // routes need the token of the page, but the token is no proof of a person: any program that this person runs on this computer can ask for it
 // (/api/bootstrap), so a command of a model could, too. What it could reach here is a window that asks the person, and what takes rights away.
+// A handle refers only to picker results in this process. No thread, disk entry or global
+// workspace permission exists while a task is being composed. Old handles fail closed.
+const folderDrafts = new Map();
+function rememberFolderDraft(head, previous) {
+  const key = crypto.randomUUID();
+  folderDrafts.delete(previous);
+  folderDrafts.set(key, { head, root: dataRoot() });
+  if (folderDrafts.size > 64) folderDrafts.delete(folderDrafts.keys().next().value);
+  return key;
+}
+function folderDraft(key) {
+  const entry = folderDrafts.get(key);
+  return entry?.root === dataRoot() && !entry.busy ? entry : null;
+}
+ThreadHooks.claimFolders = async function claimFolders(key, open) {
+  const entry = folderDraft(key);
+  if (!entry) throw apiFailure('second_folder.expired', { expired: true }, 'Choose the folders again', 409);
+  entry.busy = true;
+  try {
+    const result = await open(async session => {
+      const config = await readConfig(), head = entry.head;
+      if (head.pickedMain && session.cwd === head.cwd && (SecondFolder.objection(head.cwd, session, config, undefined, true) || fs.realpathSync.native(head.cwd) !== head.cwd))
+        throw apiFailure('second_folder.changed', { path: head.cwd }, 'Choose the folder again', 409);
+      await SecondFolder.acceptDraft(head, session, config);
+    });
+    folderDrafts.delete(key);
+    return result;
+  } finally { entry.busy = false; }
+};
+async function pendingFolderHead(body) {
+  const previous = folderDraft(body.draft)?.head;
+  if (body.draft && !previous || !body.draft && body.action !== 'add') return null;
+  const cwd = typeof body.cwd === 'string' && body.cwd || '';
+  return SecondFolder.preview({ cwd: cwd || (await readConfig()).defaultWorkspace || os.homedir(),
+    implicitWorkspace: !cwd, messages: [], pickedMain: !!previous?.pickedMain && previous.cwd === cwd }, previous);
+}
+
 let secondFolderWindow = false;
 ThreadHooks.secondFolder = async function secondFolder(req, res) {
   if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
   const body = req.method === 'GET' ? { sessionId: new URL(req.url, 'http://x').searchParams.get('sessionId') || '' } : await readJsonBody(req), id = safeSessionId(body?.sessionId);
-  if (!id) return send(res, apiSessionIdInvalid());
-  const thread = async () => { const head = await readSessionHeadResilient(id); return head && head.id === id && head.kind !== 'steward' && id !== STEWARD_SESSION_ID && !sessionSaveIsTombstoned(head) ? head : null; };
+  const draft = !id && req.method === 'POST' && typeof body?.draft === 'string';
+  if (!id && !draft) return send(res, apiSessionIdInvalid());
+  const pending = draft && await pendingFolderHead(body);
+  if (draft && !pending) return send(res, apiFailure('second_folder.expired', { expired: true }, 'Choose the folders again', 409));
+  const thread = async () => { if (draft) return pending; const head = await readSessionHeadResilient(id); return head && head.id === id && head.kind !== 'steward' && id !== STEWARD_SESSION_ID && !sessionSaveIsTombstoned(head) ? head : null; };
   let head = await thread();
   if (!head) return send(res, apiSessionNotFound());
   const empty = thread => !Number(thread.turnSeq) && !(thread.messages?.length ?? thread.messageCount) && !activeChildren.has(id) && !turnSettlers.has(id);
@@ -31,6 +71,12 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     const location = () => { try { return fs.realpathSync.native(name); } catch { return ''; } };
     const at = location();
     if (!at) return '';
+    if (draft) {
+      if (SecondFolder.objection(name, head, config, at, true)) return '';
+      Object.assign(head, { cwd: at, implicitWorkspace: false, pickedMain: true });
+      await SecondFolder.remove(head, name);
+      return at;
+    }
     const saved = await updateSessionMeta(id, { cwd: at }, { assertCurrent(current) {
       if (!empty(current) || current.cwd !== head.cwd || automatic && !current.implicitWorkspace
           || SecondFolder.objection(name, current, config, at, true) || location() !== at
@@ -42,6 +88,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     return saved.cwd;
   }
   const did = async (what, more) => {
+    if (draft) return reply({ draft: rememberFolderDraft(head, body.draft), ...more });
     ActivityHooks.record('you', 'second_folder', { sessionId: id, did: what });
     logEvent({ kind: 'second_folder', sessionId: id, did: what });
     RUYI_EVENTS.emit('thread.state', { sessionId: id });
@@ -57,15 +104,15 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
       if (!cwd) return send(res, apiFailure('second_folder.changed', {}, 'folder or thread changed', 409));
       return did('working', { cwd });
     }
-    if (body.action === 'read_only') { await SecondFolder.readOnly(id, item.path); return did('read_only'); }
-    await SecondFolder.remove(id, item.path);
+    if (body.action === 'read_only') { await SecondFolder.readOnly(pending || id, item.path); return did('read_only'); }
+    await SecondFolder.remove(pending || id, item.path);
     return did('removed');
   }
   if (body.action !== 'add') return send(res, apiFailure('request.action_unknown', {}, 'unknown action', 400));
   if (secondFolderWindow) return send(res, apiFailure('second_folder.window_open', {}, 'a folder window is open already', 409));
   secondFolderWindow = true;
   try {
-    const config = await readConfig(), now = SecondFolder.view(head, config), title = sessionDisplayTitle(head).slice(0, 40);
+    const config = await readConfig(), now = SecondFolder.view(head, config), title = draft ? (stewardSpeaksEnglish(config) ? 'New task' : '新任务') : sessionDisplayTitle(head).slice(0, 40);
     const automatic = head.implicitWorkspace && empty(head), english = stewardSpeaksEnglish(config);
     const picked = await DesktopShell.pickFolder({ multiple: true, initialDir: now?.state === 'ok' ? now.path : path.dirname(String(head.cwd || '')),
       title: english ? `Folders for “${title}”. Files may be changed.${automatic ? ' With multiple folders, the first becomes the working folder.' : ''}`
@@ -93,7 +140,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
         if (cwd) local.shift();
       }
     }
-    const result = local.length ? await SecondFolder.add(id, local, head, latest) : { added: [], refused: [] };
+    const result = local.length ? await SecondFolder.add(pending || id, local, head, latest) : { added: [], refused: [] };
     refused.push(...result.refused);
     if (picked.paths.length === 1 && refused.length) {
       const no = refused[0];

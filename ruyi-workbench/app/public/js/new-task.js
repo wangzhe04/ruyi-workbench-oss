@@ -1,17 +1,55 @@
 'use strict';
 
-// A new task in the new look (4.0) has no thread yet. The page is there and can be written on; the thread is made when something has to be kept in one: the
-// first sentence, a model, a level of asking, a folder, a skill. Pressed three times "New task" leaves nothing behind. An empty thread that is there already
-// is opened again. What is written and not sent waits under an id of its own, as it would for a thread (composer-drafts.js, attachment-tray.js).
+// A new task owns the words, attachments and choices until the first send. Only the native folder
+// picker needs server state before that. Its handle is for this page and never a thread id.
 import { state } from './state.js';
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
 import { sessionHeadTitle } from './thread-facts.js';
 import { workspaceKey } from './util.js';
 
 export const NEW_TASK = 'new-task';
-export const newTaskOpen = () => state.newTask === true && !state.currentSession;
+// On a first start there is no thread to restore and no press of New task.
+export const newTaskOpen = () => !state.currentSession && (state.newTask === true || state.config?.newLook === true && !state.sessions?.length && !state.openingThread);
 // The id the words in the box belong to.
 export const draftId = () => state.currentSession?.id || (newTaskOpen() ? NEW_TASK : '');
+
+// The words of an unsent task outlive a reload and the end of Ruyi (composer-drafts.js). So does what was chosen for them: else they would go out with the
+// usual rights, in the usual folder. The service checks every value again, and a handle that it no longer knows has to be picked anew.
+const KEPT = 'wcw.newTask';
+function kept() {
+  try { const row = JSON.parse(globalThis.localStorage?.getItem(KEPT) || '{}'); return row && typeof row === 'object' && !Array.isArray(row) ? row : {}; } catch { return {}; }
+}
+let pending = kept(), starting = false;
+export function keepChoices() {
+  try { if (Object.keys(pending).length) localStorage.setItem(KEPT, JSON.stringify(pending)); else localStorage.removeItem(KEPT); } catch { /* no room: they last as long as the page */ }
+}
+export const taskChoices = () => newTaskOpen() ? pending : null;
+export function chooseForTask(patch = {}) {
+  if (!newTaskOpen() || starting) return null;
+  state.newTask = true;   // on a first start, too: a thread that the steward or another window opens now does not end this page, and what was chosen on it
+  if (Object.hasOwn(patch, 'permissionMode')) { delete pending.confirm; delete pending.follows; }
+  Object.assign(pending, patch); keepChoices();
+  return pending;
+}
+
+// here(): the page still waits for it. Has the person gone on to another thread, the words stay with the new task, and so does what was chosen for them.
+export async function startTask(cwd, post, here = () => true) {
+  if (!newTaskOpen()) return post({ title: '', cwd });
+  if (!await choicesSaved(NEW_TASK) || !newTaskOpen() || starting) return null;
+  starting = true;
+  try {
+    const { folders, cwd: picked, ...task } = pending; if (!state.config?.newLook) delete task.threadEffort;   // the look of today knows none, and would refuse the message
+    const result = await post({ title: '', cwd: picked || cwd, ...(Object.keys(pending).length ? { task } : {}) });
+    if (result?.session && here()) { pending = {}; keepChoices(); }
+    return result;
+  } catch (error) {
+    if (apiErrorInfo(error).params?.expired) {
+      delete pending.draft; delete pending.folders; keepChoices();
+      document.dispatchEvent(new CustomEvent('ruyi:task-folders-expired'));
+    }
+    throw error;
+  } finally { starting = false; }
+}
 
 let make = null;
 export const bindNewTask = run => { make = run; };
@@ -63,7 +101,7 @@ export function createNewTask({ blank, open, focus = () => {}, waits = () => fal
       if (away && state.currentSession?.id === now.id && !state.openingThread && !state.streaming && !begun(now.id)) { await blank(); focus(); }
       return null;
     }
-    const empty = !state.openingThread && !waits() && (state.sessions || []).filter(row => free(row) && !ownPlace(row) && row.id !== now?.id && !leaving?.has?.(row.id)).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0];
+    const empty = !state.openingThread && !waits() && !Object.keys(pending).length && (state.sessions || []).filter(row => free(row) && !ownPlace(row) && row.id !== now?.id && !leaving?.has?.(row.id)).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0];
     // The list can be older than the thread, and does not say everything: somebody may have written in it in another window, or given it folders or memories.
     const still = empty && await Promise.all([api('/api/sessions/' + encodeURIComponent(empty.id)), api('/api/session/second-folder?' + new URLSearchParams({ sessionId: empty.id }))])
       .then(([{ session }, { folders }]) => free(session) && !ownPlace(session) && !folders?.length, () => false);

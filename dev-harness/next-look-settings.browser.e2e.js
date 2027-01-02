@@ -135,6 +135,13 @@ function narrowRows() {
     ok(await on(`return $('cfgStewardPermissionConfirm').hidden && $('cfgStewardDefaultPermission').value === ${JSON.stringify(level)}
       && document.activeElement === $('cfgStewardDefaultPermission')`), 'Escape cancels the proposal and returns to the saved permission');
     await fx.escape();
+    await enter('.look-settings-all');
+    await on("document.getElementById('settingsBody').scrollTop = 90; return true");
+    for (const next of [false, true]) {
+      await on("document.getElementById('setcat_newLook').click(); return true");
+      ok(await wait(`(document.documentElement.dataset.look === 'next') === ${next} && document.querySelectorAll('#settingsModal .look-settings').length === ${Number(next)} && document.querySelector('#stab-basic.active') && document.getElementById('workspaceAddInput').value === 'draft-folder' && Math.abs(document.getElementById('settingsBody').scrollTop - 90) < 3`), 'switching in place keeps the section, scroll and draft');
+    }
+    await on("document.querySelector('.look-settings-back').click(); return true");
     await enter('.look-settings-all'); await focus('#setcat_appendSystemPrompt'); await type('keep these words');
     await on("q('.setcat-tier-name').value = 'demo_tool'; q('.setcat-tier-add select').value = 'edit'; return true");
     await fx.request('POST', '/api/config', { outputStyle: 'concise', locale: 'en-US' });
