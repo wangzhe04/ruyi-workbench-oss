@@ -654,6 +654,7 @@
 :root[data-look="next"] .steward-shell:focus-visible { box-shadow: none; }   /* it only takes the keyboard for a moment when the view changes */
 :root[data-look="next"] .steward-stage > * { margin-inline: 0; }
 :root[data-look="next"] .steward-stage > .steward-feed { scrollbar-gutter: auto; }
+:root[data-look="next"] .steward-feed > .steward-msg + .steward-earlier { margin-top: var(--sp-3); }   /* in the middle of his talk, where rows have left: as far from the row above as from the one below */
 :root[data-look="next"] .steward-header { min-height: var(--look-head); padding: 6px 0; margin-inline: 0; }
 :root[data-look="next"] .steward-name { flex-basis: auto; font: 700 var(--look-fs-head)/1.45 var(--look-font-title); color: var(--look-full); }
 :root[data-look="next"] .steward-status { grid-row: 7; }
