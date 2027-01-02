@@ -55,7 +55,7 @@ const rowSel = id => `#railList li.steward-board-thread[data-session-id="${id}"]
     try { await fn(); } catch (error) { t.fail(`${name} 未预期异常：${error && error.stack || error}`); }
   };
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-steward-shell-wave1-', width: 1280, height: 900, provider: script,
       prepare: async f => {
         // 机器忙时一发请求可能超时回 null（夹具默认 30 s）：给长一点的超时并重试，拿不到 id 就当场红（别带着空 id 往下跑出一串假红）。

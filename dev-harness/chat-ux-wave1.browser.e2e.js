@@ -56,7 +56,7 @@ async function main() {
     const workFile = { path: '' };
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-chat-ux-a-',
-      config: { stewardEnabledV1: false },
+      config: { newLook: false, stewardEnabledV1: false },
       provider: async ctx => {
         const text = lastUserText(ctx);
         // 自动起标题的那一发(「用户原话:…」)不是回合,别记、别挂起。
@@ -468,7 +468,7 @@ async function main() {
     /* ═════════════ 夹具 B:计划档 ═════════════ */
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-chat-ux-b-',
-      config: { stewardEnabledV1: false, permissionMode: 'plan' },
+      config: { newLook: false, stewardEnabledV1: false, permissionMode: 'plan' },
       provider: async ctx => {
         const text = lastUserText(ctx);
         const spoken = ctx.messages.some(m => m.role === 'assistant');

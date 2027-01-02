@@ -9,7 +9,7 @@ let fx;
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-steward-quiet-browser-', ok: run.ok,
-      config: { stewardProviderId: 'fake', stewardConversationRetention: 'forever', desktopMcp: { enabled: false, autodetect: false } },
+      config: { newLook: false, stewardProviderId: 'fake', stewardConversationRetention: 'forever', desktopMcp: { enabled: false, autodetect: false } },
       provider: async ctx => { ctx.text(JSON.stringify({ say: '好，我盯着。', why: '你说的', acts: [], actions: [] })); ctx.stop(); } });
     await fx.setLens('steward');
     await fx.waitForEval(`document.getElementById('stewardComposerInput')?.disabled === false || null`);

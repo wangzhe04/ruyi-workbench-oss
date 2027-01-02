@@ -84,7 +84,7 @@ async function liveRun(fx, label, background) {
     let mode = 'background';
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-subthink-',
-      config: { permissionMode: 'bypass', stewardEnabledV1: false, subagentMaxPerTurn: 8, subagentMaxConcurrent: 4, agentAutoWake: false },   // 关掉自动唤醒:后台 run 的完成信封不另起一个回合(本件只看一个回合的思考块)
+      config: { newLook: false, permissionMode: 'bypass', stewardEnabledV1: false, subagentMaxPerTurn: 8, subagentMaxConcurrent: 4, agentAutoWake: false },   // 关掉自动唤醒:后台 run 的完成信封不另起一个回合(本件只看一个回合的思考块)
       provider: async ctx => providerScript(mode === 'background')(ctx),
       prepare: async f => {
         fs.writeFileSync(path.join(f.work, 'a.txt'), 'hello', 'utf8');

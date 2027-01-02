@@ -11,7 +11,7 @@ const filename = 'C:/synthetic/Report <span data-sr8-fixture> 2026.md';
 (async () => {
   let fixture;
   try {
-    fixture = await startBrowserFixture({
+    fixture = await startBrowserFixture({ config: { newLook: false },
       ok,
       prefix: 'ruyi-turn-summary-text-',
       workbenchRoot: process.env.RUYI_TEST_WORKBENCH_ROOT,

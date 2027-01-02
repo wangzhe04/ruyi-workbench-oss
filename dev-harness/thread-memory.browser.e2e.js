@@ -18,7 +18,7 @@ const memory = (name, body) => ({ name, description: name + '的时候用', type
   const a = { title: '有记忆的' }, b = { title: '另一条' };
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-thread-memory-', width: 1500, height: 950, config: { permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
+      ok, prefix: 'ruyi-thread-memory-', width: 1500, height: 950, config: { newLook: false, permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
       beforeServe(f) {
         for (const [i, thread] of [a, b].entries()) { thread.cwd = path.join(f.root, 'folder-' + i); fs.mkdirSync(thread.cwd); }
         const file = path.join(f.home, 'config.json'), config = JSON.parse(fs.readFileSync(file, 'utf8'));

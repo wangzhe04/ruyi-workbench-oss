@@ -27,7 +27,7 @@ const { ok } = t;
   try {
     const { PROVIDER_WIRE_PROTOCOLS } = require(path.resolve(__dirname, '../ruyi-workbench/app/server.js'));
     const serverIds = Object.keys(PROVIDER_WIRE_PROTOCOLS);
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-api-style-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-api-style-' });
     const before = fx.exceptions.length;
     await fx.evaluate(`(() => { document.getElementById('appGearBtn').click(); document.getElementById('openSettingsBtn').click(); return true; })()`);
     const ready = await fx.waitForEval(`document.querySelector('#providersList .prov-style-select') ? 1 : null`, 200);

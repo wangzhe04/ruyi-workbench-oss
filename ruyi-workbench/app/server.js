@@ -99,7 +99,8 @@ const ASR_MAX_BODY_BYTES = 25 * 1024 * 1024;
 // 产品当前默认;迁移按显式键判。本号本身不挂迁移(推断每次读都跑),只标记「这份文件是稀疏格式写的」。
 // 12(v2.8 / 107-T1): 126-111b/111d/111e 三个压缩开关翻成默认开,并对 schema<12 的存量配置做一次性
 // 迁移(盘上显式写着的 false → true)。11 = v2.8 selectable Agent CLI driver (Claude Code / Kimi Code)。
-const CONFIG_SCHEMA = 15;
+// 16(4.0): the new look is the look. Whoever had Ruyi before and never chose is told once (01-config CONFIG_MIGRATIONS to:16).
+const CONFIG_SCHEMA = 16;
 // v0.8-S0: session file schema. Bumped independently of CONFIG_SCHEMA; normalizeSession backfills.
 const SESSION_SCHEMA = 1;
 
@@ -5779,7 +5780,8 @@ function defaultConfig() {
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
-    uiMode: 'simple', newLook: false,   // newLook: the page of 3.5, on trial (public/js/look.js)
+    uiMode: 'simple', newLook: true,   // newLook: the page of 4.0 (public/js/look.js). false is only ever a choice of the person: 3.5 wrote this key for nobody else
+    newLookSince: '',              // the page has changed under somebody who had the old one and never chose, and a line says so for a day (public/js/look-note.js): 'due' until a page has shown it, then when that was. '': nothing to say
     // v0.9-S1 (C1): reply verbosity style, injected as a prompt style layer (buildProviderSystemPrompt).
     // 'detailed' = current behavior (no injection); 'concise' = ask the model for short, direct answers.
     outputStyle: 'detailed',
@@ -6235,6 +6237,17 @@ const CONFIG_MIGRATIONS = Object.freeze([
       return missing.length > 0;
     },
   }),
+  Object.freeze({
+    to: 16,
+    // 4.0: the new look is what everybody gets who never chose. Since schema 13 the file holds only what somebody has set, so "never chose" is a file without the key, and
+    // a false in it is the word of the person (on once, then off): it stays, and nobody is told anything. Who had Ruyi before (its file carries a version) finds another
+    // page one morning: that is noted, and the page says for a day how to go back. The day begins with the first page that is open, not with a start in the background. Reads: ctx.rawKeys, ctx.rawExplicit.
+    apply(config, ctx) {
+      if (!ctx.rawKeys.has('version') || ['newLook', 'newLookSince'].some(key => ctx.rawKeys.has(key) || ctx.rawExplicit.has(key))) return false;   // the second: told before, and 3.5 was there in between
+      config.newLookSince = 'due';
+      return true;
+    },
+  }),
 ]);
 // ctx = { fromSchema: 读进来的 configSchema(缺/坏为 0), rawExplicit: raw 里的显式键集合, rawKeys: raw 的顶层键集合
 // (无文件 / 空文件为空集) }。返回是否有迁移动过 config。
@@ -6460,7 +6473,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook === true;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook !== false && config.newLook !== 'false'; config.newLookSince = typeof config.newLookSince === 'string' && (config.newLookSince === 'due' || Number.isFinite(Date.parse(config.newLookSince))) ? config.newLookSince : '';
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {
@@ -9877,7 +9890,9 @@ async function serveStatic(urlPath, req) {
       const browserNav = Boolean(h['sec-fetch-dest']) || Boolean(h.origin) || /mozilla/i.test(String(h['user-agent'] || ''));
       // 安全走查 S13:非本机对端(--allow-remote 绑了非回环地址)任何情况下都不下发 token,哪怕它没带浏览器信号。
       const remotePeer = !requestIsLoopback(req);
-      const html = (await fsp.readFile(full, 'utf8')).replace('__WCW_TOKEN__', browserNav ? '' : (remotePeer ? '' : (RUNTIME.token || '')));
+      // The mark of the look comes with the page, so that the first thing painted is already the right one: in any window, on any port, before a single script has run.
+      const old = await readConfig({ cliPaths: 'provisional' }).then(config => config.newLook === false, () => false);
+      const html = (await fsp.readFile(full, 'utf8')).replace(' data-look="next"', old ? '' : ' data-look="next"').replace('__WCW_TOKEN__', browserNav ? '' : (remotePeer ? '' : (RUNTIME.token || '')));
       return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, body: html };
     }
     const body = await fsp.readFile(full);
@@ -62191,7 +62206,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'stewardExemptDelegationV1',
   'stewardRightsV1', 'stewardRightsOffV1',                               // 4.0: how far he may go. Not even by a button that he offers: only the person, in the settings
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
-  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
+  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'newLookSince', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
 
 // 132b(53 号文 §2.4):每个 free／confirm 键一句人话 [zh, en] —— 单位、范围、改了会怎样。steward_config_get 随值回 help。
@@ -70135,6 +70150,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     }
     if (first) body.providers = [...existing, ...body.providers];
     const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
+    if (typeof body.newLook === 'boolean' && body.newLook !== current.newLook) merged.newLookSince = '';   // a look was chosen: nobody has to be told how any more (js/look-note.js)
     // One role at a time; a level nobody knows changes nothing. `main` is the level a new thread begins with; it is also written when a thread gets another one, so it has its own place.
     if (Object.hasOwn(body, 'modelEfforts')) {
       const given = Object(body.modelEfforts); merged.modelEfforts = { ...current.modelEfforts, ...cleanModelEfforts(given) };
@@ -134019,7 +134035,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'newLookSince', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────

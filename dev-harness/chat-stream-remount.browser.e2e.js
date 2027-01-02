@@ -133,7 +133,7 @@ true`;
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-chat-remount-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-chat-remount-' });
     // 同源空白页:页面本身不跑工作台的组合根,只借同源把 /js 模块 import 进来。
     await fx.cdp.send('Page.navigate', { url: `http://127.0.0.1:${fx.appPort}/robots.txt` });
     ok(Boolean(await fx.waitForEval(`location.pathname === '/robots.txt' && document.readyState === 'complete'`)), 'R0 同源空白页就绪');

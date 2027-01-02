@@ -60,7 +60,7 @@ function seed({home, work}) {
   }
 }
 (async()=>{
-  const fx = await startBrowserFixture({prefix:'ruyi-long-ctx-', config:{uiMode:'pro'}, beforeServe:seed, workbenchRoot:process.env.RUYI_TEST_WORKBENCH_ROOT});
+  const fx = await startBrowserFixture({prefix:'ruyi-long-ctx-', config:{ newLook: false,uiMode:'pro'}, beforeServe:seed, workbenchRoot:process.env.RUYI_TEST_WORKBENCH_ROOT});
   const ev = expr=>fx.evaluate(expr);
   const check = async expr=>assert.ok(await fx.waitForEval(expr,180),expr);
   const meter = async()=>{await ev("document.querySelector('#contextMeter').click()");await check("document.querySelector('.ctx-pop-usage')?.textContent");};

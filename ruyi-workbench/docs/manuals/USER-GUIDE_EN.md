@@ -242,11 +242,12 @@ top bar and the left rail are shared by both views, while the middle and the rig
   shortcuts, dark / light theme, interface (simple / expert), the capability matrix, and, below a line, "Thread actions" and the
   destructive "Clean up history".
 
-### Try the new look
+### New look
 
-Settings → General → General has **Try the new look** under Appearance; it is off by default. Switch it on and the page
-changes at once; to go back, switch it off in the same place. Conversations, drafts and settings stay as they are. The
-rest of this guide describes the old look. In the new one these things stand somewhere else:
+From 4.0 on the page opens in the new look. To go back to the one before, switch off **New look** in Settings → General →
+General, under Appearance; switch it on there to return. On the first day after an update a line on the page offers
+**Back to the old one**, too. If you have switched it on or off yourself before, your choice stays. Conversations, drafts
+and settings stay as they are. The rest of this guide describes the old look. In the new one these things stand somewhere else:
 
 | Before | New look |
 |---|---|

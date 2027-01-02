@@ -16,7 +16,7 @@ const { ok } = runner, q = JSON.stringify;
 (async () => {
   let fx = null, state = '', keys = '', before = [];
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-former-bots-', width: 1300, height: 900, config: { uiMode: 'pro' },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-former-bots-', width: 1300, height: 900, config: { newLook: false, uiMode: 'pro' },
       beforeServe(f) {
         state = path.join(f.home, 'external-bots', 'state-v1.json'); keys = path.join(f.home, 'external-bot-credentials.json');
         fs.mkdirSync(path.dirname(state), { recursive: true }); fs.mkdirSync(path.join(f.home, 'sessions'), { recursive: true });

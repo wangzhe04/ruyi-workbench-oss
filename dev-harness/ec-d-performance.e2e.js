@@ -282,7 +282,7 @@ const TOOL_VIEW_MEASURE = `(async () => {
   fs.mkdirSync(home);
   buildBaselineSession(home);
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-    configSchema: 9,
+    configSchema: 9, newLook: false,
     version: '2.1.0',
     permissionMode: 'bypass',
     theme: 'dark',

@@ -8,7 +8,7 @@ let fx, sid, other;
 const key = 'ruyi.steward.handoffs.v1';
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-handoff-recovery-ui-', ok, config: { stewardPollMs: 120000 },
+    fx = await startBrowserFixture({ prefix: 'ruyi-handoff-recovery-ui-', ok, config: { newLook: false, stewardPollMs: 120000 },
       provider: ctx => { ctx.text('处理完成。'); ctx.stop(); }, prepare: async fixture => {
         sid = (await fixture.request('POST', '/api/sessions', { title: '刷新恢复验收', cwd: fixture.work })).json.session.id;
         other = (await fixture.request('POST', '/api/sessions', { title: '另一件事', cwd: fixture.work })).json.session.id;

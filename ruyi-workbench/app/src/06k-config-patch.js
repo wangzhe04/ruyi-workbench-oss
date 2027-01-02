@@ -138,6 +138,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     }
     if (first) body.providers = [...existing, ...body.providers];
     const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
+    if (typeof body.newLook === 'boolean' && body.newLook !== current.newLook) merged.newLookSince = '';   // a look was chosen: nobody has to be told how any more (js/look-note.js)
     // One role at a time; a level nobody knows changes nothing. `main` is the level a new thread begins with; it is also written when a thread gets another one, so it has its own place.
     if (Object.hasOwn(body, 'modelEfforts')) {
       const given = Object(body.modelEfforts); merged.modelEfforts = { ...current.modelEfforts, ...cleanModelEfforts(given) };

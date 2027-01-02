@@ -338,7 +338,7 @@ fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
   // 116-5a:本件隔离回合/工具/台账,不测线程自动摘要(它有自己的 thread-brief.e2e.js)
   stewardThreadBriefV1: false,
-  configSchema: 9,
+  configSchema: 9, newLook: false,
   version: '2.4.0',
   activeProvider: 'fake',
   engineMode: 'interactive',

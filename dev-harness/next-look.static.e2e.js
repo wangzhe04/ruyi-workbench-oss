@@ -3,8 +3,8 @@
 require('./lib/self-isolate-home.js');
 // 3.5 面1: the new look (青墨). One page, one mark on <html> (data-look="next"), one more style sheet (css/looks/next.css), one switch in Settings.
 //   1 the old page cannot change: the sheet of the new look speaks only below the mark, and the old sheets are the pinned ones, byte for byte
-//   2 the mark is set before anything is painted, by the same rule as js/look.js, and only when somebody chose the new look
-//   3 the switch: off for everybody, one word in the configuration, a sentence how to go back, both languages
+//   2 the mark comes with the page, and the server takes it away for whoever chose the old look (unit/look-default.test.js): nothing is painted in the wrong one
+//   3 the switch: on for everybody who never chose, one word in the configuration, a sentence how to go back, both languages
 //   4 its colours: every pair of text and ground at least 4.5 : 1, light and dark; nothing is left unset
 //   5 its sizes, motion and narrow windows
 const crypto = require('crypto');
@@ -51,24 +51,23 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
   ok(JSON.stringify(LOOK_CSS_ROUTES) === '["css/looks/next.css"]', '1 there is one more sheet, not two');
   const html = page('index.html'), links = [...html.matchAll(/<link rel="stylesheet" href="\/(css\/[^"]+\.css)"/g)].map(match => match[1]);
   ok(links.at(-1) === LOOK_CSS_ROUTES[0] && page('styles.css').trimEnd().endsWith('@import url("/css/looks/next.css");'), '1 it stands behind all others, in the page and in the list of styles.css');
-  ok(!html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script>[\s\S]*?<\/script>/g, '').includes('data-look'), '1 index.html itself carries no mark: without a choice it is the page of today');
+  ok(/^<!doctype html>\n<html [^>]*class="is-app" data-look="next">\n/.test(html) && html.split(' data-look="next"').length === 2, '1 index.html carries the mark, once, on <html>: whoever has not chosen the old look gets the new one from the first byte');
 
   /* ═════ 2 the mark before the first paint ═════ */
   const look = await import(pathToFileURL(path.join(PUBLIC, 'js/look.js')).href);
-  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).find(body => body.includes('data-look')) || '';
-  const paint = stored => { const set = {}; vm.runInNewContext(inline, { localStorage: { getItem: key => { if (stored instanceof Error) throw stored; return key === look.LOOK_KEY ? stored : null; } }, window: {}, document: { documentElement: { setAttribute: (name, value) => { set[name] = value; } } } }); return set['data-look']; };
-  ok(Boolean(inline) && paint('1') === 'next' && [null, '0', 'next', '', new Error('no storage')].every(value => paint(value) === undefined), '2 only "1", noted by js/look.js, paints the new look; no note, another word or no storage at all is the old page');
+  const { normalizeConfig, serveStatic } = require('./lib/server-internals').loadServerInternals(['normalizeConfig', 'serveStatic', 'paths']);
+  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('');
+  ok(!/data-look|newLook/.test(inline) && !/localStorage/.test(page('js/look.js')), '2 no script and no note of the browser has a say in it: 3.5 noted "the old one" for everybody, and a window on another port knows no note');
   ok(look.wantsNextLook({ newLook: true }) === true && [{ newLook: false }, { newLook: 'true' }, { newLook: 1 }, {}, null].every(config => look.wantsNextLook(config) === false), '2 the configuration says so only with a true');
 
   /* ═════ 3 the switch ═════ */
-  const { normalizeConfig } = require('../ruyi-workbench/app/server.js');
-  ok(normalizeConfig(null).config.newLook === false && normalizeConfig({ newLook: true }).config.newLook === true && normalizeConfig({ newLook: 'yes' }).config.newLook === false, '3 off for a new installation and for whoever updates; a word that is no true counts as off');
+  ok(normalizeConfig(null).config.newLook === true && normalizeConfig({ newLook: false }).config.newLook === false && normalizeConfig({ newLook: 'false' }).config.newLook === false && normalizeConfig({ newLook: 'yes' }).config.newLook === true, '3 on for a new installation and for whoever never chose; a false is a choice and stays (unit/look-default.test.js)');
   const { SETTINGS_CATALOG } = await import(pathToFileURL(path.join(PUBLIC, 'js/settings-catalog.js')).href);
   const shelf = SETTINGS_CATALOG.find(section => section.fields.some(field => field.key === 'newLook'));
   ok(shelf?.id === 'setcatAppearance' && shelf.fields.find(field => field.key === 'newLook').type === 'toggle', '3 it stands in Settings, beside light and dark');
   const zh = JSON.parse(page('locales/zh-CN.json')), en = JSON.parse(page('locales/en-US.json'));
-  ok(zh['settings.catalog.newLook'] === '试用新界面' && /换回/.test(zh['settings.catalog.newLook.hint']) && /back/.test(en['settings.catalog.newLook.hint'])
-    && zh['settings.catalog.newLook.hint'].length <= 60 && (zh['settings.catalog.newLook.hint'].match(/。/g) || []).length <= 2, '3 「试用新界面」, with one plain sentence how to go back, in both languages');
+  ok(zh['settings.catalog.newLook'] === '新界面' && /换回/.test(zh['settings.catalog.newLook.hint']) && /back/.test(en['settings.catalog.newLook.hint'])
+    && zh['settings.catalog.newLook.hint'].length <= 60 && (zh['settings.catalog.newLook.hint'].match(/。/g) || []).length <= 2, '3 「新界面」, with one plain sentence how to go back, in both languages');
 
   const places = /顶栏|齿轮|停机键|右上角|盾牌|按两次停止/, gone = Object.keys(look.LOOK_WORDS), said = gone.map(key => zh[key]);
   ok(gone.length === 3 && said.every(text => places.test(text)) && gone.every(key => { const now = look.LOOK_WORDS[key]; return zh[now] && en[now] && !places.test(zh[now]); }), '3 sentences that name a place which has moved or say that Esc stops work are right while the new look is on');

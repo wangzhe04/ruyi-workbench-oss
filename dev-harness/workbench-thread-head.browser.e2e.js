@@ -267,7 +267,7 @@ const workC = path.join(root, 'work-c');
 const profile = path.join(root, 'profile');
 for (const dir of [home, workA, workB, workC]) fs.mkdirSync(dir, { recursive: true });
 const shotDir = process.env.RUYI_SHOT_DIR && fs.existsSync(process.env.RUYI_SHOT_DIR) ? process.env.RUYI_SHOT_DIR : root;
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',

@@ -251,7 +251,7 @@ const workSeated = path.join(root, 'work-seated');
 const workAsk = path.join(root, 'work-ask');
 const workBoom = path.join(root, 'work-boom');
 for (const dir of [home, workSeated, workAsk, workBoom]) fs.mkdirSync(dir, { recursive: true });
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',

@@ -57,7 +57,7 @@ const CARD = `(() => {
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-boot-kind-', width: 1280, height: 860,
       prepare: async f => {
         const created = await f.request('POST', '/api/sessions', { title: '启动故障卡那条', cwd: f.work });

@@ -70,7 +70,7 @@ async function model(c) {
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, provider: model, prefix: 'ruyi-turn-still-', width: 1280, height: 800, config: { stewardEnabledV1: false, permissionMode: 'bypass', uiMode: 'pro', theme: 'light', desktopMcp: { enabled: false, autodetect: false } } });
+    fx = await startBrowserFixture({ ok, provider: model, prefix: 'ruyi-turn-still-', width: 1280, height: 800, config: { newLook: false, stewardEnabledV1: false, permissionMode: 'bypass', uiMode: 'pro', theme: 'light', desktopMcp: { enabled: false, autodetect: false } } });
     const ev = fx.evaluate, until = expression => fx.waitForEval(expression, 250), hear = (...events) => ev(`window.__hear(...${q(events)})`), shape = () => ev('window.__shape()');
     await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FEED }); await fx.reload(); await fx.setLens('classic');
     // A new thread, and it is there: on a busy computer that takes longer than half a second.

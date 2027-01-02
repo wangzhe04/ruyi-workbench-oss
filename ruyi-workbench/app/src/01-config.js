@@ -385,7 +385,8 @@ function defaultConfig() {
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
-    uiMode: 'simple', newLook: false,   // newLook: the page of 3.5, on trial (public/js/look.js)
+    uiMode: 'simple', newLook: true,   // newLook: the page of 4.0 (public/js/look.js). false is only ever a choice of the person: 3.5 wrote this key for nobody else
+    newLookSince: '',              // the page has changed under somebody who had the old one and never chose, and a line says so for a day (public/js/look-note.js): 'due' until a page has shown it, then when that was. '': nothing to say
     // v0.9-S1 (C1): reply verbosity style, injected as a prompt style layer (buildProviderSystemPrompt).
     // 'detailed' = current behavior (no injection); 'concise' = ask the model for short, direct answers.
     outputStyle: 'detailed',
@@ -841,6 +842,17 @@ const CONFIG_MIGRATIONS = Object.freeze([
       return missing.length > 0;
     },
   }),
+  Object.freeze({
+    to: 16,
+    // 4.0: the new look is what everybody gets who never chose. Since schema 13 the file holds only what somebody has set, so "never chose" is a file without the key, and
+    // a false in it is the word of the person (on once, then off): it stays, and nobody is told anything. Who had Ruyi before (its file carries a version) finds another
+    // page one morning: that is noted, and the page says for a day how to go back. The day begins with the first page that is open, not with a start in the background. Reads: ctx.rawKeys, ctx.rawExplicit.
+    apply(config, ctx) {
+      if (!ctx.rawKeys.has('version') || ['newLook', 'newLookSince'].some(key => ctx.rawKeys.has(key) || ctx.rawExplicit.has(key))) return false;   // the second: told before, and 3.5 was there in between
+      config.newLookSince = 'due';
+      return true;
+    },
+  }),
 ]);
 // ctx = { fromSchema: 读进来的 configSchema(缺/坏为 0), rawExplicit: raw 里的显式键集合, rawKeys: raw 的顶层键集合
 // (无文件 / 空文件为空集) }。返回是否有迁移动过 config。
@@ -1066,7 +1078,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook === true;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook !== false && config.newLook !== 'false'; config.newLookSince = typeof config.newLookSince === 'string' && (config.newLookSince === 'due' || Number.isFinite(Date.parse(config.newLookSince))) ? config.newLookSince : '';
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {
@@ -4483,7 +4495,9 @@ async function serveStatic(urlPath, req) {
       const browserNav = Boolean(h['sec-fetch-dest']) || Boolean(h.origin) || /mozilla/i.test(String(h['user-agent'] || ''));
       // 安全走查 S13:非本机对端(--allow-remote 绑了非回环地址)任何情况下都不下发 token,哪怕它没带浏览器信号。
       const remotePeer = !requestIsLoopback(req);
-      const html = (await fsp.readFile(full, 'utf8')).replace('__WCW_TOKEN__', browserNav ? '' : (remotePeer ? '' : (RUNTIME.token || '')));
+      // The mark of the look comes with the page, so that the first thing painted is already the right one: in any window, on any port, before a single script has run.
+      const old = await readConfig({ cliPaths: 'provisional' }).then(config => config.newLook === false, () => false);
+      const html = (await fsp.readFile(full, 'utf8')).replace(' data-look="next"', old ? '' : ' data-look="next"').replace('__WCW_TOKEN__', browserNav ? '' : (remotePeer ? '' : (RUNTIME.token || '')));
       return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, body: html };
     }
     const body = await fsp.readFile(full);

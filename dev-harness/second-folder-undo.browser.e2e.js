@@ -24,7 +24,7 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
   const store = (at, text) => `fs.writeFileSync(${q(at)},${q(text)});`, command = code => ['script_run', { language: 'node', code: `const fs=require('fs');${code}`, timeoutMs: 60000 }];
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-second-undo-', width: 1280, height: 900, serverEnv, config: { stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false, permissionMode: 'bypass', toolLoadingMode: 'full' },
+      ok, prefix: 'ruyi-second-undo-', width: 1280, height: 900, serverEnv, config: { newLook: false, stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false, permissionMode: 'bypass', toolLoadingMode: 'full' },
       beforeServe(f) {
         fs.mkdirSync(more = path.join(f.root, 'Kunden', '素材库'), { recursive: true }); fs.mkdirSync(flags = path.join(f.root, 'flags'));
         for (const dir of [f.work, more]) for (const name of ['a.js', 'b.js']) fs.writeFileSync(path.join(dir, name), 'old');

@@ -396,7 +396,7 @@ const profile = path.join(root, 'profile');
 const auditRows = () => auditRowsIn(path.join(home, 'logs'));
 fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-  configSchema: 9,
+  configSchema: 9, newLook: false,
   version: '2.4.0',
   activeProvider: 'fake',
   engineMode: 'interactive',

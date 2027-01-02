@@ -41,7 +41,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     // 走查 P1：真首跑（盘上还没有 config.json）时服务端的 to:10 迁移把整个用户目录种成工作区清单第一行、读写执行全开；
     // 夹具的 config 带着 configSchema:12，跳过了那一步，这里照真首跑的样子种上。onboarding 也拿掉（夹具默认记着「向导已走完」）：
     // 真首跑没有这条记录，而「拿掉首跑那一行」只在头一回走向导时才做（util.js untouchedHomeWorkspace ①）。
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-onboard-ws-', config: { defaultWorkspace: undefined, onboarding: undefined },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-onboard-ws-', config: { newLook: false, defaultWorkspace: undefined, onboarding: undefined },
       beforeServe({ home }) {
         const file = path.join(home, 'config.json');
         const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -101,6 +101,7 @@ const PAYLOAD_FILES = [
   'app/public/js/ask-card.js',
   'app/public/js/ask-seats.js',
   'app/public/js/look-knock.js',
+  'app/public/js/look-note.js',
   'app/public/js/look-return.js',
   'app/public/js/quiet-choices.js',
   'app/public/js/thread-effort.js',

@@ -25,7 +25,7 @@ const C_TITLE = '从来没打开过的那一条';
   let fx = null;
   const ids = {};
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-keep-frame-', width: 1440, height: 900,
       prepare: async f => {
         for (const [key, title] of [['a', A_OLD], ['c', C_TITLE]]) {

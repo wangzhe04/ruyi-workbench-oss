@@ -266,6 +266,9 @@ function killTree(child) {
 //   opts.beforeServe optional isolated data seeding before the provider/server start.
 //   opts.evidenceObserver optional test-only observations; post-ownership callbacks must not throw.
 async function startBrowserFixture(opts = {}) {
+  // There are two looks (public/js/look.js), and a test stands on one of them: it says which, instead of taking the one that is the default just now.
+  // newLook: undefined, written down, is a test of the default itself.
+  if (!Object.hasOwn(opts.config || {}, 'newLook')) throw new Error('say on which look this test stands: config: { newLook: true } or { newLook: false }');
   const ok = typeof opts.ok === 'function' ? opts.ok : () => {};
   const prefix = String(opts.prefix || 'ruyi-bfx-');
   if (!prefix.startsWith('ruyi-')) throw new Error('fixture prefix must start with ruyi- (run-all reaps test browsers by it)');

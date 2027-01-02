@@ -221,7 +221,7 @@ function runTurn(port, token, sessionId, message, cwd) {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-turn-undo-',
       // 假模型就在 127.0.0.1 上、密钥留空 —— 与走查 #9 的现场一致（本机端点本来就不要密钥）。
-      config: { permissionMode: 'bypass', uiMode: 'pro' },
+      config: { newLook: false, permissionMode: 'bypass', uiMode: 'pro' },
       prepare: async f => {
         workDir = f.work;
         const cfgPath = path.join(f.home, 'config.json');

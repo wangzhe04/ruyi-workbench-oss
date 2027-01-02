@@ -34,7 +34,7 @@ const ALLOWED_SUBSTRINGS = [];
   let fxB = null;
   try {
     // ══════════ 夹具 A：开局 en-US（切语言 + 刷新） ══════════
-    fxA = await startBrowserFixture({ ok, prefix: 'ruyi-locale-en-us-a-', config: { locale: 'en-US' } });
+    fxA = await startBrowserFixture({ ok, prefix: 'ruyi-locale-en-us-a-', config: { newLook: false, locale: 'en-US' } });
     // READY 只等基础骨架就位，不等 boot() 里那发异步 setLocale(state.config.locale) 落定
     // （它要再拉一次 /locales/en-US.json）——这里额外等 <html lang> 真的翻过来，不然一开始
     // 拍到的还是 zh-CN 首屏，下面的断言全部假红。
@@ -118,7 +118,7 @@ const ALLOWED_SUBSTRINGS = [];
     ok(fxA.exceptions.length === 0, `F1a 夹具 A 零未捕获异常（${JSON.stringify(fxA.exceptions)}）`);
 
     // ══════════ 夹具 B：开局 zh-CN，运行时切到 en-US（不刷新页面） ══════════
-    fxB = await startBrowserFixture({ ok, prefix: 'ruyi-locale-en-us-b-' });
+    fxB = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-locale-en-us-b-' });
     // 管家首跑那段自我介绍＋三个例子先在中文下画出来（Windows CI 上它曾早于 setLocale 落定、停在中文）。
     await fxB.waitForEval(`document.querySelectorAll('#stewardFeed .steward-example').length === 3 ? 1 : null`, 300);
     // U17 zh-CN 基线：workflowTemplateLabel(util.js) 按 id 查不到就照旧显示服务端给的中文原文 —— 切语言
