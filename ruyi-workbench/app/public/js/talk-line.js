@@ -58,12 +58,17 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
   function heard(event) {
     if (event.type === 'line') { id = event.id; return; }
     if (event.type === 'answer') { muzzled = current < 0 || event.turn !== current; if (!muzzled) { words = ''; voice.clear(); voice.expect(true); } return; }
-    if (event.type === 'sound') { if (!muzzled && aloud()) voice.play(samplesOf(event.audio)); return; }
-    if (event.type === 'words') { if (!muzzled) { words += event.text; on.words(words); } return; }
+    if (event.type === 'sound') { if (!muzzled && event.audio) { on.progress?.(); if (aloud()) voice.play(samplesOf(event.audio)); } return; }
+    if (event.type === 'words') { if (!muzzled && event.text) { words += event.text; on.words(words); } return; }
     if (event.type === 'over') { if (muzzled) return; if (!event.cancelled) remember('ruyi', words); if (event.more) return; voice.expect(false); if (!event.cancelled) on.over(words); return; }   // more: it has asked for something, and speaks on when it has heard what became of it
     if (event.type === 'heard') { remember('you', event.text); return; }
     if (event.type === 'call') { if (event.turn === current) on.call(event); return; }
     if (event.type === 'unfounded') { if (muzzled) return; muzzled = true; voice.expect(false); voice.hush(); voice.clear(); on.unfounded(event.why, event.read === true); return; }
+    if (event.type === 'wrong' && !event.ignored) {
+      voice.hush(); voice.clear();
+      if (id) end(id);
+      lost(event.code || 'failed', event.message || '');
+    }
     if (event.type === 'shut') lost(event.code || event.why, event.message || '');
   }
   function connect() {

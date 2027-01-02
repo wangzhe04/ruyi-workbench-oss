@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 218(精确 193 / 前缀 13 / 正则 12),ROUTE_AUTH 207 条,生成于 2027-01-02T01:30:10.289Z。
+> 判定点 218(精确 193 / 前缀 13 / 正则 12),ROUTE_AUTH 207 条,生成于 2027-01-02T01:40:47.003Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -48,7 +48,7 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| POST | `/api/talk/line` | exact | token | 13cf-talk-line.js · `(top-level)` | talk-line.test.js |
+| POST | `/api/talk/line` | exact | token | 13cf-talk-line.js · `(top-level)` | talk-line.test.js, talk-recovery.test.js |
 | POST | `/api/talk/line/sound` | exact | token | 13cf-talk-line.js · `(top-level)` | — |
 | POST | `/api/talk/line/act` | exact | token | 13cf-talk-line.js · `(top-level)` | — |
 

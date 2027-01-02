@@ -87,7 +87,7 @@ const stewardArbiter = {
   // 刻意【不】进 running:那会让它开始占并发位、开始挡别人,与 116h 的设计相反(e2e ④ 也钉着这条)。
   pendingRuns: new Map(),  // token -> { token, sessionId, title, cwdKey, startedAt }
   queue: [],               // 先到先得;插队与饥饿提升 = 摘出来 unshift 到队首(不排序,不打分)
-  turns: [],               // 每次放行的时刻(ms),只留 24 小时 —— hour 口径从这一份数据算
+  turns: [],               // 自动回合放行的时刻(ms),只留 24 小时
   durations: [],           // 最近若干个回合的实际时长(ms),只喂饥饿阈值
   seq: 0,
   draining: false,
@@ -152,7 +152,7 @@ function stewardArbiterAhead(entry) {
   return ahead;
 }
 
-// 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)。
+// 全局预算闸:小时回合数(滑动窗口,计全部线程的自动回合;管家自己的回合走 13h 另一套熔断,不进这里)。
 // 触顶不是拒绝,是排队 —— 用户把上限调高,下一次唤醒就放行。
 function stewardArbiterBudget(config) {
   const now = Date.now();
@@ -198,7 +198,8 @@ function stewardArbiterCwdLock(entry, runningOnly = false) {
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
-    if (row.cancelled || row.sessionId === entry.sessionId) continue;
+    // A turn waiting for next hour cannot claim a folder. Other automatic turns still face the same limit.
+    if (row.cancelled || row.wait?.budget || row.sessionId === entry.sessionId) continue;
     if (conflicts(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey, queued: true };
   }
   return null;
@@ -229,11 +230,15 @@ PermissionWaitHooks.wait = async (sessionId, answer) => {
     }
   }
 };
+// Only the turn owner knows how the message arrived. A scheduled message may have words too.
+function stewardArbiterUserTurn({ executionOwner }) {
+  return executionOwner?.source === 'http' && executionOwner.userWords?.length > 0;
+}
 async function stewardArbiterBlocked(entry, config) {
   const lock = stewardArbiterCwdLock(entry);
   if (lock) return { lock };
   // ③ 全局预算。
-  const budget = stewardArbiterBudget(config);
+  const budget = !stewardArbiterUserTurn(entry) && stewardArbiterBudget(config);
   if (budget) return { budget };
   // ④ 并发位。停着等人答话的不占(它的文件夹照旧是它的):修前五条线程夜里各有一问,别的线程就一条也动不了,页面也说不清为什么。
   if (stewardActiveCount() >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
@@ -290,7 +295,7 @@ function stewardArbiterGrant(entry) {
     run.cwdKey = cwdKey;
     return true;
   };
-  stewardArbiter.turns.push(startedAt);
+  if (!stewardArbiterUserTurn(entry)) stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
   if (entry.waited) stewardArbiterEmit(entry, 'acquired', entry.lastResource || 'steward:slot');

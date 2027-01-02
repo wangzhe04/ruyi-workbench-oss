@@ -17,7 +17,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   ⑥ 饥饿避免(第二个工作台进程,WCW_STEWARD_ARBITER_STARVE_MS 覆盖阈值):队首一直被新插队的
 //      条目挤,超时那一条被提到队首一次并先于后来者放行;
 //   ⑦ 上限 2->3 即时生效:改完配置立刻多放一条,不必等谁跑完;
-//   ⑧ 小时回合上限触顶 -> 新回合 wait.reason='budget'(排队而不是拒绝),上限调回去后自行放行;
+//   ⑧ 人直接说的话不消耗自动回合额度。自动回合等预算和自动放行见 unit/steward-queue-robustness.test.js。
 //   ⑨ 原因单一性:同时满足 lock 与 slot 的条目只报 lock;
 //   ⑩ /api/stop 停掉【还在排队】的回合:出队、不占位、流里是 process/stopped 而不是 error;
 //   ⑪ 三处 wait 形状一致(GET /api/steward/arbiter 的 queue、GET /api/missions 的线程行、
@@ -266,7 +266,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
         `② 放行顺序 = 发起顺序(先到先得;观察到 ${observed.length} 条)`);
       const after = await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr);
       ok(after.body.running.length === 0 && after.body.queue.length === 0, '② 全部跑完后并发位与队列都清空(release 无遗漏)');
-      ok(after.body.hour.turns >= 6, `② 小时窗口记满了这些回合(实测 ${after.body.hour.turns})`);
+      ok(after.body.hour.turns === 0, `② 六条手发消息不计入自动回合(实测 ${after.body.hour.turns})`);
     }
 
     // Default managed turns share a workspace but still consume a slot each.
@@ -398,24 +398,20 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       await Promise.all(runs);
     }
 
-    /* ═════════ ⑧(全局小时回合上限 -> budget 排队)═════════ */
+    /* ═════════ ⑧(手发和语音都不消耗自动回合额度)═════════ */
     {
       await setConfig({ stewardMaxParallelThreads: 8, stewardGlobalMaxTurnsPerHour: 1 });
       const id = await newSession('budget-1', cwds.d);
-      const s = sampler(WP, hdr);
-      const run = stream(WP, { sessionId: id, message: '预算触顶', cwd: cwds.d }, hdr);
+      const typed = await stream(WP, { sessionId: id, message: '手发', cwd: cwds.d }, hdr);
+      const spoken = stream(WP, { sessionId: id, message: '语音', spoken: true, cwd: cwds.d }, hdr);
       await sleep(400);
       const snap = await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr);
-      const q = (snap.body.queue || [])[0];
-      ok(q && q.sessionId === id && q.wait && q.wait.reason === 'budget', `⑧ 小时回合触顶 -> 排队而不是拒绝,原因是 budget(实测 ${q && q.wait ? q.wait.reason : '未排队'})`);
-      ok(q && q.wait.label.includes('等预算') && q.wait.label.includes('回合'), '⑧ 人话说清楚是回合数触顶');
-      ok(snap.body.hour.limit === 1, '⑧ 状态里回显当前的小时上限');
-      await setConfig({ stewardGlobalMaxTurnsPerHour: 2000 });   // 调回去 -> 下一次唤醒即放行
-      const r = await run;
-      await s.stop();
-      ok(r.events.some(e => e.type === 'result' && e.ok === true), '⑧ 上限调回去之后它自己跑完了(排队不是拒绝)');
-      const budgetEvt = r.events.find(e => e.type === 'agent_resource' && e.state === 'waiting');
-      ok(budgetEvt && budgetEvt.resources[0] === 'steward:budget', '⑧ 等预算也走既有 agent_resource,资源名 steward:budget');
+      await setConfig({ stewardGlobalMaxTurnsPerHour: 2000 });
+      ok(snap.body.hour.limit === 1 && snap.body.hour.turns === 0, '⑧ 每小时限一次自动回合，人说的话不计入');
+      for (const r of [typed, await spoken]) {
+        ok(r.events.some(e => e.type === 'result' && e.ok === true), '⑧ 收到正常答复');
+        ok(!r.events.some(e => e.type === 'agent_resource' && e.resources?.includes('steward:budget')), '⑧ 没有等预算');
+      }
     }
 
     /* ═════════ ⑧b(钱不拦人:旧设置里的每日花费上限不起作用)═════════ */

@@ -516,7 +516,7 @@ function defaultConfig() {
     // 线程间仲裁的两个全局闸。**只在 stewardEnabledV1 开时生效**(关时 runSessionTurn 根本不问仲裁器),
     // 121 波 K0 之前总开关默认关,所以对存量用户(配置里已显式落 false)仍是纯形状扩张;新装默认开即生效。
     //   stewardMaxParallelThreads —— 同时最多几条线程在跑回合,clamp [1,32];
-    //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的回合数,clamp [1,2000];
+    //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的自动回合数,clamp [1,2000];
     // 与 stewardMaxTurnsPerHour 的区别:那个只管【管家自己】的回合
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,

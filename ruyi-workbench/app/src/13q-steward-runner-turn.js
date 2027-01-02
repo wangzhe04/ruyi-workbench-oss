@@ -276,7 +276,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
   if (trigger === 'user') await stewardPersonActs(config);
   const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
-  stewardRunnerRuntime.turns.push(countedAt);
+  if (trigger !== 'user') stewardRunnerRuntime.turns.push(countedAt);
 
   // The runner owns this receipt. A model cannot add one by writing it into its reply.
   const switches = [];

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 214 | 6691 | 6922 | 1558 | 66 | 0 | 1 |
+| 214 | 6692 | 6922 | 1558 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -172,7 +172,7 @@
 | 154 | `13l-steward-ops.js` | transport | 71 | 199 | 27 |
 | 155 | `13g-steward.js` | transport | 38 | 104 | 17 |
 | 156 | `13m-steward-runner-base.js` | transport | 60 | 34 | 10 |
-| 157 | `13n-steward-arbiter.js` | transport | 50 | 25 | 6 |
+| 157 | `13n-steward-arbiter.js` | transport | 51 | 25 | 6 |
 | 158 | `13o-steward-runner-prompt.js` | transport | 29 | 77 | 20 |
 | 159 | `13p-steward-runner-actions.js` | transport | 60 | 83 | 17 |
 | 160 | `13p1-steward-checks.js` | unclassified | 31 | 28 | 13 |

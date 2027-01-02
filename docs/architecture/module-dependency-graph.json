@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 214,
-    "providedSymbols": 6691,
+    "providedSymbols": 6692,
     "requiredSymbols": 6922,
     "edges": 1558,
     "forwardEdges": 66,
@@ -37979,6 +37979,7 @@
         "stewardArbiterStarveThresholdMs",
         "stewardArbiterStarvedHead",
         "stewardArbiterState",
+        "stewardArbiterUserTurn",
         "stewardArbiterWait",
         "stewardArbiterWaitSignature",
         "stewardArbiterWaits",
