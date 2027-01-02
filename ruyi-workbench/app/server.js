@@ -9482,10 +9482,11 @@ function ensureDesktopMcpWarm(config) {
   return desktopMcpWarmInFlight;
 }
 // 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
-async function awaitDesktopMcpKnown(config) {
+// glance:只是翻看记录的人不等,「没有」也照用上一次的(第一次还没找完才等)。没装桌面组件的电脑上,修前记忆期一过,打开动作记录就要等完一趟。
+async function awaitDesktopMcpKnown(config, { glance = false } = {}) {
   if (!desktopMcpAutodetectWanted(config)) return;
   // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
-  if (bootCliPathProbes && detectDesktopMcp()) return;
+  if (bootCliPathProbes && (detectDesktopMcp() || glance && !desktopMcpCacheMissed)) return;
   await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()
@@ -54017,9 +54018,11 @@ function desktopAuditEntriesFromResult(res) {
 async function readDesktopAudit(config, limit) {
   const result = { entries: [], available: false };
   try {
-    const bridged = await collectBridgedTools(config);
-    const accEntry = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control');
+    if (!config || config.bridgeExternalToolsToProvider === false) return result;
+    await awaitDesktopMcpKnown(config, { glance: true });
+    const entries = resolveExternalMcpServers(config), accEntry = entries.find(s => s.id === 'ai-computer-control');
     if (!accEntry) return result;                              // no desktop bridge configured
+    const bridged = await collectBridgedTools(config, false, entries);
     const prefix = sanitizeServerId(accEntry.id);
     if (!bridged.route[`${prefix}__audit_tail`]) return result; // bridge live but no audit_tail tool → skip
     const client = mcpClients.get(accEntry.id);
@@ -131356,7 +131359,7 @@ ThreadHooks.branch = async function branch(req, res) {
 };
 async function threadFolderBranch(cwd) {
   const from = normalizeCwd(cwd || ''), net = /^[\\/]{2}/;
-  if (!from || net.test(from)) return '';   // a share that sleeps would hold the answer for half a minute
+  if (!from || net.test(cwd) || net.test(from)) return '';   // a share that sleeps would hold the answer for half a minute; elsewhere than on Windows its name would be read as a file below the folder Ruyi was started in
   try {
     const top = await threadFolderGitTop(from); if (!top) return '';
     const mark = path.join(top, '.git'), text = async file => { const open = await fsp.open(file, 'r'); try { const some = Buffer.alloc(4096); return some.toString('utf8', 0, (await open.read(some, 0, 4096, 0)).bytesRead); } finally { await open.close(); } };
