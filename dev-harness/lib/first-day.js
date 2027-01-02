@@ -21,20 +21,22 @@ function createFirstDay(ok) {
   const start = async (name, config, more = {}) => { const fx = await startBrowserFixture({ ok, prefix: 'ruyi-look-day-', width: 1440, height: 900, config: { newLook: undefined, ...config }, ...more }); open.push(fx); fx.shot = async at => { if (!dir) return; fs.mkdirSync(dir, { recursive: true }); await sleep(300); fs.writeFileSync(path.join(dir, `${name}-${at}.png`), await fx.screenshot()); }; return fx; };
   const on = (fx, body) => fx.evaluate(`(() => { const $ = id => document.getElementById(id); ${body} })()`), until = (fx, expr, tries = 200) => fx.waitForEval(`(() => { const $ = id => document.getElementById(id); return (${expr}) || null; })()`, tries);
   const up = fx => until(fx, `window.state?.config?.newLook !== undefined && document.readyState === 'complete' && !document.querySelector('.is-opening')`, 400), config = async fx => (await fx.request('GET', '/api/status')).json.config;
+  // On a busy computer the page before still stands there a while after the word to load it again, and looks as if it were ready.
+  const anew = async (fx, how) => { await fx.evaluate('window.__before = true'); await fx.cdp.send('Page.reload', how); return await until(fx, '!window.__before', 400) && up(fx); };
   // The page comes up as from a slow disk, in both kinds of window. want: 'next' | 'old'.
   async function paints(fx, want, name) {
     for (const [host, lens] of [['browser', 'steward'], ['desktop', 'classic']]) {
       await fx.setLens(lens); await sleep(300);
       const ids = []; for (const source of host === 'desktop' ? [HOST, WATCH] : [WATCH]) ids.push((await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
       await fx.cdp.send('Network.enable'); await fx.cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 3000 * 1024, uploadThroughput: 3000 * 1024 });
-      await fx.cdp.send('Page.reload', { ignoreCache: true }); await sleep(300); const stands = await up(fx); await sleep(400);
+      const stands = await anew(fx, { ignoreCache: true }); await sleep(400);
       const seen = await on(fx, 'return window.__seen'), kinds = [...new Set(seen)], first = await fx.evaluate(`performance.getEntriesByType('paint')[0]?.startTime > 0`);
       ok(stands && first && seen.length > 3 && seen.every(one => one.split(' ')[0] === want) && (want === 'old' || kinds.length === 1 && !/top line|old places|a bare key/.test(kinds[0])), `${name} ${host}, ${lens}: every picture from the first one on is in the ${want === 'old' ? 'old' : 'new'} look${want === 'old' ? '' : ', nothing stands in its old place and the box never moves'} (${seen.length}: ${q(kinds).slice(0, 300)})`);
       await fx.cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); for (const identifier of ids) await fx.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     }
   }
   const line = fx => on(fx, `const bar = $('lookNoteBar'); return bar.hidden || !bar.getClientRects().length ? '' : [...bar.children].map(one => one.textContent).join('|')`), says = words => ['look.note', 'look.note.back', 'look.note.place'].map(key => words[key]).join('|') + '|×';
-  const press = (fx, n) => on(fx, `$('lookNoteBar').querySelectorAll('button')[${n}].click(); return 1`), reload = async fx => { await fx.cdp.send('Page.reload'); await sleep(500); await up(fx); await sleep(400); };
+  const press = (fx, n) => on(fx, `$('lookNoteBar').querySelectorAll('button')[${n}].click(); return 1`), reload = async fx => { await anew(fx, {}); await sleep(400); };
   return { start, open, on, until, up, config, paints, line, says, press, reload };
 }
 module.exports = { createFirstDay, en, of35, q, zh };
