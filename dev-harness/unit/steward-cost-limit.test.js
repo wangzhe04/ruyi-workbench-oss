@@ -6,7 +6,8 @@ const { test, before, beforeEach, after } = require('node:test'), assert = requi
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-cost-')); process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 const api = require('../lib/server-internals').loadServerInternals(['paths', 'normalizeConfig', 'defaultConfig', 'sanitizeProvider', 'readConfig', 'normalizeMissionContainer',
-  'stewardCircuitCheck', 'stewardArbiterBudget', 'stewardArbiter', 'stewardArbiterState', 'stewardRunnerRuntime', 'stewardAppendDecision', 'stewardDecisionsRead', 'stewardNormalizeMissionChange', 'stewardConfigTierFor']);
+  'stewardArbiterBlocked', 'stewardArbiterGrant', 'stewardRunClaimedTurn',
+  'stewardCircuitCheck', 'stewardArbiterBudget', 'stewardArbiter', 'stewardArbiterState', 'stewardRunnerRuntime', 'stewardAppendDecision', 'stewardDecisionsRead', 'stewardNormalizeMissionChange', 'stewardConfigTierFor'], { withEval: true });
 const MONEY = ['stewardMaxCostPerDay', 'stewardGlobalMaxCostPerDay', 'usageBudget', 'claudePricing'];
 const PRICES = { inputPerM: 3, outputPerM: 15, currency: 'USD' };
 const OLD = { stewardMaxCostPerDay: 0.01, stewardGlobalMaxCostPerDay: 0.01, usageBudget: { monthly: 1, currency: 'CNY' }, claudePricing: PRICES };
@@ -54,6 +55,47 @@ test('however much was spent, neither the steward nor a thread is stopped, and t
   api.stewardRunnerRuntime.turns = [Date.now(), Date.now()]; api.stewardArbiter.turns = [Date.now(), Date.now()];
   assert.deepEqual([(await api.stewardCircuitCheck(limits, 'inbox')).kind, await api.stewardCircuitCheck(limits, 'user')], ['turns_per_hour', null]);
   assert.deepEqual(api.stewardArbiterBudget(limits), { axis: 'turns_per_hour', spent: 2, limit: 2 });
+});
+
+test('typed and spoken thread messages use a slot but neither spend nor wait for automatic turns', async () => {
+  const cfg = { stewardGlobalMaxTurnsPerHour: 1, stewardMaxParallelThreads: 1 };
+  const entry = (source, spoken = false) => ({ sessionId: 'sess_123456789abcdef0', cwdKey: 'one', executionOwner: { source, userWords: [{ content: 'hello', meta: { spoken } }] } });
+  const automatic = entry('scheduler', true);
+  api.stewardArbiterGrant(automatic).release();
+  for (const source of ['scheduler', 'agent_wake', 'thread_relay', 'steward', 'unknown']) {
+    assert.equal((await api.stewardArbiterBlocked(entry(source, true), cfg)).budget.axis, 'turns_per_hour', source);
+  }
+  for (const spoken of [false, true]) {
+    const message = entry('http', spoken);
+    assert.equal(await api.stewardArbiterBlocked(message, cfg), null);
+    api.stewardArbiter.queue.push({ ...automatic, sessionId: 'sess_aaaaaaaaaaaaaaaa', wait: { budget: api.stewardArbiterBudget(cfg) } });
+    try { assert.equal(await api.stewardArbiterBlocked(message, cfg), null, 'an automatic turn waiting for next hour does not own the folder'); }
+    finally { api.stewardArbiter.queue.pop(); }
+    const slot = api.stewardArbiterGrant(message);
+    try {
+      const another = { ...entry('http'), sessionId: 'sess_0123456789abcdef' };
+      assert.ok((await api.stewardArbiterBlocked(another, cfg)).lock);
+      assert.ok((await api.stewardArbiterBlocked({ ...another, cwdKey: 'two' }, cfg)).slot);
+    } finally { slot.release(); }
+    assert.equal(api.stewardArbiterBudget(cfg).spent, 1);
+  }
+});
+
+test('speaking or writing directly to the steward leaves the inbox its own allowance', async () => {
+  const restore = api.__eval(`(() => {
+    const saved = { ensureStewardSession, stewardPersonActs, runSessionTurn };
+    ensureStewardSession = async () => ({ok: true, session: {id: STEWARD_SESSION_ID}, route: {}});
+    stewardPersonActs = async () => {};
+    runSessionTurn = async () => ({ok: false, error: 'stand-in'});
+    return () => { ({ensureStewardSession, stewardPersonActs, runSessionTurn} = saved); };
+  })()`);
+  try {
+    for (const spoken of [false, true]) {
+      const reply = await api.stewardRunClaimedTurn('user', { message: 'hello' }, {}, { spoken }, null, () => {}, []);
+      assert.equal(reply.error, 'steward.turn_failed');
+    }
+    assert.equal(await api.stewardCircuitCheck({ stewardMaxTurnsPerHour: 1 }, 'inbox'), null);
+  } finally { restore(); }
 });
 
 test('what older versions noted when a limit on money was reached is not told any more', async () => {

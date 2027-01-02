@@ -144,7 +144,8 @@ test('[Q2] 回合排在仲裁器里等预算:五态 running(不再说已收工)'
   assert.equal(a.granted, true);
   a.release();
   let bDone = false;
-  const bp = H.acquireTurnSlot({ sessionId: s.id, cwd: root, config: cfg, title: s.title }).then(r => { bDone = true; return r; });
+  const events = [];
+  const bp = H.acquireTurnSlot({ sessionId: s.id, cwd: root, config: cfg, title: s.title, onEvent: e => events.push(e) }).then(r => { bDone = true; return r; });
   try {
     await sleep(300);
     assert.equal(bDone, false, '前提:被预算挡着');
@@ -152,6 +153,8 @@ test('[Q2] 回合排在仲裁器里等预算:五态 running(不再说已收工)'
 
     const st = await srv.toolCall('steward_thread_status', { sessionId: s.id }, STEWARD_CTX);
     assert.equal(st.wait && st.wait.reason, 'budget', '回执的 wait 说在等预算');
+    assert.match(st.wait.label, /等预算.*自动.*回合/);
+    assert.ok(events.some(e => e.type === 'agent_resource' && e.state === 'waiting' && e.resources[0] === 'steward:budget'));
     assert.equal(st.state, 'running', `五态不再说已收工(修前 ${st.state}/${st.stateLabel})`);
     assert.equal(st.stateSources.queued, true, 'queued 证据键进了 sources');
     const head = await srv.readSessionHeadResilient(s.id);

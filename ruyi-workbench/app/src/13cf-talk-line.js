@@ -13,7 +13,7 @@
 // (unfounded), and the page hands the sentence on without it. Every sentence has a number (turn): what comes for an older one is not passed on.
 // The key stays on this side. Sound and words are kept nowhere. With protection before sending on there is no line.
 (() => {
-  const IDLE_MS = 90000, LONGEST_MS = 110 * 60000, OPEN_MS = 10000, RESULT_MS = 20000, SOUND_MAX = 2 * 1024 * 1024, QUEUE_MAX = 4 * 1024 * 1024, WORDS_MAX = 4000, SKIP_MS = 8000;
+  const IDLE_MS = 90000, LONGEST_MS = 110 * 60000, REPLY_MS = 20000, OPEN_MS = 10000, RESULT_MS = 20000, SOUND_MAX = 2 * 1024 * 1024, QUEUE_MAX = 4 * 1024 * 1024, WORDS_MAX = 4000, SKIP_MS = 8000;
   const HANDED = new Set(['start_work', 'add_request', 'stop', 'ask_confirm']);
   const TOOLS = Object.freeze({
     zh: [{ name: 'start_work', description: '用户要做一件新的事。如意会把他的原话交给干活的那一层。', properties: { what: { type: 'string', description: '一句话:要做什么' } } },
@@ -187,7 +187,12 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       logEvent({ kind: 'talk_line', why, code: String(code || '').slice(0, 80), service: config.liveTalkService, model, durationMs: Date.now() - mine.began });
       tell({ type: 'shut', why, ...(code ? { code: String(code).slice(0, 80) } : {}), ...(message ? { message: secret(message) } : {}) }, true);
     }
-    const watch = setInterval(() => { if (Date.now() - mine.heard > IDLE_MS && !mine.speaking) shut('idle'); else if (Date.now() - mine.began > LONGEST_MS && !mine.speaking) shut('long'); }, 1000);
+    const watch = setInterval(() => {
+      const now = Date.now();
+      if (now - mine.began >= LONGEST_MS) shut('long');
+      else if (mine.speaking && now - mine.progress >= REPLY_MS) shut('stalled');
+      else if (!mine.speaking && now - mine.heard >= IDLE_MS) shut('idle');
+    }, 1000);
     const patience = setTimeout(() => shut('failed', 'timeout', 'the service did not answer'), OPEN_MS);
     watch.unref?.();
 
@@ -224,7 +229,15 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     // A cancel that comes when nothing is being said may be refused, a request for an answer seldom is: as long as a cancel has had no echo, the refusal is its.
     // Only a request that came while another answer was under way is the last one that was sent.
     const silence = () => { mine.cancels.push(Date.now() + SKIP_MS); put(row.cancel()); };
-    function refused(why) { mine.cancels = mine.cancels.filter(until => until > Date.now()); if (/\balready\b|already_has/i.test(why)) mine.due.pop(); else if (!mine.cancels.shift()) mine.due.shift(); }
+    function refused({ code, message }) {
+      if (!mine.ready) return shut('failed', code, message);
+      mine.cancels = mine.cancels.filter(until => until > Date.now());
+      const busy = /\balready\b|already_has/i.test(code + ' ' + message);
+      const ignored = Boolean(busy ? mine.due.pop() : mine.cancels.shift() || mine.due.shift());
+      logEvent({ kind: 'talk_line_error', code: code.slice(0, 80) });
+      tell({ type: 'wrong', code: code.slice(0, 80), message: secret(message), ignored });
+      if (!ignored && mine.speaking) shut('failed', code);
+    }
     // read: it has looked at the record for this sentence, so the thread need not be asked.
     function cut(why) { mine.muzzled = true; mine.held = []; if (mine.speaking) silence(); tell({ type: 'unfounded', why, ...(mine.record ? { read: true } : {}) }); }
     // May it say what it has said so far? → false: it was cut off.
@@ -240,11 +253,12 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     function came(event) {
       if (event.type === 'ready') { if (mine.ready) return; mine.ready = true; clearTimeout(patience); tell({ type: 'ready' }); pump(); return; }
       if (event.type === 'answer') {
-        mine.speaking = true; mine.saying = ''; mine.held = [];
+        mine.speaking = true; mine.progress = Date.now(); mine.saying = ''; mine.held = [];
         mine.due = mine.due.filter(until => !until || until > Date.now()); mine.muzzled = Boolean(mine.due.shift());
         if (mine.muzzled) silence(); else tell({ type: 'answer', turn: mine.turn });
         return;
       }
+      if (event.type === 'words' && event.text || event.type === 'sound' && event.audio || event.type === 'call' && event.id) mine.progress = Date.now();
       if (event.type === 'sound') { if (mine.muzzled || !event.audio) return; if (claimed(false) === 'wait') mine.held.push(event.audio); else tell({ type: 'sound', audio: event.audio }); return; }
       if (event.type === 'words') { if (mine.muzzled) return; mine.saying = (mine.saying + event.text).slice(-WORDS_MAX); if (honest(false)) tell({ type: 'words', text: event.text }); return; }
       if (event.type === 'call') { called(event); return; }
@@ -255,7 +269,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
         settle(); return;
       }
       if (event.type === 'heard') { mine.understood += 1; if (mine.understood === mine.said) mine.question = event.text.slice(0, WORDS_MAX); tell({ type: 'heard', text: event.text.slice(0, WORDS_MAX) }); return; }
-      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { refused(event.code + ' ' + event.message); logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
+      if (event.type === 'wrong') refused(event);
     }
 
     const before = history.length ? (language === 'en' ? '\nWhat was said a moment ago:\n' : '\n刚才说过的:\n') + history.map(one => (one.who === 'you' ? (language === 'en' ? 'User: ' : '用户:') : (language === 'en' ? 'You: ' : '你:')) + one.text).join('\n') : '';

@@ -21,6 +21,7 @@ export function createTalkQuick({ times, config, t, face, line, chosen, waits, s
   // The sentence was not for it. The one before is the one that is answered again.
   function hangUp(one) {
     if (!one.line) return;
+    drop(one.patience);
     if (one.finished) one.line.cancel(); else one.line.drop();
     one.line = null; if (asking === one) asking = null;
     if (!asking && before) { asking = before; before = null; if (asking.ended) asking.over = true; if (asking.over && !asking.called && !asking.handed) replied(asking); }
@@ -38,11 +39,18 @@ export function createTalkQuick({ times, config, t, face, line, chosen, waits, s
   }
   function asks(one) { const last = before; before = null; asking = one; if (last !== one) cutShort(last); }
   const answered = one => { one.answered = true; drop(one.patience); };
+  function progress(one = asking || before) {
+    if (!one || one.over || one.ended) return;
+    drop(one.patience);
+    one.patience = later(() => {
+      if (one.line && (one === asking || one === before)) lineFails('stalled');
+    }, times.reply);
+  }
   function converse(one, words, how) {
     talkTo(one); if (!one.line) return false;
     if (!one.finished && !one.line.finish()) { one.line = null; return false; }
     Object.assign(one, { finished: true, words, how }); asks(one);
-    if (!one.answered) { face.words(words, { pale: true }); one.patience = later(() => { if (!one.answered && one.line) lineFails('late', one); }, times.answer); }
+    if (!one.answered && !one.patience) { face.words(words, { pale: true }); one.patience = later(() => { if (!one.answered && one.line) lineFails('late', one); }, times.answer); }
     if (one.over && !one.called) replied(one);                // it was quicker than the recognizer
     for (const call of one.calls.splice(0)) void carryOut(one, call);
     return true;
@@ -76,19 +84,23 @@ export function createTalkQuick({ times, config, t, face, line, chosen, waits, s
     const quietly = QUIETLY.includes(code);
     if (!quietly) rests = now() + times.talk;
     if (code === 'late') line()?.cancel();
+    if (code === 'stalled') line()?.shut();
     paint();
     const last = before; before = null;
+    const partial = [last, one].find(was => unsettled(was) && !yesOnly(was));
+    for (const was of [last, one]) if (was) drop(was.patience);
     const goesOn = [last, one].map(cutShort).includes(true);
     if (asking === one) asking = null;
+    if (partial) { note({ text: t('talk.interrupted', { words: partial.reply }) }); return; }
     if (goesOn) return;
     if (!quietly && code !== 'late') note({ text: t('talk.lineLost') });
   }
 
   return {
-    service, talkTo, hangUp, converse, lineFails,
+    service, talkTo, hangUp, converse, lineFails, progress,
     // It looks finished: the service begins to think. Nothing that it asks for is done before the sentence has really ended.
     pause(one) { if (one.line && one.line.finish()) { one.finished = true; asks(one); } },
-    back(one) { if (one.finished) { Object.assign(one, { finished: false, answered: false, called: false, over: false, ended: false, reply: '', cutOff: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(true); } },
+    back(one) { if (one.finished) { drop(one.patience); Object.assign(one, { patience: null, finished: false, answered: false, called: false, over: false, ended: false, reply: '', cutOff: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(true); } },
     // "Stop", or live talk was switched off: what nobody has yet stands in the box. → was there something
     toBox() {
       const open_ = [before, asking].filter(unsettled); asking = before = null;
@@ -103,7 +115,9 @@ export function createTalkQuick({ times, config, t, face, line, chosen, waits, s
       const one = asking;
       if (one && over && !words && !one.called) { instead(one); return; }        // it had nothing to say to it
       if (words && (one || before)) (one || before).cutOff = false;                // it speaks again, and nothing of that was cut off
-      if (one && words) answered(one);
+      const current = one || before;
+      if (current && words) answered(current);
+      if (over) drop(current?.patience); else if (words) progress(current);
       if (one) one.over = over; else if (before) before.ended = over; if (one || before) (one || before).reply = words;       // before: the next sentence has begun, and it still speaks to the last one
       if (words) replied(one || before, words, over);                              // whoever said the sentence before can still hand it on
       if (over) later(speak, 0);

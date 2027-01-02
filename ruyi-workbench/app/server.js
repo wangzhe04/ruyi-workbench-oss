@@ -5910,7 +5910,7 @@ function defaultConfig() {
     // 线程间仲裁的两个全局闸。**只在 stewardEnabledV1 开时生效**(关时 runSessionTurn 根本不问仲裁器),
     // 121 波 K0 之前总开关默认关,所以对存量用户(配置里已显式落 false)仍是纯形状扩张;新装默认开即生效。
     //   stewardMaxParallelThreads —— 同时最多几条线程在跑回合,clamp [1,32];
-    //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的回合数,clamp [1,2000];
+    //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的自动回合数,clamp [1,2000];
     // 与 stewardMaxTurnsPerHour 的区别:那个只管【管家自己】的回合
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
@@ -61417,7 +61417,7 @@ function waitReasonFor(thread, ctx) {
     const axis = String(budget.axis || '');
     const limit = Number(budget.limit);
     const spent = Number(budget.spent);
-    const detail = `本小时全部线程已开 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
+    const detail = `本小时全部线程已自动运行 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
     return {
       reason: 'budget',
       label: `等预算：${stewardSanitizeText(detail)}`,
@@ -61977,7 +61977,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardProviderId', '管家自己用哪个端点;空 = 跟随对话主端点', 'Endpoint the steward itself uses; empty = follow the main endpoint'],
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
-  ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
+  ['stewardMaxTurnsPerHour', '管家每小时最多自动运行几个回合(1–200)', 'Automatic steward turns per hour (1–200)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -61986,7 +61986,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardPersonaStyle', '管家口吻偏好,如「更活泼、偶尔用 emoji」(≤200 字);空 = 默认口吻', 'Tone preference for the steward, e.g. "livelier, occasional emoji" (<=200 chars); empty = default voice'],
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合用的 token 更多、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = more tokens per turn, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
-  ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
+  ['stewardGlobalMaxTurnsPerHour', '全部线程每小时最多自动运行几个回合', 'Automatic turns per hour across all threads'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -125295,7 +125295,7 @@ const stewardArbiter = {
   // 刻意【不】进 running:那会让它开始占并发位、开始挡别人,与 116h 的设计相反(e2e ④ 也钉着这条)。
   pendingRuns: new Map(),  // token -> { token, sessionId, title, cwdKey, startedAt }
   queue: [],               // 先到先得;插队与饥饿提升 = 摘出来 unshift 到队首(不排序,不打分)
-  turns: [],               // 每次放行的时刻(ms),只留 24 小时 —— hour 口径从这一份数据算
+  turns: [],               // 自动回合放行的时刻(ms),只留 24 小时
   durations: [],           // 最近若干个回合的实际时长(ms),只喂饥饿阈值
   seq: 0,
   draining: false,
@@ -125360,7 +125360,7 @@ function stewardArbiterAhead(entry) {
   return ahead;
 }
 
-// 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)。
+// 全局预算闸:小时回合数(滑动窗口,计全部线程的自动回合;管家自己的回合走 13h 另一套熔断,不进这里)。
 // 触顶不是拒绝,是排队 —— 用户把上限调高,下一次唤醒就放行。
 function stewardArbiterBudget(config) {
   const now = Date.now();
@@ -125406,7 +125406,8 @@ function stewardArbiterCwdLock(entry, runningOnly = false) {
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
-    if (row.cancelled || row.sessionId === entry.sessionId) continue;
+    // A turn waiting for next hour cannot claim a folder. Other automatic turns still face the same limit.
+    if (row.cancelled || row.wait?.budget || row.sessionId === entry.sessionId) continue;
     if (conflicts(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey, queued: true };
   }
   return null;
@@ -125437,11 +125438,15 @@ PermissionWaitHooks.wait = async (sessionId, answer) => {
     }
   }
 };
+// Only the turn owner knows how the message arrived. A scheduled message may have words too.
+function stewardArbiterUserTurn({ executionOwner }) {
+  return executionOwner?.source === 'http' && executionOwner.userWords?.length > 0;
+}
 async function stewardArbiterBlocked(entry, config) {
   const lock = stewardArbiterCwdLock(entry);
   if (lock) return { lock };
   // ③ 全局预算。
-  const budget = stewardArbiterBudget(config);
+  const budget = !stewardArbiterUserTurn(entry) && stewardArbiterBudget(config);
   if (budget) return { budget };
   // ④ 并发位。停着等人答话的不占(它的文件夹照旧是它的):修前五条线程夜里各有一问,别的线程就一条也动不了,页面也说不清为什么。
   if (stewardActiveCount() >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
@@ -125498,7 +125503,7 @@ function stewardArbiterGrant(entry) {
     run.cwdKey = cwdKey;
     return true;
   };
-  stewardArbiter.turns.push(startedAt);
+  if (!stewardArbiterUserTurn(entry)) stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
   if (entry.waited) stewardArbiterEmit(entry, 'acquired', entry.lastResource || 'steward:slot');
@@ -128363,7 +128368,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
   if (trigger === 'user') await stewardPersonActs(config);
   const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
-  stewardRunnerRuntime.turns.push(countedAt);
+  if (trigger !== 'user') stewardRunnerRuntime.turns.push(countedAt);
 
   // The runner owns this receipt. A model cannot add one by writing it into its reply.
   const switches = [];
@@ -140053,7 +140058,7 @@ N  a new piece of work that none of them does
 // (unfounded), and the page hands the sentence on without it. Every sentence has a number (turn): what comes for an older one is not passed on.
 // The key stays on this side. Sound and words are kept nowhere. With protection before sending on there is no line.
 (() => {
-  const IDLE_MS = 90000, LONGEST_MS = 110 * 60000, OPEN_MS = 10000, RESULT_MS = 20000, SOUND_MAX = 2 * 1024 * 1024, QUEUE_MAX = 4 * 1024 * 1024, WORDS_MAX = 4000, SKIP_MS = 8000;
+  const IDLE_MS = 90000, LONGEST_MS = 110 * 60000, REPLY_MS = 20000, OPEN_MS = 10000, RESULT_MS = 20000, SOUND_MAX = 2 * 1024 * 1024, QUEUE_MAX = 4 * 1024 * 1024, WORDS_MAX = 4000, SKIP_MS = 8000;
   const HANDED = new Set(['start_work', 'add_request', 'stop', 'ask_confirm']);
   const TOOLS = Object.freeze({
     zh: [{ name: 'start_work', description: '用户要做一件新的事。如意会把他的原话交给干活的那一层。', properties: { what: { type: 'string', description: '一句话:要做什么' } } },
@@ -140227,7 +140232,12 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       logEvent({ kind: 'talk_line', why, code: String(code || '').slice(0, 80), service: config.liveTalkService, model, durationMs: Date.now() - mine.began });
       tell({ type: 'shut', why, ...(code ? { code: String(code).slice(0, 80) } : {}), ...(message ? { message: secret(message) } : {}) }, true);
     }
-    const watch = setInterval(() => { if (Date.now() - mine.heard > IDLE_MS && !mine.speaking) shut('idle'); else if (Date.now() - mine.began > LONGEST_MS && !mine.speaking) shut('long'); }, 1000);
+    const watch = setInterval(() => {
+      const now = Date.now();
+      if (now - mine.began >= LONGEST_MS) shut('long');
+      else if (mine.speaking && now - mine.progress >= REPLY_MS) shut('stalled');
+      else if (!mine.speaking && now - mine.heard >= IDLE_MS) shut('idle');
+    }, 1000);
     const patience = setTimeout(() => shut('failed', 'timeout', 'the service did not answer'), OPEN_MS);
     watch.unref?.();
 
@@ -140264,7 +140274,15 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     // A cancel that comes when nothing is being said may be refused, a request for an answer seldom is: as long as a cancel has had no echo, the refusal is its.
     // Only a request that came while another answer was under way is the last one that was sent.
     const silence = () => { mine.cancels.push(Date.now() + SKIP_MS); put(row.cancel()); };
-    function refused(why) { mine.cancels = mine.cancels.filter(until => until > Date.now()); if (/\balready\b|already_has/i.test(why)) mine.due.pop(); else if (!mine.cancels.shift()) mine.due.shift(); }
+    function refused({ code, message }) {
+      if (!mine.ready) return shut('failed', code, message);
+      mine.cancels = mine.cancels.filter(until => until > Date.now());
+      const busy = /\balready\b|already_has/i.test(code + ' ' + message);
+      const ignored = Boolean(busy ? mine.due.pop() : mine.cancels.shift() || mine.due.shift());
+      logEvent({ kind: 'talk_line_error', code: code.slice(0, 80) });
+      tell({ type: 'wrong', code: code.slice(0, 80), message: secret(message), ignored });
+      if (!ignored && mine.speaking) shut('failed', code);
+    }
     // read: it has looked at the record for this sentence, so the thread need not be asked.
     function cut(why) { mine.muzzled = true; mine.held = []; if (mine.speaking) silence(); tell({ type: 'unfounded', why, ...(mine.record ? { read: true } : {}) }); }
     // May it say what it has said so far? → false: it was cut off.
@@ -140280,11 +140298,12 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     function came(event) {
       if (event.type === 'ready') { if (mine.ready) return; mine.ready = true; clearTimeout(patience); tell({ type: 'ready' }); pump(); return; }
       if (event.type === 'answer') {
-        mine.speaking = true; mine.saying = ''; mine.held = [];
+        mine.speaking = true; mine.progress = Date.now(); mine.saying = ''; mine.held = [];
         mine.due = mine.due.filter(until => !until || until > Date.now()); mine.muzzled = Boolean(mine.due.shift());
         if (mine.muzzled) silence(); else tell({ type: 'answer', turn: mine.turn });
         return;
       }
+      if (event.type === 'words' && event.text || event.type === 'sound' && event.audio || event.type === 'call' && event.id) mine.progress = Date.now();
       if (event.type === 'sound') { if (mine.muzzled || !event.audio) return; if (claimed(false) === 'wait') mine.held.push(event.audio); else tell({ type: 'sound', audio: event.audio }); return; }
       if (event.type === 'words') { if (mine.muzzled) return; mine.saying = (mine.saying + event.text).slice(-WORDS_MAX); if (honest(false)) tell({ type: 'words', text: event.text }); return; }
       if (event.type === 'call') { called(event); return; }
@@ -140295,7 +140314,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
         settle(); return;
       }
       if (event.type === 'heard') { mine.understood += 1; if (mine.understood === mine.said) mine.question = event.text.slice(0, WORDS_MAX); tell({ type: 'heard', text: event.text.slice(0, WORDS_MAX) }); return; }
-      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { refused(event.code + ' ' + event.message); logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
+      if (event.type === 'wrong') refused(event);
     }
 
     const before = history.length ? (language === 'en' ? '\nWhat was said a moment ago:\n' : '\n刚才说过的:\n') + history.map(one => (one.who === 'you' ? (language === 'en' ? 'User: ' : '用户:') : (language === 'en' ? 'You: ' : '你:')) + one.text).join('\n') : '';
