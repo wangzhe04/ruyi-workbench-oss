@@ -112,7 +112,7 @@ const STEWARD_CHECK_NONE_RE = /^(?:(?:没有|无)(?:任何)?(?:问题|不一致|
 //   { kind:'widen', sessionId, mode, desktop }、{ kind:'setting', keys, patch, config }、
 //   { kind:'memory', sessionId, give:[那几句], take:[那几句] }、{ kind:'stop', sessionId }、{ kind:'unschedule', title }、{ kind:'approve'|'deny', sessionId, pending }、{ kind:'answer', sessionId, pending:{ questions }, answer:'要递的话' }
 async function stewardCheckAction(want) {
-  const title = want.sessionId ? stewardCheckText(await stewardDisplayTitleOf(want.sessionId), 80) : '', task = `任务「${title}」`;
+  const title = want.sessionId ? stewardCheckText(await stewardDisplayTitleOf(want.sessionId), 80) : '', task = want.sessionId ? `任务「${title}」` : '这次新开的任务';
   if (want.kind === 'widen') return (want.mode ? '(一次只能改一条;用户要改的是多条或全部时,这是其中一条)' : '') + [want.mode && `把${task}的权限改成「${STEWARD_CHECK_MODES[want.mode] || want.mode + '」('})`.replace(/\(\)$/, ''), want.desktop && `允许${task}控制用户的电脑桌面(说鼠标、键盘、屏幕、桌面控制中的任何一样都是它)`].filter(Boolean).join('\n并且 ');
   if (want.kind === 'setting') return want.keys.map(key => {
     const names = id => { const one = (want.config.providers || []).find(p => p?.id === id); return one ? `${id}(${stewardCheckText(one.label || one.name || '', 60)})` : id; };

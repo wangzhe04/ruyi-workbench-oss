@@ -50588,8 +50588,11 @@ function memoryPreflightMustPropagate(error) {
 // 恢复副本里,带过的文件写名字和位置,不带内容。
 const recoveryCopy = rows => buildClaudeRecoveryHistory(rows, files => buildAttachmentPrompt(files, { past: true, names: true }));
 // 外部压缩的摘要只到压缩的那一刻。那之后的话(排队时停下的、没有开始的回合)接在摘要后面,不然模型一个字都不知道。
+// 压缩时还没读到的插话,摘要里没有(10 agentSummaryRow);之后才读到的(heardIn 比压缩前的最后一回合还晚)也接上。
 function recoveryAfterSummary(messages) {
-  const copy = recoveryCopy(messages.slice(messages.findLastIndex(m => m?.source === 'compact' && m.compactKind === 'external') + 1));
+  const from = messages.findLastIndex(m => m?.source === 'compact' && m.compactKind === 'external') + 1, before = messages.slice(0, from);
+  const last = before.reduce((seq, m) => Math.max(seq, Number(m?.turnSeq) || 0), 0);
+  const copy = recoveryCopy([...before.filter(m => Number(m?.heardIn) > last), ...messages.slice(from)]);
   return copy && '\n' + copy;
 }
 
@@ -121409,7 +121412,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 【被递那一回合将拥有的 seq】—— 与 09-workflow 的 plannedTurnSeq 同口径(session.turnSeq + 1);
   // 新建会话 turnSeq 恒为 0,故委托书是第 1 回合。rewindSession 按这个 seq 定位首条用户消息。
   const registration = await launched.registration, { gifts, ...receipt } = remembers || {};
-  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration, ...gifts } : { kind: 'none', sessionId: session.id };
+  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration, ...await gifts } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
     tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
@@ -121772,7 +121775,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 修前 answer 交回的 undoRef 没有回合号,前端「撤回」按 0+1 回退 = 把整条线程从第 1 回合起删光;steer 交回的
   // 锚点指着正在跑的那一回合,撤回先停掉用户的回合再回退失败。这两支一律不给撤回锚点(kind:'none')。
   const deliveredChannel = String((delivered && delivered.channel) || 'turn');
-  const finalUndoRef = { ...(deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel }), ...remembers?.gifts };
+  const finalUndoRef = { ...(deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel }), ...await remembers?.gifts };
 
   stewardAppendDecision({
     tool: 'steward_thread_continue', pressed: ctx?.userPressed,
@@ -128200,7 +128203,7 @@ const STEWARD_CHECK_NONE_RE = /^(?:(?:没有|无)(?:任何)?(?:问题|不一致|
 //   { kind:'widen', sessionId, mode, desktop }、{ kind:'setting', keys, patch, config }、
 //   { kind:'memory', sessionId, give:[那几句], take:[那几句] }、{ kind:'stop', sessionId }、{ kind:'unschedule', title }、{ kind:'approve'|'deny', sessionId, pending }、{ kind:'answer', sessionId, pending:{ questions }, answer:'要递的话' }
 async function stewardCheckAction(want) {
-  const title = want.sessionId ? stewardCheckText(await stewardDisplayTitleOf(want.sessionId), 80) : '', task = `任务「${title}」`;
+  const title = want.sessionId ? stewardCheckText(await stewardDisplayTitleOf(want.sessionId), 80) : '', task = want.sessionId ? `任务「${title}」` : '这次新开的任务';
   if (want.kind === 'widen') return (want.mode ? '(一次只能改一条;用户要改的是多条或全部时,这是其中一条)' : '') + [want.mode && `把${task}的权限改成「${STEWARD_CHECK_MODES[want.mode] || want.mode + '」('})`.replace(/\(\)$/, ''), want.desktop && `允许${task}控制用户的电脑桌面(说鼠标、键盘、屏幕、桌面控制中的任何一样都是它)`].filter(Boolean).join('\n并且 ');
   if (want.kind === 'setting') return want.keys.map(key => {
     const names = id => { const one = (want.config.providers || []).find(p => p?.id === id); return one ? `${id}(${stewardCheckText(one.label || one.name || '', 60)})` : id; };
@@ -133128,28 +133131,14 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   return { ok: true, sessionId: session.id, given, takenBack, ...(skipped.length ? { skipped } : {}), count: (await threadMemoryView(after, config)).count, undoRef };
 }
 
-// A request to open a thread need not ask for its memories. A relay under the usual
-// rules already checked the whole list. Here an uncertain answer leaves the button.
-async function stewardUnrequestedMemories(steps, ctx, config, sessionId) {
-  if (ctx?.userPressed || !steps.length) return [];
+// Which of these gifts get a button to take them back: all, unless the person asked for them. The thread may be opened for the person's words without a word about the
+// memories; before a relay under the usual rules the whole list was looked at already. One look for all of them, and the start does not wait for it: a check that
+// hangs for a minute would hold the thread back for a button. Not known: the button is there.
+async function stewardGiftsNotAskedFor(gifts, steps, ctx, config, sessionId = '') {
   const { present, free } = stewardMemoryFreely(ctx, config);
-  if (sessionId && !free) return [];
-  if (!present) return steps;
-  const gifts = [];
-  for (const step of steps) {
-    const want = { kind: 'memory', sessionId, give: [step.says], take: [] };
-    const check = await StewardHooks.userAskedFor(ctx, undefined, want);
-    if (!check?.asked) gifts.push(step);
-  }
-  return gifts;
-}
-
-async function stewardOpeningGifts(steps, userSaid, ctx, config) {
-  if (!steps.length || ctx?.userPressed) return { gifts: [] };
-  const needs = await stewardMemoryNeedsPerson(steps, { opening: { userSaid } }, ctx, config);
-  if (needs) return { not: needs, gifts: [] };
-  const gifts = await stewardUnrequestedMemories(steps, ctx, config);
-  return { gifts, not: await stewardMemoryNoLonger(ctx, config) };
+  if (!gifts.given || ctx?.userPressed || sessionId && !free) return {};
+  const check = present ? await StewardHooks.userAskedFor(ctx, undefined, { kind: 'memory', sessionId, give: steps.map(step => step.says), take: [] }).catch(() => null) : null;
+  return check?.asked ? {} : gifts;
 }
 
 // He opens a thread (13k): what he gives it from the start. userSaid: the thread is opened for words of the person. Never a reason not to open it: what may not be
@@ -133164,12 +133153,12 @@ async function stewardMemoriesForNewThread(session, args, ctx, config, { userSai
     const bound = pressed ? await stewardPressedPlan('steward_thread_new', args, ctx, thread, config) : null;
     if (pressed && !bound) return stale;
     const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted);
-    const { gifts, not } = await stewardOpeningGifts(plan.steps, userSaid, ctx, config);
+    const not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) || await stewardMemoryNoLonger(ctx, config) : null;
     const steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
     if (pressed && memoryPlanMoved(since, steps)) return stale;
     for (const step of steps) putThreadMemory(session, { ...cleanThreadMemory(session), ...changeThreadMemory(session, { act: 'give', entry: step.entry, by: 'steward', why: step.why, at }, library).fields });
     const skipped = [...(bound ? [] : plan.skipped), ...(not ? plan.steps.map(step => stewardMemorySkipped(step.entry.id, not.reason)) : [])];
-    return { gifts: not ? {} : stewardMemoryGifts(session, gifts, at, config), given: steps.map(step => ({ id: step.entry.id, says: step.says })), ...(skipped.length ? { skipped } : {}) };
+    return { gifts: stewardGiftsNotAskedFor(stewardMemoryGifts(session, steps, at, config), steps, ctx, config), given: steps.map(step => ({ id: step.entry.id, says: step.says })), ...(skipped.length ? { skipped } : {}) };
   } catch { return pressed ? stale : stewardMemoriesLeftOut(wanted, 'unreadable'); }
 }
 // He sends a message to a thread that is there already (13k), with memories for it. The same rights as for steward_thread_memory_set. Never a reason to hold the
@@ -133190,14 +133179,13 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     const say = (given, skipped) => { out.receipt = { given, ...(skipped.length ? { skipped } : {}) }; }, none = reason => say([], [...plan.skipped, ...plan.steps.map(step => stewardMemorySkipped(step.entry.id, reason))]);
     none(not ? not.reason : 'not_delivered');
     if (!plan.steps.length || not) return out;
-    const gifts = await stewardUnrequestedMemories(plan.steps, ctx, config, sessionId);
     out.store = async () => {
       out.store = async () => {};
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
       const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check: () => stewardMemoryNoLonger(ctx, config) }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);
       if (pressed && !done.given.length) { none('changed_since_shown'); return stale(); }
-      if (done.given.length) out.gifts = stewardMemoryGifts(done.session, gifts, done.at, config);
+      if (done.given.length) out.gifts = stewardGiftsNotAskedFor(stewardMemoryGifts(done.session, plan.steps, done.at, config), plan.steps, ctx, config, sessionId);
       if (done.given.length) out.undo = async () => {
         out.undo = async () => {}; none('not_delivered');
         await storeThreadMemories(sessionId, plan.steps.map(step => ({ act: 'take', entry: step.entry, by: 'steward', since: done.at })), thread.cwd, thread.registry).catch(() => {});
