@@ -2215,6 +2215,21 @@ test('the pictures of the report come late, then the window gets narrower: the g
   assert.equal(feed.scrollTop, 0);
 });
 
+test('something comes unasked under a greeting that was all in sight: the report stays when both do not fit', async context => {
+  const { feed, place, greeting, grow } = await feedOf(300), root = document.documentElement, look = root.getAttribute('data-look');
+  root.setAttribute('data-look', 'next'); context.after(() => { if (look === null) root.removeAttribute('data-look'); else root.setAttribute('data-look', look); });
+  place.drawn(greeting, null);
+  grow(390); place.follow();
+  assert.equal(feed.scrollTop, 0, 'it fits');
+  grow(410); place.follow();
+  assert.equal(feed.scrollTop, 0, 'a few pixels too high: still the greeting');
+  grow(900); place.follow();
+  assert.equal(feed.scrollTop, 0, 'what waits stays in sight');
+  place.toEnd();                       // they say something
+  grow(1000); place.follow();
+  assert.equal(feed.scrollTop, 600, 'and go along with the answer');
+});
+
 test('whoever is gone before the first visit is drawn finds the greeting in front', async () => {
   const { feed, place, greeting, grow } = await feedOf(0);
   place.leave('');

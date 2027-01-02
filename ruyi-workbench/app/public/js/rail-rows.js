@@ -86,9 +86,10 @@ export function createOlder() {
 /* ═════ in sight ═════ */
 // A thread that is opened from elsewhere (an answer card, Ctrl+K, search, a notice) is brought into sight. Not when its own line was pressed, not while the
 // person's hand is in the list, and nothing moves when the line is seen already. → 'absent': the list has no line for it (yet).
+// The thread that is open when the page comes up was opened some other day: then the list stands at its top, where that is what waits for the person.
 const HAND = 1500;
-export function createReveal({ now = () => Date.now() } = {}) {
-  let done = '', hand = -HAND;
+export function createReveal({ now = () => Date.now(), fresh = () => globalThis.navigator?.userActivation?.hasBeenActive === false } = {}) {
+  let done = '', hand = -HAND, first = true;
   const heard = new WeakSet();
   const inSight = (node) => {
     const box = node.getBoundingClientRect();
@@ -118,8 +119,8 @@ export function createReveal({ now = () => Date.now() } = {}) {
       const line = [...host.querySelectorAll('li.steward-board-thread[data-session-id]')].find(node => node.dataset.sessionId === name);
       if (!line) return 'absent';
       if (!line.getClientRects().length) return '';   // the list is not on the screen
-      done = name;
-      if (now() - hand < HAND || inSight(line)) return '';
+      const opening = first && fresh(); done = name; first = false;
+      if (opening || now() - hand < HAND || inSight(line)) return '';
       line.scrollIntoView({ block: 'nearest' });
       return name;
     },

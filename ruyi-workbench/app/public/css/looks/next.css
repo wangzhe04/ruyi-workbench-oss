@@ -2071,7 +2071,7 @@
 :root[data-look="next"] .look-steward-name :is(.steward-header-text, .steward-spent) { padding-inline: 12px; margin-bottom: 8px; }
 :root[data-look="next"] .steward-stage > .steward-feed {
   width: calc(100% + var(--return-margin) + 16px); max-width: calc(var(--look-lane) + var(--return-margin) + 16px);
-  margin-left: calc(-1 * var(--return-margin)); padding: 0 16px 16px var(--return-margin); scrollbar-width: thin; overflow-anchor: none;
+  margin-left: calc(-1 * var(--return-margin)); padding: 16px 16px 16px var(--return-margin); scrollbar-width: thin; overflow-anchor: none;
 }
 :root[data-look="next"] .steward-msg:has(> .look-return) { width: 100%; flex: none; padding: 26px 0 0; gap: 0; }
 :root[data-look="next"] .steward-msg:has(> .look-return)::before { content: none; }
