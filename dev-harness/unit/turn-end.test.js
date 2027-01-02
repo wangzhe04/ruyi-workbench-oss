@@ -32,7 +32,9 @@ const thread = (engine, more = {}) => engines.thread(engine, session => {
 // What the engine reports while it starts is no part of the end.
 const steps = turn => turn.steps.filter(([step, detail]) => step !== 'event process' || detail.state !== 'running');
 const of = (turn, step) => steps(turn).filter(row => row[0] === step).map(row => plain(row[1]));
-const order = turn => steps(turn).map(([step, detail]) => step === 'bumpMissionChangeSeq' ? step + ' ' + detail.type : step);
+// What it has cost is counted for the task when the line stands in the book on the disk, whatever the end does meanwhile: no place in the order.
+const counts = ([step, detail]) => step === 'bumpMissionChangeSeq' && detail.type === 'budget';
+const order = turn => steps(turn).filter(row => !counts(row)).map(([step, detail]) => step === 'bumpMissionChangeSeq' ? step + ' ' + detail.type : step);
 const reply = turn => turn.session.messages.findLast(m => m.role === 'assistant');
 
 // Who answered. The page draws the badge of a message from it.
@@ -58,7 +60,9 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   // Claude Code gives no numbers when it fails.
   const booked = engine === 'provider' || engine === 'claude' && ok;
   assert.deepEqual(order(turn), ['reconcileWorkspaceTurnBaseline', 'buildTurnSummary', 'capture', 'saveTurnFinalSession', 'thread.done', ...(booked ? ['appendUsageLedger'] : []), 'event turn_summary', 'event process',
-    'bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(booked ? ['bumpMissionChangeSeq budget'] : []), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log', 'event result', 'outcome']);
+    'bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log', 'event result', 'outcome']);
+  const places = test => turn.steps.flatMap((row, at) => test(row) ? [at] : []), book = places(([step]) => step === 'appendUsageLedger'), counted = places(counts);
+  assert.deepEqual([book.length, counted.length], booked ? [1, 1] : [0, 0]); if (booked) assert.ok(counted[0] > book[0], 'after it was written down');
 
   const text = SAID[end](engine), message = plain(reply(turn)), summary = message.turnSummary;
   assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'spent', 'memoryCheck'), engine, end),
@@ -76,7 +80,7 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.deepEqual([turn.session.title, turn.session.summary], ['Write the report.', text.replace(/\s+/g, ' ')]);
 
   assert.deepEqual(of(turn, 'thread.done'), [{ sessionId: '*', summary: turn.session.summary }]);
-  assert.deepEqual(of(turn, 'bumpMissionChangeSeq')[0], { type: end === 'fail' ? 'failure' : 'progress', cursor: { turnSeq: 1, engine: SELF[engine].engine },
+  assert.deepEqual(of(turn, 'bumpMissionChangeSeq').find(row => row.type !== 'budget'), { type: end === 'fail' ? 'failure' : 'progress', cursor: { turnSeq: 1, engine: SELF[engine].engine },
     detail: { ok, aborted, errorClass: failure.errorClass || '', filesChanged: 1, artifacts: 1, commands: summary.commands } });
   const model = SELF[engine].model || 'default', who = { engine: SELF[engine].engine, ...(engine === 'provider' ? { providerId: 'fake' } : {}), model, turnSeq: 1, ...ids };
   assert.deepEqual(of(turn, 'onError'), end === 'fail' ? [{ phase: 'onError', ...who, ...exit(engine, end), ...failure, aborted, error: ERROR[engine] }] : []);
@@ -133,7 +137,7 @@ test('a turn that goes silent is given up in the same words, and nobody has pres
     // Nobody stopped it: a task that goes on by itself may go on (10 reads this), and the thread may be woken.
     assert.equal(turn.result.stopped, false, engine);
     const [result] = of(turn, 'event result');
-    assert.deepEqual([result.ok, result.aborted, result.errorClass, of(turn, 'bumpMissionChangeSeq')[0].type, of(turn, 'onError').length], [false, true, 'idle_timeout', 'failure', 1], engine);
+    assert.deepEqual([result.ok, result.aborted, result.errorClass, of(turn, 'bumpMissionChangeSeq').find(row => row.type !== 'budget').type, of(turn, 'onError').length], [false, true, 'idle_timeout', 'failure', 1], engine);
     assert.deepEqual([turn.session.stewardLastTurn.ok, turn.session.stewardLastTurn.aborted, turn.session.stewardLastTurn.errorClass], [false, false, 'idle_timeout'], engine);
   }
 });
