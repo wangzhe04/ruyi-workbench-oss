@@ -54,15 +54,20 @@ const COST = `(() => {
     ok(boxes.thread[2] === boxes.views[2] && boxes.thread[3] === boxes.views[3] && boxes.his.join() === boxes.views.join() && boxes.stage[2] <= boxes.thread[0] + 1, `A2 it stands at the right of his talk, down to the bottom, and covers none of it ${said(boxes)}`);
 
     /* ═════ B ═════ */
-    await fx.evaluate(`document.querySelector('#lensSeg [data-lens="classic"]').click(), true`); await sleep(600); await open(LONG); await sleep(900);
-    await fx.evaluate(`(() => { const talk = document.getElementById('messages'); talk.scrollTop = Math.round(talk.scrollHeight / 3); return true; })()`); await sleep(500);
-    const seen = `(() => { const talk = document.getElementById('messages'), top = talk.getBoundingClientRect().top, row = [...talk.querySelectorAll('[data-message-key]')].find(one => one.getBoundingClientRect().bottom > top + 4); return row ? row.dataset.messageKey : ''; })()`, was = await fx.evaluate(seen);
-    await fx.setLens('steward'); await sleep(500); await fx.evaluate(`document.getElementById('stewardShell').focus(), true`); await fx.escape(); await sleep(300);
-    await fx.evaluate(`(() => { const real = window.fetch; window.fetch = (url, ...more) => String(url?.url || url).includes('/api/sessions/${GONE}') ? Promise.resolve(Response.json({ ok: false, error: 'gone' }, { status: 500 })) : real(url, ...more); return true; })()`);
-    await fx.waitForEval(`${row(GONE)} ? 1 : null`, 200); await fx.evaluate(`${row(GONE)}.click(), true`); await sleep(1500);
-    const left = await fx.evaluate(`({ beside: document.documentElement.hasAttribute('data-beside'), hidden: [...document.getElementById('messages').children].filter(one => one.style.contentVisibility).length, opacity: document.getElementById('messages').style.opacity })`);
-    await fx.setLens('classic'); await sleep(900); const now = await fx.evaluate(seen);
-    ok(was && now === was && !left.hidden && !left.opacity, `B1 one that cannot be read leaves the earlier thread as it was, at the same message ${said({ was, now, ...left })}`);
+    const seen = `(() => { const talk = document.getElementById('messages'), top = talk.getBoundingClientRect().top, row = [...talk.querySelectorAll('[data-message-key]')].find(one => one.getBoundingClientRect().bottom > top + 4); return row ? [row.dataset.messageKey, Math.round(row.getBoundingClientRect().top - top)] : ['', 0]; })()`;
+    await fx.evaluate(`(() => { const real = window.fetch; window.failed = 0; window.failAfter = 0; window.fetch = (url, ...more) => String(url?.url || url).includes('/api/sessions/${GONE}') ? new Promise(go => setTimeout(() => { window.failed += 1; go(Response.json({ ok: false, error: 'gone' }, { status: 500 })); }, window.failAfter)) : real(url, ...more); return true; })()`);
+    for (const [name, after, escape] of [['it fails at once', 0, false], ['it is slow, and is given up with Escape before it fails', 1500, true]]) {
+      await fx.setLens('classic'); await sleep(600); await open(LONG); await sleep(900);
+      await fx.evaluate(`(() => { const talk = document.getElementById('messages'); talk.scrollTop = Math.round(talk.scrollHeight / 3); return true; })()`); await sleep(500); const was = await fx.evaluate(seen);
+      await fx.setLens('steward'); await sleep(500); if (await fx.evaluate(`document.documentElement.hasAttribute('data-beside')`)) { await fx.evaluate(`document.getElementById('stewardShell').focus(), true`); await fx.escape(); await sleep(300); }
+      await fx.evaluate(`(window.failed = 0, window.failAfter = ${after}, true)`); await fx.waitForEval(`${row(GONE)} ? 1 : null`, 200); await fx.evaluate(`${row(GONE)}.click(), true`);
+      const asked = await fx.waitForEval(`document.documentElement.hasAttribute('data-beside') || window.failed ? 1 : null`, 200);
+      if (escape) { await sleep(600); await fx.evaluate(`document.getElementById('stewardShell').focus(), true`); await fx.escape(); }
+      const failed = await fx.waitForEval('window.failed || null', 200), shut = await fx.waitForEval(`document.documentElement.hasAttribute('data-beside') ? null : 1`, 200); await sleep(400);
+      const left = await fx.evaluate(`({ hidden: [...document.getElementById('messages').children].filter(one => one.style.contentVisibility).length, opacity: document.getElementById('messages').style.opacity, open: window.state.currentSession?.id })`);
+      await fx.setLens('classic'); await sleep(900); const now = await fx.evaluate(seen);
+      ok(asked && failed && shut && left.open === LONG && !left.hidden && !left.opacity && was[0] && now[0] === was[0] && Math.abs(now[1] - was[1]) <= 40, `B the other thread cannot be read, ${name}: the earlier one stands where the person left it ${said({ was, now, failed, shut, ...left })}`);
+    }
 
     ok(fx.exceptions.length === 0, 'no uncaught exception ' + said(fx.exceptions.slice(0, 3)));
   } catch (error) { t.fail(error.stack || String(error)); }

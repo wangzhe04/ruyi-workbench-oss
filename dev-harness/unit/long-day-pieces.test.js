@@ -21,6 +21,9 @@ test('a folded result: a block of code is there as a whole or not at all, and ne
   assert.ok(!late.includes('```') && late.includes('no more 17'), 'further down: not at all');
   const inner = '~~~\n```\n' + lines(60) + '\n```\n~~~';
   assert.ok(folded(inner + after).includes(inner), 'a fence of another kind does not end it');
+  for (const nested of ['> ```js\n' + lines(60, '> a quoted line of code, long enough to count ') + '\n> ```', '- one\n  ```js\n' + lines(60, '  a line of code in a list, long enough to ') + '\n  ```', (code + '\n').replaceAll('\n', '\r\n')]) {
+    const got = folded(nested + after); assert.ok(got.includes(nested.trimEnd()) && got.length < (nested + after).length / 1.3, 'in a quotation, in a list, with the line ends of Windows: ' + nested.slice(0, 12));
+  }
   const open = '```\n' + lines(300); assert.equal(folded(open), open, 'one that is never closed');
 });
 
@@ -28,6 +31,8 @@ test('a folded result: a link named at the end of the answer keeps its address',
   const { stewardFoldedText: folded } = await load('steward-conversation.js');
   const text = 'See [the list][one].\n\n' + lines(300) + '\n\n[one]: https://example.invalid/one\n[Two words]: <https://example.invalid/two> "Title"';
   const cut = folded(text); assert.ok(cut.length < 2200 && cut.endsWith('[one]: https://example.invalid/one\n[Two words]: <https://example.invalid/two> "Title"'));
+  const example = folded('See [the list][one].\n\n' + lines(300) + '\n\n```md\n[one]: https://example.invalid/sample\n```\n\n[one]: https://example.invalid/one');
+  assert.ok(example.endsWith('[one]: https://example.invalid/one') && !example.includes('/sample'), 'the address in an example is no address');
 });
 
 test('one press on "earlier": all that is asked for when it is light, as much as can be drawn at once when it is heavy, never nothing', async () => {

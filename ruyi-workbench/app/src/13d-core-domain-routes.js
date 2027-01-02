@@ -462,7 +462,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      const known = askedView === 'transcript' && !deltaKey && !oneTurn && !displayPrivate && deltaQuery?.get('transcriptStamp');
       if (sinceRaw == null && (askedView === 'live' || known)) {
         const writtenAt = sessionDiskWriteSeqOf(id), head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
         const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
