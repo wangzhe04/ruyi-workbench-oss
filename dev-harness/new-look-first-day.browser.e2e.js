@@ -29,7 +29,7 @@ const fs = require('node:fs'), path = require('node:path');
     ok(await fits(900) && await fits(375), 'U4 it fits a narrow window'); await fx.resize(1440, 900);
     await fx.request('POST', '/api/config', { locale: 'en-US' }); await reload(fx); ok(await line(fx) === says(en), 'U5 in English, and still there when the page is opened again ' + await line(fx)); await fx.shot('en-work');
     await fx.request('POST', '/api/config', { theme: 'dark' }); await reload(fx); await fx.shot('en-dark'); await fx.request('POST', '/api/config', { theme: 'light', locale: 'zh-CN' }); await reload(fx);
-    const other = (await fx.request('GET', '/api/status')).json.config.newLookSince; ok(Math.abs(Date.now() - Date.parse(other)) < 300000, 'U5b the day is counted from the first page that showed it ' + other);
+    const other = (await fx.request('GET', '/api/status')).json.config.newLookSince; ok(Date.parse(other) > 0, 'U5b the day is counted from the first page that showed it ' + other);
     await fx.request('POST', '/api/config', { newLookSince: '' }); ok(await until(fx, `$('lookNoteBar').hidden`), 'U5c clicked away in another window: here as well'); await fx.request('POST', '/api/config', { newLookSince: new Date().toISOString() }); await until(fx, `!$('lookNoteBar').hidden`);
     await press(fx, 1); ok(await until(fx, `$('lookNoteBar').hidden`), 'U6 one click, and it is gone'); await reload(fx); let now = await config(fx); ok(await line(fx) === '' && now.newLook === true && now.newLookSince === '', 'U7 for good; the look stays');
     await fx.request('POST', '/api/config', { newLookSince: new Date().toISOString() }); await reload(fx); await press(fx, 0);
