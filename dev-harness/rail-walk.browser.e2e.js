@@ -67,7 +67,9 @@ const seedAll = fx => {
     await fx.evaluate(`(() => { const real = window.fetch; window.fetch = (input, init) => String(input).includes('/api/steward/arbiter') && !init?.method
       ? Promise.resolve(new Response(JSON.stringify({ ok: true, running: [{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], queue: [], maxParallel: 5 }), { headers: { 'content-type': 'application/json' } })) : real(input, init); return true; })()`);
     await fx.setLens('steward'); await sleep(800); await fx.setLens('classic');
-    await ev(`document.getElementById('railBoardBtn').click(); return true`);
+    const wide = () => fx.evaluate(`new Promise(done => { const seen = [], side = document.getElementById('sidebar'), t0 = performance.now(); document.getElementById('railBoardBtn').click();
+      const step = () => { seen.push(side.offsetWidth); performance.now() - t0 < 400 ? requestAnimationFrame(step) : done({ widths: [...new Set(seen)].length, left: document.querySelector('.app-frame').classList.contains('is-turning') }); }; requestAnimationFrame(step); })`);
+    const opened = await wide(); ok(opened.widths === 1 && !opened.left, 'the list takes its new width at once: its lines are not broken anew while it grows ' + JSON.stringify(opened));
     ok(Boolean(await until(`document.querySelector('.app-frame.rail-board') && $$('.steward-board-service').length`)), 'the board is open');
     const board = await ev(`const line = id => lines().find(li => li.dataset.sessionId === id), chip = id => txt(line(id)?.querySelector('[data-chip="model"] .steward-chip-value'));
       return { service: txt(line('${idOf(0)}').querySelector('.steward-board-service')), model: chip('${idOf(0)}'), unknown: line('${idOf(1)}').querySelector('[data-chip="model"]') === null,
@@ -79,7 +81,10 @@ const seedAll = fx => {
     await ev(`window.state.config.providers.find(one => one.id === 'relay').label = '新中转站'; return true`);
     await fx.request('PATCH', '/api/sessions/' + idOf(5), { title: '改了名字' });
     ok(Boolean(await until(`txt(lines().find(li => li.dataset.sessionId === '${idOf(0)}')?.querySelector('.steward-board-service')) === '新中转站'`, 600)), 'a service that has another name now has it on its cards, too');
-    await ev(`window.state.config.providers.find(one => one.id === 'relay').label = '公司中转站'; return true`);
+    await ev(`const relay = window.state.config.providers.find(one => one.id === 'relay'); relay.label = '公司中转站'; relay.models.push({ id: 'fake-model', label: 'fake-model' }); return true`);
+    await fx.request('PATCH', '/api/sessions/' + idOf(5), { title: '又改了名字' });
+    const named = `(() => { const card = id => { const li = lines().find(one => one.dataset.sessionId === id), service = li.querySelector('.steward-board-service'); return [txt(li.querySelector('[data-chip="model"] .steward-chip-value')), getComputedStyle(service).display !== 'none' ? txt(service) : ''].join('|'); }; return [card('${idOf(4)}'), card('${idOf(0)}')].join(' '); })()`;
+    ok(Boolean(await until(`${named} === 'fake-model · Fake| relay-model|公司中转站'`, 600)), 'two services have this model: the chip names the service, and it is not named a second time beside it ' + await until(named));
     ok(board.running === '在跑 0', 'the board counts what runs as the numbers on top do, not the places that are held ' + board.running);
     await ev(`document.getElementById('railBoardBtn').click(); return true`);
 

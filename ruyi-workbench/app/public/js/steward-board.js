@@ -166,6 +166,11 @@ function boardEmptyKey(cfg) {
   const ready = !(cfg && Array.isArray(cfg.providers)) || stewardEngineReady(cfg);
   return ready ? 'stewardShell.board.statusEmpty' : 'stewardShell.board.statusEmptyNoModel';
 }
+// The chip of the model names its service where the model alone does not say enough. Then the service does not stand beside it once more.
+function serviceOnce(chipHost) {
+  const named = chipHost.querySelector('.steward-board-service'), chip = chipHost.querySelector('.steward-chip[data-chip="model"]'); if (!named) return;
+  const twice = Boolean(chip) && chip.textContent.trim().endsWith(' · ' + named.textContent); if (named.hidden !== twice) named.hidden = twice;
+}
 // The first model is connected while the empty list stands there: it no longer asks for one.
 function followModel(doc, state, t) {
   doc.addEventListener(CONFIG_CHANGED_EVENT, () => {
@@ -1024,8 +1029,8 @@ export function createStewardBoard({
   function railRowChips(row, chipHost) {
     const session = sessionForRow(row);
     // The board of the new look names whoever is known to answer, the default, too: else "the default" and "nobody knows" look alike.
-    return !quietRail.on() && feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
-      || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost));
+    const shown = !quietRail.on() && feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
+      || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost)); serviceOnce(chipHost); return shown;
   }
 
   // F5a：动作 = 图标 ＋ 原来那句人话（不做纯图标 —— 停止／回退这类动作不该让人靠猜）。
@@ -1210,7 +1215,7 @@ export function createStewardBoard({
     const route = sessionForRow(row).engineRoute, service = isNextLook() && serviceName(route);
     // New look. Nobody knows who answers: no model is named. The settings' own would be taken for the thread's.
     if (isNextLook() && !route) chipHost.querySelector('.steward-chip[data-chip="model"]')?.parentNode.remove();
-    else if (service) chipHost.appendChild(el('span', 'steward-board-meta steward-board-service', service));
+    else if (service) { chipHost.appendChild(el('span', 'steward-board-meta steward-board-service', service)); serviceOnce(chipHost); }
     if (chipsShown) item.appendChild(chipHost);
     if (options.chips) options.chips.set(sessionId, { host: chipHost, shown: chipsShown });
 
@@ -1221,7 +1226,7 @@ export function createStewardBoard({
     // 同一句话说过了，再印一遍就是病 3 那串等重灰字（空的时候由 :empty 收掉，不占位）。
     const wait = (row.wait && typeof row.wait === 'object') ? row.wait : null;
     // W2-F5：原样印 wait.label 在英文界面是服务端中文整句；改按 reason ＋ 结构化字段取本地化句（stewardWaitText，缺字段退回 label）。
-    const waitLine = el('p', 'steward-board-wait', queueText(wait));
+    const waitLine = el('p', 'steward-board-wait', isNextLook() && asksPill && wait?.reason === 'needs_you' && !(wait.pending > 1) ? '' : queueText(wait));   // new look: the badge in the head says it already
     if (wait && Number.isFinite(Number(wait.ahead)) && Number(wait.ahead) > 0) waitLine.dataset.ahead = String(wait.ahead);
     tail.appendChild(waitLine);
     if (options.facts) tail.appendChild(options.facts);

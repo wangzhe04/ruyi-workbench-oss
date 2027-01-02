@@ -79,6 +79,7 @@
 @media (min-width: 761px) and (max-width: 1000px) { :root[data-look="next"] { --look-rail: 224px; } }
 :root[data-look="next"] .app-body { --rail-w: var(--look-rail); }   /* the settings stand beside the list, too, and lie outside of this */
 :root[data-look="next"] .app-frame.rail-board .app-body { --rail-w: var(--rail-board-w); }
+:root[data-look="next"] .app-frame.is-turning .app-body { transition: none; }
 /* The list has its own class here (look-places.js takes .task-rail away): the rules that turn it into a strip of dots in a narrow window belong to the old page. */
 :root[data-look="next"] .look-rail { grid-column: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 8px; background: var(--look-side); border-right: 1px solid var(--line); view-transition-name: rail; }
 :root[data-look="next"] .tool-pane { background: var(--look-side); border-left: 1px solid var(--line); }
