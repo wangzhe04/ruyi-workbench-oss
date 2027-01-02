@@ -48,7 +48,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     open: async (history, tell) => { const response = await apiRaw('/api/talk/line', { method: 'POST', body: JSON.stringify({ history }) }); if (!response.ok) throw new Error(await response.text()); await readNdjsonStream(response.body, row => { if (row.trim()) tell(JSON.parse(row)); }, () => {}); },
     sound: (id, bytes) => api('/api/talk/line/sound?line=' + encodeURIComponent(id), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }),
     act: (id, act, more = {}) => api('/api/talk/line/act', { method: 'POST', body: JSON.stringify({ line: id, act, ...more }) }),
-    on: { call: call => talk.called(call), words: words => talk.said(words, false), over: words => talk.said(words, true), unfounded: (why, read) => talk.unfounded(why, read), trouble: code => talk.lineFails(code) } });
+    on: { call: call => talk.called(call), progress: () => talk.progress(), words: words => talk.said(words, false), over: words => talk.said(words, true), unfounded: (why, read) => talk.unfounded(why, read), trouble: code => talk.lineFails(code) } });
   const reader = { ...talkReader, reading: () => talkReader.reading() || Boolean(made?.voice.playing()), heard: () => [talkReader.heard(), made?.saying()].filter(Boolean).join(' '),
     hush: () => { const own = talkReader.hush(), service = made?.voice.hush() || null; return own || service ? { own, service } : null; }, resume: mark => { if (mark?.service) made.voice.resume(); else talkReader.resume(mark?.own); } };
   // The thread in view gets a spoken sentence the way it gets a typed one, but the draft in the box has nothing to do with it (chat-stream-runtime.js spoken).
@@ -94,6 +94,12 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   // Held: what has been switched off meanwhile, or is not in front any more, is not opened.
   const where = () => { const at = place(); return `${at.kind} ${at.id}`; };
   const pressed = mic => { side = mic.closest('#stewardComposer') ? 'steward' : 'thread'; };
+  function clickedThread() {
+    const to = place();
+    if (to.kind !== 'thread') return null;
+    const present = () => state.currentSession?.id === to.id || state.openingThread?.id === to.id || state.sessions?.some(row => row.id === to.id);
+    return { to, present };
+  }
   const down = mic => { clearTimeout(timer); pressed(mic); const at = where(); timer = setTimeout(() => { timer = null; swallow = true; if (wanted() && where() === at) void talk.hold(); }, HOLD_MS); };
   const up = () => { clearTimeout(timer); timer = null; if (talk.holding) talk.release(); };
   doc.addEventListener('pointerdown', event => { const mic = micOf(event); swallow = false; if (mic && event.button === 0 && !writes(mic)) down(mic); }, true);
@@ -104,10 +110,11 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   doc.addEventListener('contextmenu', event => { if (micOf(event) && (timer || talk.holding)) event.preventDefault(); }, true);
   doc.addEventListener('click', event => {
     const mic = swallow ? event.target?.closest?.('.composer-voice') : micOf(event); if (!mic || writes(mic)) return;       // the end of a hold is no press, also when live talk was switched off meanwhile
-    if (!swallow) pressed(mic); const mine = swallow || talk.press(); swallow = false;
+    if (!swallow) pressed(mic);
+    const thread = !swallow && side === 'thread' ? clickedThread() : null, mine = swallow || talk.press(thread); swallow = false;
     if (mine === false) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    if (mine === null) face.ways(async way => { if (!await saveConfig({ liveTalkWay: way })) return; if (way === 'live') void talk.listen(); else mic.click(); });
+    if (mine === null) face.ways(async way => { if (!await saveConfig({ liveTalkWay: way })) return; if (way === 'live') void talk.listen(thread); else mic.click(); });
   }, true);
 
   /* what happens on the page */

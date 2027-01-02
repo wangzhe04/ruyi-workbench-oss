@@ -160,8 +160,9 @@ test('the disk takes nothing: the stop holds here, and nobody says that the comp
   fs.renameSync = (from, to) => { if (to === FILE) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); moved(from, to); };
   try {
     const out = await hands.quiet(); assert.deepEqual([out.letGo, out.late], [false, true]); assert.equal(hands.status().stopped?.said, true); assert.equal(file(), null);
+    assert.equal(page.at(-1).stopped.stopping, true);
   } finally { fs.renameSync = moved; free(); undo(); }
-  assert.ok(await until(() => file()?.said), 'it gets there when the disk takes it');
+  assert.ok(await until(() => file()?.said && page.at(-1).stopped.stopping === false), 'the page hears when the disk takes it');
 });
 
 test('"stop" is said while an earlier stop is being lifted and the disk hangs: the new one stays', async () => {
@@ -193,11 +194,36 @@ test('a second press that is seen before the end of the first one counts as a pr
   stops.length = 0; put({ at: at + 9 }); hands.status(); assert.ok(await until(() => stops.length)); assert.ok(await until(() => file()?.kept && file().at === at + 9));
 });
 
-test('a spoken stop stands in the file at once, before the disk has confirmed it', async () => {
-  turn(); await call({ ok: true }); const moved = fs.renameSync, seen = []; fs.renameSync = (from, to) => { moved(from, to); if (to === FILE) seen.push(file()); };
-  const word = hands.quiet(); try { assert.ok(await until(() => seen.length)); } finally { fs.renameSync = moved; }
-  assert.deepEqual([seen[0].why, seen[0].said, seen[0].kept], ['person', true, undefined], 'the component goes by this file'); assert.equal((await word).letGo, true); assert.ok(await until(() => file()?.kept), 'and then it is kept');
+test('a spoken stop holds locally before any wait, without a synchronous write or rename', async () => {
+  turn(); await call({ ok: true }); page.length = 0;
+  const moved = fs.renameSync, write = fs.writeFileSync, sync = [];
+  fs.renameSync = (from, to) => { if (to === FILE) sync.push(to); return moved(from, to); };
+  fs.writeFileSync = (name, ...rest) => { if (String(name).startsWith(FILE)) sync.push(name); return write(name, ...rest); };
+  try {
+    const word = hands.quiet(), immediate = page.at(-1)?.stopped?.said;
+    assert.equal((await word).letGo, true);
+    assert.deepEqual([immediate, sync], [true, []]);
+  } finally { fs.renameSync = moved; fs.writeFileSync = write; }
+  assert.ok(await until(() => file()?.kept && file().said));
   assert.deepEqual(fs.readdirSync(DIR).filter(name => name.endsWith('.said')), []);
+});
+
+test('a disk without links takes a spoken stop all the same', async () => {
+  turn(); await call({ ok: true }); const fsp = require('node:fs/promises'), link = fsp.link;      // exFAT, some network folders
+  fsp.link = async () => { throw Object.assign(new Error('EISDIR: illegal operation on a directory, link'), { code: 'EISDIR' }); };
+  try { assert.equal((await hands.quiet()).letGo, true); assert.deepEqual([file()?.why, file()?.said], ['person', true]); } finally { fsp.link = link; }
+});
+
+test('a stop key pressed while the spoken stop is being written wins', async () => {
+  turn().usedDesktop = true;
+  const gate = Promise.withResolvers(), undo = api.__eval('gate => { const write = atomicWriteJson; atomicWriteJson = async (...all) => { await gate; return write(...all); }; return () => { atomicWriteJson = write; }; }')(gate.promise);
+  try {
+    const word = hands.quiet(); await sleep(25); put({ at: seconds() + 1 });
+    assert.ok(await until(() => stops.length, 1800), 'the key stops the turn even while the write is held');
+    gate.resolve(); await word;
+    assert.ok(await until(() => file()?.kept && file().why === 'key' && stops.length, 2000));
+    assert.equal(hands.status().stopped.why, 'key');
+  } finally { gate.resolve(); undo(); }
 });
 
 test('"stop" is said before the first step: that step is not taken, and nothing is shown until then', async () => {
@@ -347,6 +373,12 @@ test('a folder that does not answer: two readings wait and no more, nobody else 
   const pressed = one.press(); assert.ok(await goes(() => one.heard.at(-1).stopped)); assert.ok(one.heard.at(-1).at - pressed <= 700, 'and the next press is seen as ever');
   await one.resume();
 }));
+
+test('a voice-only stop never asks the disk', async () => {
+  const one = server();
+  assert.equal((await one.hands.quiet()).letGo, false);
+  assert.deepEqual([one.reads.still, one.reads.aside.length], [0, 0]);
+});
 
 test('"stop" is said while the file cannot be read: nobody waits for it, and the stop holds', byHand(async () => {
   const one = server(); one.hands.serve(); one.hands.begin('s'); one.reads.how = () => HANGS; const still = one.reads.still, from = clock;

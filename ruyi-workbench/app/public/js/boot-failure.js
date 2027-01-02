@@ -79,6 +79,22 @@ export function createAgentCliFollow({ api, state, take, pause = 1500, tries = 4
   };
 }
 
+// Reuse the status follow-up when it is running. The component can be found before
+// its tools are ready, so a skill list may still need another reading afterwards.
+export async function followPendingListing(state, first, read, current, take) {
+  if (!first.desktopMcp?.probing && !first.capabilitiesPending) return;
+  const search = first.desktopMcp?.probing && state.desktopProbeFollow;
+  for (let i = 0; i < 40; i++) {
+    if (!i && search) await search;
+    else await new Promise(done => setTimeout(done, 1500));
+    if (!current()) return;
+    const fresh = await read().catch(() => null);
+    if (!fresh || fresh.desktopMcp?.probing || fresh.capabilitiesPending) continue;
+    if (current()) take(fresh);
+    return;
+  }
+}
+
 export function createBootFailure({
   apiErrText,                 // 组合根那一份（按码本地化、兜底码保留原话）
   bootData,                   // 重试时重跑的那一段

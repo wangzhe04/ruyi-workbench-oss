@@ -52,7 +52,7 @@ function fitNames(node) {
 export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
   const content = answers.map(one => `${one.question}: ${one.answer.join(', ')}`).join('\n');
   const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId, questionId: id, window: true, answers, content, ...more }) });
-  if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
+  if (!r?.ok || !(r.delivered || r.pendingDelivery)) throw new Error('answer was not delivered');
 }
 export const answerFailed = (error, say) => (error?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t('toast.answerFail', { p1: say(error) }));
 
@@ -256,11 +256,11 @@ export function createAskCard(own) {
   /* ───── a request for permission ───── */
   const wordsOf = item => requestWords(item.payload, { t, view: own.describe(item) || {}, humanizeToolName: own.toolName, nobodyElse: own.nobodyElse(item), threadFolder: own.folder(item) });
   // → 'told' | 'gone' | '', as own.decide
-  async function decide(item, yes, said = '') {
+  async function decide(item, yes, said = '', spoken = false) {
     const m = mind(item); if (m.sending) return '';
     const current = yes && m.thread && own.pending?.(item.sessionId, item.payload);
     press.changed(); m.sending = true; m.taken = yes ? 'yes' : 'no'; own.changed();
-    const got = await own.decide(item, yes ? 'allow' : 'deny', yes ? (m.thread ? { scope: 'session' } : undefined) : { message: said ? say('instead', { words: said }) : t('permission.request.denied') });
+    const got = await own.decide(item, yes ? 'allow' : 'deny', yes ? (m.thread ? { scope: 'session' } : undefined) : { message: said ? say('instead', { words: said }) : t('permission.request.denied'), ...(spoken ? { spoken: true } : {}) });
     if (!got) { Object.assign(m, { sending: false, taken: '' }); own.changed(); return ''; }
     if (got === 'told' && yes && (!current || current())) own.lasting(item, { thread: m.thread, always: m.always });
     own.answered(item, { no: !yes, gone: got === 'gone' });
@@ -412,7 +412,7 @@ export function createAskCard(own) {
     if (item.type !== 'question') {
       const m = mind(item), w = wordsOf(item);
       if (!no && (m.words !== words || !press.settled())) { m.words = words; press.changed(); throw Object.assign(new Error(say('insteadFirst', { no: w.no, yes: w.yes })), { status: 409 }); }
-      if (await decide(item, false, words) !== 'told') throw Object.assign(new Error(say('notTold')), { status: 409 });   // it stays in the box
+      if (await decide(item, false, words, spoken) !== 'told') throw Object.assign(new Error(say('notTold')), { status: 409 });   // it stays in the box
       return say('toldInstead');
     }
     const all = questionsOf(item.payload), m = memory.get(item.id);

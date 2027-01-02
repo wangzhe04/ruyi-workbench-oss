@@ -311,7 +311,7 @@ export function createChatStaticRenderer(deps = {}) {
     if (msg.role === 'assistant' && msg.budgetGuard) main.appendChild(el('div', msg.budgetGuard.state === 'tripped' ? 'msg-note turn-budget-stop' : 'msg-note', describeTurnNotice({ key: 'budget_guard', data: msg.budgetGuard }, t)));
     if (msg.turnSummary && !options.readonly) add(keepOr(held, changesFrom(msg.turnSummary), () => turnSummaryCard(msg.turnSummary, options.sessionId, visibleToolCalls)));
     if (msg.role === 'assistant' && wasStopped(msg)) main.appendChild(stoppedNote(msg.stoppedBy));
-    if (msg.steered && msg.unheard && !options.running) main.appendChild(el('div', 'msg-note steer-unread', t(msg.unheard === 'maybe' ? 'chat.steerMaybe' : 'chat.steerUnread')));   // 05b: it goes along with the next message
+    if (msg.steered && msg.unheard && !options.running) main.appendChild(el('div', 'msg-note steer-unread', t(msg.unheard === 'maybe' ? (msg.nativeQuestionId ? 'chat.answerMaybe' : 'chat.steerMaybe') : 'chat.steerUnread')));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);

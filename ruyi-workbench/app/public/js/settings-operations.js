@@ -6,6 +6,8 @@
 // 的全局作用域。基础能力直接依赖稳定模块；结构化 API 错误翻译与已有 MCP 导入器
 // 由组合根注入，避免反向依赖 app.js。
 import { $, el, toast } from './util.js';
+import { state } from './state.js';
+import { followPendingListing } from './boot-failure.js';
 import { api, apiErrorInfo, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
@@ -69,6 +71,14 @@ function mcpHealthText(item) {
   if (typeof health.latencyMs === 'number') parts.push(health.latencyMs + 'ms', ...(health.protocol ? ['MCP ' + health.protocol] : []));
   if (health.message) parts.push(String(health.message));
   return parts.join(' · ');
+}
+
+async function readConnectors(probe, current, show) {
+  const url = '/api/mcp/connectors';
+  const result = await api(url + (probe ? '?probe=1' : ''));
+  if (!current()) return;
+  show(result);
+  void followPendingListing(state, result, () => api(url), current, show);
 }
 
 export function createSettingsOperationsDomain({
@@ -234,12 +244,12 @@ export function createSettingsOperationsDomain({
     try {
       const consumers = $('mcpConsumersPanel');
       if (consumers) await (await import('./mcp-consumers.js')).mountMcpConsumers(consumers);
-      const result = await api('/api/mcp/connectors' + (probe ? '?probe=1' : ''));
-      if (seq !== mcpOpsSeq) return;
-      mcpConnectorCache = Array.isArray(result.connectors) ? result.connectors : [];
-      renderMcpCompat(result.compat);
-      renderMcpConnList();
-      if (hint) hint.textContent = tCount('settings.mcp.count', mcpConnectorCache.length, { p1: mcpConnectorCache.length });
+      await readConnectors(probe, () => seq === mcpOpsSeq, result => {
+        mcpConnectorCache = Array.isArray(result.connectors) ? result.connectors : [];
+        renderMcpCompat(result.compat);
+        renderMcpConnList();
+        if (hint) hint.textContent = result.desktopMcp?.probing ? t('mcp.probing') : tCount('settings.mcp.count', mcpConnectorCache.length, { p1: mcpConnectorCache.length });
+      });
     } catch (error) {
       if (seq !== mcpOpsSeq) return;
       if (hint) hint.textContent = apiErrText(error);

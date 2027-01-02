@@ -744,10 +744,29 @@ describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () 
     for (const input of [{ name: '清空原因', action: 'set_value', text: '重复了' }, { name: '发送时间', action: 'expand' }, { name: '姓名', action: 'set_value', text: '不保存' }]) assert.equal(gate('ui_step', input, true), 'allow', JSON.stringify(input));
     for (const [what, input] of [['ocr_find_text', { text: '付款' }], ['ocr_find_text', { text: '付款', click: false }], ['ocr_click', { text: '付款', return_candidates: true }]]) assert.equal(gate(what, input, true), 'allow', what + ':只看不点');
     assert.equal(gate('ui_step', { name: '是(Y)', answers: '永久删除' }, false), 'ask', '「是」答的是什么,桌面控制要它说出来'); assert.equal(gate('ui_step', { name: '否', answers: '不保存' }, false), 'ask');
-    // 没把这种按钮的名字说全,桌面控制不按(utils/final.py 的 WORDS):这里认的,那边都认。
-    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'utils', 'final.py'), 'utf8');
-    const there = new RegExp([.../WORDS = re\.compile\(([\s\S]*?), re\.IGNORECASE\)/.exec(source)[1].matchAll(/r"([^"]*)"/g)].map(row => row[1]).join(''), 'i');
-    for (const name of [...Object.keys(always), ...spoken, '支付20元', '确认并支付', '清空所有数据', 'Confirm your order', 'Pay & Continue', 'Order', 'Format volume', 'Format the drive', 'Send money', 'OK, Post', '抹掉', '充值', '续费', '退款', 'Wipe', 'Order now', 'Renew', 'Refund', 'Top up', 'Complete purchase', 'Transfer money', 'Submit order']) assert.match(name, there, name);
+    // Exercise the component's real label check, including Unicode handling. No desktop imports.
+    const labels = [...Object.keys(always), ...spoken, '支付20元', '确认并支付', '清空所有数据', 'Confirm your order', 'Pay & Continue', 'Order', 'Format volume', 'Format the drive', 'Send money', 'OK, Post', '抹掉', '充值', '续费', '退款', 'Wipe', 'Order now', 'Renew', 'Refund', 'Top up', 'Complete purchase', 'Transfer money', 'Submit order',
+      'Order $29.99', 'Order 20 USD', 'Ｏｒｄｅｒ €23', '支 付', '确 认 支 付 ¥128', '删　除(&D)', '发 送', 'Pay$20', 'Order & Continue', 'Confirm and order now', '&Pay', 'Yes, Post'];
+    labels.push('Transfer', 'Overwrite', 'Replace', '注销', '退订', 'Unsubscribe', '覆盖', '替换');
+    const harmless = ['Sender', 'Postal code', 'Deleted items', 'Payment method', 'Resend later', 'Order history', '支付宝', '购买记录', '清空筛选', 'Delete key', 'Remove filter', 'Insert empty line'];
+    const examples = [...labels, ...harmless].map(name => [name, gate('ui_step', { name }, true) === 'ask']);
+    for (const [name, ask] of examples) assert.equal(ask, labels.includes(name), name);
+    const file = path.join(root, 'buttons.json');
+    fs.writeFileSync(file, JSON.stringify(examples));
+    const component = path.resolve(__dirname, '../../mcp/ai-computer-control/src/ai_computer_control/utils/final.py');
+    const code = [
+      'import json, runpy, sys',
+      'controls = runpy.run_path(sys.argv[1])',
+      'check = controls["unsaid"]',
+      'examples = json.load(open(sys.argv[2], encoding="utf-8"))',
+      // It knows what is really pressed: it may ask for the whole name of one that the workbench lets pass ("Delete key"), never the other way round.
+      'wrong = [name for name, ask in examples if ask and not check(name, "") or check(name, name) or ask and not controls["unseen"](name, "")]',
+      'wrong += [name for name in ("Delete Report.docx", "Uninstall Office", "删除好友", "清空购物车") if not check(name, "")]',
+      'wrong += [name for name in ("Sender", "Postal code", "Deleted items", "Payment method", "Resend later", "Order history") if check(name, "")]',
+      'assert not wrong, wrong',
+    ].join('\n');
+    const result = require('node:child_process').spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-X', 'utf8', '-c', code, component, file], { stdio: 'inherit', windowsHide: true });
+    assert.ifError(result.error); assert.equal(result.status, 0, 'desktop button labels');
   });
   it('4.0:开口说的话盖在那一句上;开头打字、中途插一句说的,也算说的;上一回合的不算', () => {
     const typed = { role: 'user', turnSeq: 3 }, said = { ...typed, meta: { spoken: true } }, answer = { role: 'assistant', turnSeq: 3 };

@@ -181,9 +181,10 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const config = await readConfig();
     let probe = false;
     try { probe = new URL(req.url, 'http://127.0.0.1').searchParams.get('probe') === '1'; } catch { /* ignore */ }
-    const connectors = await buildMcpConnectorInventory(config, { probe });
+    const listing = probe ? { config } : desktopListing(config);
+    const connectors = await buildMcpConnectorInventory(listing.config, { probe });
     logEvent({ kind: 'mcp_connectors_list', count: connectors.length, probe });
-    return send(res, json({ ok: true, connectors, compat: MCP_COMPAT_MATRIX }));
+    return send(res, json({ ok: true, connectors, compat: MCP_COMPAT_MATRIX, ...listing.pending }));
   }
   // POST /api/mcp/connectors/health { id, timeoutMs? } -> 单连接器显式重测(用户「为什么不可用」排查)。
   //   id 必须在 resolveExternalMcpServers 的启用清单内;disabled/未配置 -> 404 人话。返回 {ok, health}。
@@ -436,7 +437,7 @@ async function steerAttachments(raw) {
   return out;
 }
 function normalizeSteerText(value) {
-  return String(value || '').trim().replace(/^(?:\[用户插话\]\s*)+/, '').trim();
+  return String(value || '').trim().replace(/^(?:\[(?:用户|管家)插话\]\s*)+/, '').trim();
 }
 async function steerSessionCore(input) {
   const o = (input && typeof input === 'object') ? input : {};
@@ -471,18 +472,18 @@ async function steerSessionCore(input) {
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if ((attachments.length || meta) && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
-    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
+    const envelope = buildUserEnvelope(steerPrefix({ meta }) + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
     if (VisualPipeline.hasImageAttachment(attachments)) {
       const parts = await VisualPipeline.buildUserContentParts(envelope.message.content[0].text, attachments);
       envelope.message.content = parts.map(part => part.type === 'image_url'
         ? (() => { const match = /^data:([^;]+);base64,(.*)$/.exec(part.image_url.url); return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }; })()
         : part);
     }
-    const news = await reg.memoryNews?.(); if (news) envelope.message.content.push({ type: 'text', text: news.text });   // the thread was given a memory meanwhile, or one was taken away (13k2)
+    const news = reg.early ? null : await reg.memoryNews?.();
     if (activeChildren.get(sessionId) !== reg || reg.state !== 'running') return steerRefusal('noLiveTurn');
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
-    const injected = writeToChild(sessionId, envelope);
+    const injected = writeToChild(sessionId, claudeEnvelopeWithMemory(envelope, news));
     if (!injected) return steerRefusal('injectFailed');
     news?.told(); reg.claudeSteerCount += 1;
     reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;

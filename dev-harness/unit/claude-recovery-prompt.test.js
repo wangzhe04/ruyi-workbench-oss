@@ -27,7 +27,7 @@ async function assemble(session, { message = 'continue', resume = true, missing 
   const drain = bracedBlock(source('11-native-tools'), 'EventStreamHooks.drainAgentEnvelopesText =');
   const helpers = ['lastAssistantEngine', 'claudeProviderTailSince', 'buildClaudeRecoveryHistory'].map(name => functionBlock(runtime, name));
   return Function(...Object.keys(scope), [
-    ...helpers, drain + ';', 'const recoveryCopy = buildClaudeRecoveryHistory;', functionBlock(cli, 'recoveryAfterSummary'),
+    functionBlock(source('02-session-store'), 'conversationSpeaker'), ...helpers, drain + ';', 'const recoveryCopy = buildClaudeRecoveryHistory;', functionBlock(cli, 'recoveryAfterSummary'),
     'return (async function runClaudeTurn({ _recoveryHistoryOverride = null, _agentDeliveries = null, _resumeRecoveryAttempt = false }) {',
     history, prompt,
     'if (!missing || _resumeRecoveryAttempt) return promptNow();',

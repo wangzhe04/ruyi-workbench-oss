@@ -415,6 +415,30 @@ test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；
   hint.remove(); button.remove(); list.remove();
 });
 
+test('the connector list and skills follow desktop discovery without a second status loop', async ctx => {
+  const { state } = await load('state.js'), { t } = await load('i18n.js');
+  const { createSettingsOperationsDomain } = await load('settings-operations.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const hint = document.mount('div', 'mcpListHint'), gate = deferred();
+  state.desktopProbeFollow = gate.promise;
+  ctx.after(() => { gate.resolve(); delete state.desktopProbeFollow; hint.remove(); });
+  const calls = [];
+  let ready = false, skills;
+  apiHandler = url => {
+    calls.push(url.split('?')[0]);
+    if (!ready) return { ok: true, desktopMcp: { probing: true }, skills: [], connectors: [] };
+    return { ok: true, skills: [{ id: 'found' }], connectors: [{ id: 'ai-computer-control' }] };
+  };
+  await createSettingsOperationsDomain().refreshMcpOps(false);
+  await createSkillsMemoryDomain().settingsSkillsApi.refreshSkillRegistry(rows => { skills = rows; });
+  assert.equal(hint.textContent, t('mcp.probing'));
+  assert.equal(calls.length, 2);
+  ready = true; gate.resolve(); await flush();
+  assert.deepEqual(calls.sort(), ['/api/mcp/connectors', '/api/mcp/connectors', '/api/skills', '/api/skills']);
+  assert.equal(skills[0].id, 'found');
+  assert.notEqual(hint.textContent, t('mcp.probing'));
+});
+
 test('新任务里选的技能：先开出线程，发送等它存好；没存下就不发', async ctx => {
   const { state } = await load('state.js');
   const { createSkillsMemoryDomain } = await load('skills-memory.js');

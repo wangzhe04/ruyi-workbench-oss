@@ -20,7 +20,7 @@ function page({ taken, config = {}, local = true, cloud = false, place = { kind:
     aim: async body => { log.push(['aim', body.message, body.sessionId || '', body.sure]); return typeof aimed === 'function' ? aimed() : aimed; }, quiet: async again => { log.push(['quiet']); if (again) log.push(['again']); return letGo; },
     reader: { reading: () => Boolean(reading), heard: () => reading || rang, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => last },
     face: { edge: info => { edge = info; }, words: (text, { pale } = {}) => { if (text !== null) words = text; edge && (edge.pale = pale); }, note: says => { line = says; }, targets: (all, pick) => { ways = { all, pick }; }, keep: (text, half) => { kept = text; log.push(half ? ['box', text, half] : ['box', text]); } },
-    t: (key, args) => key + (args?.name ? ':' + args.name : ''), front: () => front, now: () => time, later: (run, ms) => { const one = { run, at: time + ms }; timers.push(one); return one; }, drop: one => { const i = timers.indexOf(one); if (i >= 0) timers.splice(i, 1); },
+    t: (key, args) => key + (args?.name ? ':' + args.name : args?.words ? ':' + args.words : ''), front: () => front, now: () => time, later: (run, ms) => { const one = { run, at: time + ms }; timers.push(one); return one; }, drop: one => { const i = timers.indexOf(one); if (i >= 0) timers.splice(i, 1); },
     keep: yes => log.push(['keep', yes]), setup: () => log.push(['setup']), unsaid, open: id => log.push(['open', id]), show: id => log.push(['show', id]) });
   const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise(done => setImmediate(done)); };
   let id = 0;
@@ -521,6 +521,29 @@ test('the list is some seconds behind: the end of the last turn is not told as t
 
 const withService = async said => { const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); p.it.said(said, false); return p; };
 const has = (p, name, words = '把标题改短') => p.did(name).some(([one]) => one === words);
+test('audio keeps the reply alive, and a finished reply leaves no deadline behind', async () => {
+  const p = await withService('标题');
+  await p.pass(15000); p.it.progress(); await p.pass(15000);
+  p.it.said('标题是哪一份的？', true); await p.pass(30000);
+  assert.equal(p.edge.service, '千问');
+  assert.deepEqual([...p.did('here'), ...p.did('box')], []);
+  await p.press('talk.handOn'); assert.deepEqual(p.did('here'), [['把标题改短']]);
+});
+
+test('a partial reply goes silent: recover once, and never repeat a handover', async () => {
+  for (const [reply, outcome] of [['好的，', 'here'], ['标题可以', 'box']]) {
+    const p = await withService('好'); await p.pass(15000); p.it.said(reply, false); await p.pass(15000);
+    assert.deepEqual([...p.did('here'), ...p.did('box')], []);
+    await p.pass(6000); assert.deepEqual(p.did(outcome), [['把标题改短']]);
+    if (outcome === 'box') assert.ok(p.line.text.includes(reply));
+    p.it.lineFails('closed'); p.it.called({ id: 'late', name: 'add_request' }); await p.pass(60000);
+    assert.deepEqual([...p.did('here'), ...p.did('box')], [['把标题改短']]);
+  }
+  const p = await withService('好的'); p.it.called({ id: 'work', name: 'add_request' }); await p.settle();
+  p.it.lineFails('failed'); await p.pass(60000);
+  assert.deepEqual([p.did('here'), p.did('box')], [[['把标题改短']], []]);
+});
+
 test('the answer is cut short, by the next sentence, a lost line, "stop" or switching off: the sentence is handed on or stands in the box, never neither', async () => {
   const only = ['好的，稍等', '稍等', '好的，我先让他看看', '好的，让它改', '行，交给我', '当然可以', 'On it', 'No problem', "Got it, I'm", "OK, I'll"], more = ['好的，标题', '今天天气', 'Well, the title', '我给你讲一个，从前有座山，山里有座庙', '我来自上海', '安排在下午三点', 'Let me see, it is four o\'clock'];
   for (const said of [...only, ...more]) { const p = await withService(said); await p.say('还有一件事', { partial: '还' }); assert.ok(has(p, 'here') || has(p, 'box'), said); assert.ok(!(has(p, 'here') && has(p, 'box')), said); assert.ok(has(p, more.includes(said) ? 'box' : 'here'), (more.includes(said) ? 'it had begun to say something: ' : 'no more than yes: ') + said); }

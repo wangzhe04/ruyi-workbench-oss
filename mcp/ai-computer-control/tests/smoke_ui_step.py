@@ -312,7 +312,8 @@ def test_final():
     fresh()
     with Program() as pc:
         for label, given, goes in (("Pay now", {"name": "Pa"}, False), ("Pay now", {"automation_id": "7"}, False), ("Pay now", {"name": "Pay"}, False), ("Pay now", {"name": "pay now", "automation_id": "7"}, True),
-                                   ("Delete permanently", {"name": "Delete"}, False), ("清空(&E)...", {"name": "清空"}, True), ("发送并关闭", {"name": "发送"}, False), ("Paste", {"name": "Pa"}, True), ("Open", {"automation_id": "7"}, True)):
+                                   ("Delete permanently", {"name": "Delete"}, False), ("清空(&E)...", {"name": "清空"}, True), ("发送并关闭", {"name": "发送"}, False), ("Delete Report.docx", {"name": "Delete"}, False), ("Delete branch", {"automation_id": "7"}, False),
+                                   ("删除好友", {"automation_id": "7"}, False), ("支 付", {"automation_id": "7"}, False), ("Paste", {"name": "Pa"}, True), ("Open", {"automation_id": "7"}, True)):
             one = Control(pc, "Button", label, "7", press=pc.saved)
             pc.root.kids[:] = [one, pc.idle]
             out = step(pc, **given)

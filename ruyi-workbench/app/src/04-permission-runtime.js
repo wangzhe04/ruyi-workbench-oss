@@ -863,11 +863,6 @@ function normalizeQuestionAnswer(body, questions) {
   return { ok: !(body && body.isError), answers, content };
 }
 
-function formatQuestionGuidance(answer) {
-  const text = String((answer && answer.content) || '').trim() || '(user supplied no answer)';
-  return `<workbench_user_answer>\n${text}\n</workbench_user_answer>\nContinue the current task using this answer. Do not ask the same question again.`;
-}
-
 function normalizeQuestionContext(value) {
   const clean = String(value || '').replace(/\r\n/g, '\n').trim();
   if (clean.length <= 6000) return clean;
@@ -902,21 +897,21 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
-    try { accepted = deliver(answer) !== false; } catch { accepted = false; }
+    try { const result = deliver(answer, opts); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
     if (!accepted) return false;
     clearTimeout(entry.timer);
     // 75b: decideIntervention owns the authoritative CAS row. It asks delivery to keep the registry entry
     // until terminal persistence and to skip the legacy side-ledger settle; timeout/teardown callers retain
     // the original self-contained behavior.
     if (opts.preserveRegistry !== true) pendingQuestions.delete(id);
-    if (opts.skipInterventionSettle !== true) {
+    if (opts.skipInterventionSettle !== true && !entry.pendingDelivery) {
       settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: !entry.direct && answer && answer.content ? String(answer.content).slice(0, 500) : '' });
     }
     try {
-      const summary = !entry.direct && answer && answer.ok !== false
+      const summary = !entry.direct && !entry.pendingDelivery && answer && answer.ok !== false
         ? String(answer.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)
         : '';
-      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.direct ? { to: normalized[0].from.name } : {}) });
+      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.pendingDelivery ? { pendingDelivery: true } : {}), ...(entry.direct ? { to: normalized[0].from.name } : {}) });
     } catch { /* a closed stream must not prevent the waiter from settling */ }
     return true;
   };
@@ -3597,7 +3592,10 @@ const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody 
 // only: the connectors that the thread uses, when it does not use all. signal: Stop ends this longer wait.
 async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
-  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries), waits = [];
+  const needsDesktop = Array.isArray(only) && only.includes('ai-computer-control');
+  if (needsDesktop) await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
+  if (signal?.aborted) return { tools: [], route: {} };
+  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
   for (const entry of entries) {
     if (!entry._toolbox || !mcpClientPending.has(entry.id) || Array.isArray(only) && !only.includes(entry.id)) continue;
     const key = keptToolsKey(entry);
@@ -3606,14 +3604,17 @@ async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
     waits.push(Promise.race([mcpClientPending.get(entry.id), firstStartWaits.get(key)]));
   }
   if (!waits.length) return catalog;
+  await waitForTurnTools(waits, signal);
+  return bridgedToolsSince(catalog, entries, config);
+}
+async function waitForTurnTools(waits, signal) {
   let stop = null;
   const stopped = new Promise(resolve => { stop = resolve; });
   if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   await Promise.race([Promise.allSettled(waits), stopped]);
   signal?.removeEventListener('abort', stop);
-  return bridgedToolsSince(catalog, entries, config);
 }
-async function bridgedToolsForTurn(config, entries) {
+async function bridgedToolsForTurn(config, entries, needsDesktop) {
   const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
@@ -3635,7 +3636,7 @@ async function bridgedToolsForTurn(config, entries) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
     return cached.incomplete ? bridgedToolsSince(cached.value, entries, config) : cached.value;
   }
-  if (entries.some(e => e.id === 'ai-computer-control')) {
+  if (!needsDesktop && entries.some(e => e.id === 'ai-computer-control')) {
     const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
@@ -4410,7 +4411,7 @@ const UNANSWERED_NOTE = '[stopped before answering]';
 // filesOf(attachments):这一行带过的文件写成什么样,由调用方给(05)。接在截短之后的正文后面,长句子也不会把它挤掉。
 // 文件最多占总长的四分之一,从最近的往前给:名字再多也不能把对话本身挤出去。
 function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file => `[file: ${file?.name || ''}]`).join('\n')) {
-  const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
+  const source = (Array.isArray(messages) ? messages : []).filter(m => m && !m.unheard && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
   ));
   if (!source.length) return '';
@@ -4425,7 +4426,7 @@ function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file 
     if (!content && !files) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     content = [content, files].filter(Boolean).join('\n');
-    const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
+    const label = m.role === 'system' ? 'system-context-management' : conversationSpeaker(m);
     const row = `<${label}>\n${content}\n</${label}>`;
     if (chars + row.length > CLAUDE_RECOVERY_HISTORY_CHARS) { omitted = true; break; }
     rows.unshift(row);

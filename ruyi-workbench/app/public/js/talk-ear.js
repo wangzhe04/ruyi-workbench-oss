@@ -36,7 +36,7 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
       const mine = opened += 1; let got;
       try { got = await media.getUserMedia(wish); }
       catch (error) { if (mine !== opened || !still()) return; if (error?.name !== 'TypeError' && error?.name !== 'OverconstrainedError') throw error; got = await media.getUserMedia({ audio: { ...wish.audio, echoCancellation: true } }); }
-      if (mine !== opened) { for (const track of got.getTracks()) track.stop(); return; }   // shut again meanwhile
+      if (mine !== opened || !still()) { for (const track of got.getTracks()) track.stop(); return; }   // shut again meanwhile
       stream = got;
       try { await attach(got); } catch (error) { if (stream === got) mute(); throw error; }
     })();

@@ -53,3 +53,10 @@ test('Goal中引用其它标题时原话证据仍在Goal,严格核验来源不�
   assert.equal(parsed.rejected, 1);
   assert.equal(parsed.evidence[0].quote, 'TASK-MID-REPORT remains unfinished.');
 });
+test('the task of a thread that the steward opened can be quoted, and the quote says that it is his', () => {
+  const source = s.summaryTaskSourceHistory([{ role: 'user', content: 'Compare the three quarterly reports.', meta: { origin: 'steward' } }, { role: 'user', content: 'Leave out March.' }]);
+  const summary = '## Goal\nCompare\n<task-evidence>[{"source":1,"quote":"Compare the three quarterly reports."},{"source":2,"quote":"Leave out March."}]</task-evidence>';
+  const parsed = s.extractSummaryTaskEvidence(summary, source.sources, Object.assign(source.messages, { summarySources: [1, 2] }));
+  assert.deepEqual(parsed.evidence.map(entry => [entry.role, entry.origin, entry.quote]), [['steward', 'steward', 'Compare the three quarterly reports.'], ['user', 'message', 'Leave out March.']]);
+  assert.equal(parsed.rejected, 0);
+});

@@ -2723,10 +2723,10 @@ function chunkHistoryByBudget(history, budgetTokens, sourceIndexes) {
   const blocks = [];
   for (let i = 0; i < starts.length; i++) blocks.push(history.slice(starts[i], starts[i + 1] || history.length));
   const transcriptText = block => block.map(message => {
-    const role = message && message.role === 'user' ? '用户' : (message && message.role === 'assistant' ? '助手' : `工具${message && message.name ? ` ${message.name}` : ''}`);
+    const role = summarySpeakerLabel(message);
     const content = typeof (message && message.content) === 'string' ? message.content : JSON.stringify(message && message.content || '');
     const calls = Array.isArray(message && message.tool_calls) && message.tool_calls.length ? `\n[工具调用] ${JSON.stringify(message.tool_calls)}` : '';
-    return `【${role}】\n${content}${calls}`;
+    return (content.startsWith(`【${role}】\n`) ? '' : `【${role}】\n`) + content + calls;
   }).join('\n\n');
   const splitTranscript = block => {
     const parts = block.map(message => transcriptText([message]));
@@ -2782,7 +2782,15 @@ function chunkHistoryByBudget(history, budgetTokens, sourceIndexes) {
 // These are references selected in the existing map call, not a persisted goal model. The model
 // chooses meaningful quotes once; code verifies their sources and carries them past lossy reducers.
 const SUMMARY_TASK_EVIDENCE_RULES = CONTEXT_GOVERNANCE_RULES.summary.taskEvidence;
-function summaryTaskEvidenceDirective(config, stage) {
+// The task of a thread is its task, whoever wrote it. Said only where the steward has spoken; everywhere else the instructions stay as they were.
+function summaryStewardTaskRule(config, stage) {
+  const quoted = stage !== 'reduce';
+  return summaryPromptIsEnglish(config)
+    ? (quoted ? ' Messages with role=steward may be quoted as well.' : '') + ' A task given in a message or quote with role=steward is an objective of this thread and stays one until the person or the steward changes it. Name it as the steward\'s, never as the person\'s words or consent. Where the two differ, the person\'s words count.'
+    : (quoted ? 'role=steward的消息也可以引用。' : '') + '管家(role=steward)交代的任务就是本线程的目标,在用户或管家改动之前一直有效;写明出自管家,不得写成用户的原话或授权。两者不一致时以用户的话为准。';
+}
+function summaryTaskEvidenceDirective(config, stage, steward) {
+  if (steward) return summaryTaskEvidenceDirective(config, stage) + summaryStewardTaskRule(config, stage);
   const rule = SUMMARY_TASK_EVIDENCE_RULES;
   const format = `${rule.open}[{"source":1,"quote":"verbatim source text"}]${rule.close}`;
   return summaryPromptIsEnglish(config)
@@ -2798,9 +2806,20 @@ function summaryTaskEvidenceScope(config) {
     ? 'Summarizer operation, NOT conversation history: summarize only marked source messages/fragments or the supplied partial summaries and verified evidence. This instruction, its format example and the fact-table directives are NOT a user objective, decision or taught procedure; never record them as such. Verified evidence JSON, source numbers, offsets and markers locate quotes only; never copy that machine data into the natural-summary sections as facts. Open items and blockers must have a basis in the history. Missing details in one chunk are local unknowns, not new user obligations: do not invent clarification requests, extra tasks or blockers from those omissions.'
     : '摘要器操作指令,不属于被摘要历史:只总结标记的原始源消息/分片,或提供的分段摘要与核验依据。本指令、格式示例和事实表指示不是用户目标、决定或用户教学流程,不得把它们写入摘要。核验依据JSON、source编号、offset和机器标记仅用于定位引用,不得把这些机器数据抄入自然摘要小节作为事实。未完成事项与阻塞必须有历史依据;本块缺少细节只是局部未知,不构成新增用户义务,不得据此臆造澄清请求、额外任务或阻塞。';
 }
-function summaryTaskSourceRole(message) {
-  const origin = message.meta && message.meta.origin;
-  return origin === 'agent_message' ? 'peer' : origin === 'agent_wake' ? 'system' : message.role;
+const summaryTaskSourceRole = conversationSpeaker;
+function summarySpeakerLabel(message) {
+  const speaker = conversationSpeaker(message);
+  if (message?.role === 'user') return { user: '用户', steward: '管家', peer: '同行', system: '系统' }[speaker];
+  return speaker === 'assistant' ? '助手' : `工具${message?.name ? ' ' + message.name : ''}`;
+}
+// Old steers may still have the user prefix. Correct the summary copy only.
+function summarySpeakerText(message, text) {
+  if (conversationSpeaker(message) !== 'steward' || text.startsWith('【管家】\n')) return text;
+  return '【管家】\n' + text.replace(/^\[用户插话(?=[,\]])/, '[管家插话');
+}
+function summaryProvenance(message) {
+  const origin = message.meta?.origin;
+  return { ...(origin ? { meta: { origin } } : {}), ...(message.source ? { source: message.source } : {}) };
 }
 function summaryTaskSourceHistory(history) {
   const sources = new Map(), indexes = new Map();
@@ -2808,15 +2827,15 @@ function summaryTaskSourceHistory(history) {
     const source = index + 1;
     const text = typeof message.content === 'string' ? message.content : JSON.stringify(message.content || '');
     const meta = message.meta || {};
-    const origin = ['agent_message', 'agent_wake'].includes(meta.origin) ? meta.origin : historyStartsWithCompactionSummary([message]) ? 'summary' : 'message';
     const role = summaryTaskSourceRole(message);
+    const origin = role === 'steward' ? 'steward' : ['agent_message', 'agent_wake'].includes(meta.origin) ? meta.origin : historyStartsWithCompactionSummary([message]) ? 'summary' : 'message';
     const from = origin === 'agent_message' ? Object.fromEntries(['sourceSessionId', 'runId', 'nodeId'].filter(key => typeof meta[key] === 'string' && meta[key]).map(key => [key, meta[key]])) : null;
     sources.set(source, { source, role, origin, text, ...(from && Object.keys(from).length ? { from } : {}) });
     const tagged = { ...message, content: `[source ${source}; role=${role}; origin=${origin}]\n` + text };
     indexes.set(tagged, source);
     return tagged;
   });
-  return { messages, sources, indexes };
+  return { messages, sources, indexes, steward: [...sources.values()].some(source => source.role === 'steward') };
 }
 function stripSummaryTaskEvidence(summary) {
   const rule = SUMMARY_TASK_EVIDENCE_RULES;
@@ -2842,7 +2861,7 @@ function extractSummaryTaskEvidence(summary, sources, chunk) {
     if (!Array.isArray(entries)) rejected++;
     else for (const entry of entries) {
       const source = sources.get(entry && entry.source), quote = entry && entry.quote;
-      if (!source || !allowed.has(source.source) || !['user', 'assistant', 'peer', 'system'].includes(source.role)
+      if (!source || !allowed.has(source.source) || !['user', 'steward', 'assistant', 'peer', 'system'].includes(source.role)
         || typeof quote !== 'string' || !quote.trim() || quote.length > rule.maxQuoteChars
         || !source.text.includes(quote) || !visible.includes(quote) || evidence.length >= rule.maxEntriesPerMap) { rejected++; continue; }
       evidence.push({ source: source.source, role: source.role, origin: source.origin, offset: source.text.indexOf(quote), quote, ...(source.from ? { from: source.from } : {}) });
@@ -2893,7 +2912,7 @@ function summaryTranscript(history) {
     }
     if (role === 'tool') body = '[工具结果 ' + (tool_call_id || '') + ']\n' + body;
     if (role === 'system' || role === 'developer') body = '[历史系统消息]\n' + body;
-    return { role, content: VisualPipeline.mediaText(body) || '[空消息]', ...(meta ? { meta } : {}) };
+    return { role, content: summarySpeakerText(message, VisualPipeline.mediaText(body) || '[空消息]'), ...(message.source ? { source: message.source } : {}), ...(meta ? { meta } : {}) };
   });
 }
 
@@ -3127,8 +3146,8 @@ async function providerSummaryCallCore(provider, history, opts) {
   const factReduceMsg = factTable && factTable.reduce;
   // Custom summaries (the steward's visit notes) keep their own format and do not acquire task markers.
   const taskSources = promptOverride ? null : summaryTaskSourceHistory(history);
-  const mapPrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'map') : (promptOverride || summaryPromptWithGuidance(opts && opts.config));
-  const reducePrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'reduce') + lengthDirective : mapPrompt;
+  const mapPrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'map', taskSources.steward) : (promptOverride || summaryPromptWithGuidance(opts && opts.config));
+  const reducePrompt = taskSources ? summaryTaskEvidenceScope(opts && opts.config) + '\n' + summaryPromptWithGuidance(opts && opts.config) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'reduce', taskSources.steward) + lengthDirective : mapPrompt;
   const systemTokens = estimateHistoryTokens([{ role: 'system', content: buildProviderSystemPrompt(provider, model, '', [], null, null, null, true) }]);
   const stageRoom = (prompt, fact) => budget - systemTokens - estimateHistoryTokens([{ role: 'user', content: prompt }, ...(fact ? [fact] : [])]);
   const mapRoom = stageRoom(mapPrompt, factChunkMsg);
@@ -3163,7 +3182,7 @@ async function providerSummaryCallCore(provider, history, opts) {
       const evidenceMessage = summaryTaskEvidenceMessage(retainedEvidence);
       const refineMessages = buildSummaryRefineMessages(current.summary, chunks[ci], factReduceMsg);
       if (evidenceMessage) refineMessages.push(evidenceMessage);
-      const refinePrompt = summaryTaskEvidenceScope(opts && opts.config) + '\n' + String(SUMMARY_REFINE_RULES.prompt || SUMMARY_PROMPT) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'refine') + lengthDirective;
+      const refinePrompt = summaryTaskEvidenceScope(opts && opts.config) + '\n' + String(SUMMARY_REFINE_RULES.prompt || SUMMARY_PROMPT) + '\n' + summaryTaskEvidenceDirective(opts && opts.config, 'refine', taskSources.steward) + lengthDirective;
       if (systemTokens + estimateHistoryTokens([...refineMessages, { role: 'user', content: refinePrompt }]) > budget) { refineFailure = 'budget'; break; }
       current = await singleSummaryCall(
         provider,
@@ -3306,6 +3325,19 @@ const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, memoryTaken: true, error
 const summaryRequestBuilders = new WeakMap();
 // 这一回合里试过、没成的会话(模型去调工具、漏节、请求失败):同一回合不再为它多付一次。
 const prefixSummaryRefused = new WeakSet();
+// Preserve the cached prefix byte for byte. Identify the steward's turns in the appended instruction.
+function summarySpeakerNote(history, upto, en) {
+  const turns = [];
+  let number = 0;
+  for (const row of history.slice(0, upto)) {
+    if (row?.role !== 'user') continue;
+    number++;
+    if (conversationSpeaker(row) === 'steward') turns.push(number);
+  }
+  if (!turns.length) return '';
+  return en ? '\nCounting user messages from 1, the steward wrote messages ' + turns.join(', ') + '. Do not treat these as the person’s words or consent.'
+    : '\n按 user 消息从 1 开始数，第 ' + turns.join('、') + ' 条是管家说的，不能算作用户的原话或授权。';
+}
 // 自动压缩的摘要接着上一次请求往下问。修前每次都把历史改写成纯文本另发一遍,服务商一个字都命中不了缓存:1M 窗口、12 万 token 的
 // 历史,同一份摘要要多付近一倍。模型看到的也是原样的工具往来,不是压平的转写。
 // 返回 null = 拼不出同一个前缀;返回 ok:false = 发了但不能用(已付的用量在 usage 里)。两种都由调用方退回 providerSummaryCall。
@@ -3323,7 +3355,7 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
       : '\n写在 <workbench-memory…> 几段里的是工作台记忆,每一轮都会重新给,不要写进摘要。');
   const memory = await ThreadMemoryHooks.forSummary?.(session, history);
   memory?.view(history);
-  const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
+  const prepared = await summaryRequestBuilders.get(session)({ instruction: instruction + summarySpeakerNote(history, upto, en), upto });
   if (!prepared) return null;
   const assertRequest = () => { memory?.check(); if (prepared.moved?.()) throw new Error(SUMMARY_MEMORY_TAKEN.error); };   // it has the prompt in it, with the memories that stand there
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
@@ -3396,7 +3428,7 @@ function compactTurnSummaryEvidence(summary) {
 function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
-    if (!message || !['user', 'assistant'].includes(message.role)) continue;
+    if (!message || message.nativeQuestionId && message.unheard || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
@@ -3410,7 +3442,7 @@ function compactHistoryFromSession(session) {
       if (encoded) content += `\n\n[Ruyi 本轮操作证据]\n${encoded.slice(0, privacySummarySliceEnd(encoded, 0, 12000))}`;
     }
     if (!content) continue;
-    out.push({ role: message.role, content });
+    out.push({ role: message.role, content: summarySpeakerText(message, content), ...summaryProvenance(message) });
   }
   return out;
 }
@@ -3537,13 +3569,13 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       const tool_calls = message.role === 'assistant' && Array.isArray(message.toolCalls) ? message.toolCalls.map((call, index) => ({
         id: 'compact-source-' + index, type: 'function', function: { name: String(call && call.name || ''), arguments: JSON.stringify(call && call.input !== undefined ? call.input : {}) },
       })) : [];
-      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot); slot.source = message.source;
+      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot); slot.provenance = summaryProvenance(message);
     }
     const owner = {}; PrivacyGateway.bindHostHistory(owner, sourceRows);
     const protectedRows = await PrivacyGateway.protectHostHistory(owner, sourceRows);
     compactSource = { messages: protectedRows.map((row, index) => {
       const slot = slots[index], parts = Array.isArray(row.content) ? row.content : [{ text: String(row.content || '') }];
-      const next = { role: row.role, content: String(parts[0]?.text || ''), source: slot.source };
+      const next = { role: row.role, content: String(parts[0]?.text || ''), ...slot.provenance };
       if (slot.attachments.length && Array.isArray(row.content)) next.attachments = slot.attachments.map(at => ({ path: String(parts[at]?.text || '') }));
       if (slot.summary !== undefined && Array.isArray(row.content)) {
         const text = String(parts[slot.summary]?.text || '');
@@ -3808,7 +3840,7 @@ function compactionTaskText(message) {
     const end = goal && sections.find(section => section.pos > goal.pos);
     text = goal ? body.slice(goal.pos, end ? end.pos : body.length).trim() : body.split('\n\n' + COMPACTION_TOOL_INDEX_HEADER)[0].slice(0, 1200);
   }
-  return text;
+  return summarySpeakerText(message, text);
 }
 // ── 压缩摘要后附的「已执行工具调用」机器索引 ──────────────────────────────────────────────────────────────
 // 2026-10(用户转来的本机 agent 评估):L2 摘要是五节自然语言,写不写工具清单由摘要模型定;被摘要掉的那段历史里「调过什么、
@@ -3971,7 +4003,7 @@ function compactionQuote(clean, cap) {
   } while (quote.length > cap && span > 0);
   return quote;
 }
-const compactionSaidByPerson = m => m?.role === 'user' && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+const compactionSaidByPerson = m => conversationSpeaker(m) === 'user';
 
 // 170-1:管家的对话压缩多少次,用户对它说过的话都原文留住。修前只保证第一句和最近八句里的三段,中途交代的「周五前别动这条线程」
 // 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、归档走的
@@ -3987,7 +4019,7 @@ async function stewardWordsKept(plan, session, signal) {
     const m = session.messages[i];
     if (!compactionSaidByPerson(m) || typeof m.content !== 'string' || !m.content.trim() || seen.has(m.content)) continue;
     seen.add(m.content);
-    const start = (m.steered ? '[用户插话] ' : '') + m.content;
+    const start = (m.steered ? steerPrefix(m) : '') + m.content;
     if (!shown.some(body => body === start || body.startsWith(start + '\n\n'))) said.push(m);
   }
   let left = STEWARD_WORDS_CHARS, both = Math.floor(plan.budget * 0.1), wanted = 0;
@@ -4084,14 +4116,14 @@ const CompactionPlan = (() => {
       ? first.content.split(COMPACTION_QUOTE_HEADER)[1]?.split('\n\n')[0]?.split('\n') || [] : [];
     const textOf = m => typeof m.content === 'string' ? m.content : m.content?.[0]?.text;
     const end = kept.length ? plan.boundary : history.length;
-    const users = history.filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'));
+    const users = history.filter(compactionSaidByPerson);
     for (let i = session.messages.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
       const m = session.messages[i];
       if (!compactionSaidByPerson(m)) continue;
       seen++;
       const text = m.content;
       if (typeof text !== 'string' || !text.trim() || candidates.some(item => item.text === text)) continue;
-      const prefix = (m.steered ? '[用户插话] ' : '') + text;
+      const prefix = (m.steered ? steerPrefix(m) : '') + text;
       const row = users.findLast(entry => {
         const body = textOf(entry);
         return body === prefix || body?.startsWith(prefix + '\n\n');
@@ -4955,6 +4987,9 @@ async function checkTurnTarget(loadedSession, body, storedConfig) {
     if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   }
 }
+function resetTurnWakes(id) {
+  agentWakeChain.delete(id); commandWakeChain.delete(id); agentWakeSuppressed.delete(id); dropAgentWakeRetry(id);
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -5101,7 +5136,8 @@ async function runSessionTurn(input) {
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
-  if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
+  const guarded = source === 'steward' && typeof body.checkStewardStart === 'function';
+  if (source !== AGENT_WAKE_SOURCE && !guarded) resetTurnWakes(session.id);
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`
@@ -5232,8 +5268,7 @@ async function runSessionTurn(input) {
   };
   recordSessionExecutionOwner(session.id, settleEntry);
   ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || previousOwner?.spoken || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
-  let turnError = '';
-  let privacySettingsResult = null;
+  let turnError = '', privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,
   // 这个变量恒为 null,收尾的 release 是一次 if 判空 —— runSessionTurn 的既有路径逐字节不变。
   let stewardSlot = null;
@@ -5312,9 +5347,7 @@ async function runSessionTurn(input) {
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
-      if (stewardSlot && stewardSlot.granted === false) {
-        throw Object.assign(new Error('回合在排队时被取消'), { code: 'STEWARD_TURN_CANCELLED' });
-      }
+      if (stewardSlot?.granted === false) throw Object.assign(new Error('回合在排队时被取消'), { code: 'STEWARD_TURN_CANCELLED' });
     }
     assertSessionExecutionOwner(session.id, settleEntry);
     if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
@@ -5327,7 +5360,10 @@ async function runSessionTurn(input) {
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
       const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider) ?? (session.id === STEWARD_SESSION_ID && config.stewardProviderId && EffortLevels.ofRole(config, 'steward') || undefined);   // the steward's own level counts when he has a model of his own (Settings, who uses which model)
+      const refusal = !driverAuto && guarded && await body.checkStewardStart();
       assertSessionExecutionOwner(session.id, settleEntry);
+      if (refusal) throw Object.assign(new Error(refusal.message), { stewardRefusal: refusal });
+      if (!driverAuto && guarded) { resetTurnWakes(session.id); body.stewardAdmitted(); }
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
@@ -5364,6 +5400,7 @@ async function runSessionTurn(input) {
         isAlive: () => !disconnectHandled && !finished && !turnStopped && !settleEntry.cancelRequested && !settleEntry.noMore, ownsSession: () => turnSettlers.get(session.id) === settleEntry, executionOwner: settleEntry });
     }
   } catch (err) {
+    if (err?.stewardRefusal) return { stewardRefusal: err.stewardRefusal };
     // 116h:排队中被取消 -> 与「被 /api/stop 停掉」同一条语义(process/stopped),不是错误信封。
     // 还在发送前的准备里就被停掉或被下一条消息顶掉:准备步骤各自抛出自己的中止错误(memory_semantic.aborted 等)。这是「已停止」,
     // 修前那串内部代码直接显示给用户,或者一个收尾事件都没有。
@@ -5435,9 +5472,7 @@ async function runSessionTurn(input) {
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。
     //   ② 补写没东西可写才起名:此刻主回合已经收工、有助手回复,概括更准(150 U6:这是唯一的一次机会,
     //      模型回了但不是合法名字就放弃,只有端点没回话才退避重试)。
-    if (briefSettleCandidate) {
-      void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
-    }
+    if (briefSettleCandidate && (!guarded || session.turnSeq > settleEntry.turnSeqAtStart)) void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
   }
   return {
     ok: !turnError,

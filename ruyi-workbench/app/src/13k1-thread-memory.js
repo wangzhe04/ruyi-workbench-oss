@@ -92,14 +92,15 @@ const threadMemorySeen = thread => Object.assign(applyThreadMemory(thread), { me
 // Then in the turn that runs. rev: the revision the change was made from; if the thread has another one by now, nothing is changed. A whole list needs it.
 // whole: all of them or none. since (memoryPlanSince): if one of these notes was written over or is gone by now, nothing is changed either. registry: the library, read just before. Gives { ok, results: [what 00e says to each], at, session: the thread after it } or
 // { ok: false, refused }.
-async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since } = {}) {
+async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since, check } = {}) {
   const at = nowIso(), library = memoryLibraryFor(registry, cwd); let results = null, refused = '', fresh = null;
   try { const stored = await changeSessionHead(sessionId, head => {
     fresh = { ...head, ...cleanThreadMemory(head) }; if ((rev === undefined ? changes.some(change => change.act === 'list') : threadMemoryRev(fresh) !== rev) || since && memoryPlanMoved(since, changes)) { refused = 'thread_changed'; return false; }
     let some = false; results = changes.map(change => { const outcome = changeThreadMemory(fresh, { at, ...change }, library); if (outcome.fields && putThreadMemory(fresh, outcome.fields)) some = true; return outcome; });
     refused = whole && results.find(row => row.refused)?.refused || ''; if (!some || refused) return false;
     putThreadMemory(head, fresh); return true;
-  }, () => { threadMemoryStored.set(sessionId, cleanThreadMemory(fresh)); applyThreadMemory(activeChildren.get(sessionId)?.session); threadMemorySeen(fresh); });
+  }, () => { threadMemoryStored.set(sessionId, cleanThreadMemory(fresh)); applyThreadMemory(activeChildren.get(sessionId)?.session); threadMemorySeen(fresh); },
+  check && (async () => { if (!await check()) return true; refused = 'ask_first'; return false; }));
   if (refused || !results) return { ok: false, refused: refused || 'not_found' };
   if (!stored) return { ok: true, results, at, session: null }; } catch (error) { if (error?.code === 'ENOENT') return { ok: false, refused: 'not_found' }; throw error; }
   RUYI_EVENTS.emit('thread.memory', { sessionId, rev: threadMemoryRev(fresh) });
@@ -274,8 +275,8 @@ async function stewardImplThreadMemories(args, ctx, config) {
 }
 
 // Stores the steps of a plan. Gives { given, takenBack, skipped, session, at }.
-async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false } = {}) {
-  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : {}) }), given = [], takenBack = [], skipped = [];
+async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false, check } = {}) {
+  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : { check }) }), given = [], takenBack = [], skipped = [];
   steps.forEach((step, i) => {
     const outcome = done.ok ? done.results[i] : { refused: pressed && done.refused !== 'not_found' ? 'changed_since_shown' : done.refused };
     if (!outcome.fields) skipped.push(stewardMemorySkipped(step.entry.id, outcome.refused || 'not_changed')); else (step.act === 'give' ? given : takenBack).push({ id: step.entry.id, says: step.says });
@@ -283,6 +284,21 @@ async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev
   return { given, takenBack, skipped, session: done.session, at: done.at };
 }
 const STEWARD_MEMORY_CHANGED = '这枚按钮摆出来之后,线程的记忆或其中一条又有变化,所以什么都没做。要的话让管家重新提';
+// Bind each receipt to one successful pin and the note as it was shown. Another
+// pin on the same thread can be taken back independently, in either order.
+function stewardGiftMark(session, pin, version, says) {
+  return stewardVersionMark(JSON.stringify([session.id, session.createdAt, threadMemoryOwnKey(pin), pin.at, version, says]));
+}
+function stewardMemoryGifts(session, steps, at, config) {
+  const given = [];
+  for (const step of steps) {
+    if (step.act !== 'give') continue;
+    const key = threadMemoryOwnKey(step.entry);
+    const pin = session.memoryPins?.find(row => row.by === 'steward' && row.at === at && threadMemoryOwnKey(row) === key);
+    if (pin) given.push({ key, says: step.says, mark: stewardGiftMark(session, pin, step.version, step.says) });
+  }
+  return given.length ? { thread: stewardThreadDisplayTitle(session, config), given } : {};
+}
 async function stewardImplThreadMemorySet(args, ctx, config) {
   const thread = await stewardThreadToRemember(args, config), { fail, head, session } = thread;
   if (fail) return fail;
@@ -297,12 +313,15 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   const not = pressed ? null : await stewardMemoryNeedsPerson(plan.steps, { sessionId: session.id, quote: args.userQuote ?? '' }, ctx, config);
   if (not) return stewardFail('propose_required', not.reason === 'read_from_outside' ? '你刚读过外部内容,改线程的记忆要用户按按钮:按钮会逐条写出来。把它交给他,不要重试' : '改一条已有线程的记忆要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为按钮交给他,不要重试',
     { reason: 'confirm_required', ...(not.unanswered ? { unanswered: true } : {}), askable: ctx?.trigger === 'user' && not.reason !== 'read_from_outside', sessionId: session.id });
-  const late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config); if (late) return late;
-  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }), skipped = [...plan.skipped, ...kept];
+  let late;
+  const check = async () => (late = await StewardHooks.stillMay(STEWARD_MEMORY_SET, args, ctx, config));
+  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after, at } = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check }), skipped = [...plan.skipped, ...kept];
+  if (late) return late;
   if (!given.length && !takenBack.length) return kept.some(row => row.reason === 'changed_since_shown') ? stewardFail('memory_changed', STEWARD_MEMORY_CHANGED, { sessionId: session.id }) : stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
-  const undoRef = { kind: 'thread_memory', sessionId: session.id, before };
+  const auto = !pressed && stewardMemoryFreely(ctx, config).free;
+  const undoRef = { kind: 'thread_memory', sessionId: session.id, before, ...(auto ? stewardMemoryGifts(after, plan.steps, at, config) : {}) };
   stewardAppendDecision({ tool: STEWARD_MEMORY_SET, pressed: ctx?.userPressed, args: { give: given.map(row => row.id), take: takenBack.map(row => row.id) }, targetSessionId: session.id,
-    permissionMode: stewardThreadPermissionMode(head, config), mayAct: pressed || !stewardMemoryFreely(ctx, config).free ? 'user' : 'auto', undoRef, basis: stewardBasisOf(args) });
+    permissionMode: stewardThreadPermissionMode(head, config), mayAct: auto ? 'auto' : 'user', undoRef, basis: stewardBasisOf(args) });
   return { ok: true, sessionId: session.id, given, takenBack, ...(skipped.length ? { skipped } : {}), count: (await threadMemoryView(after, config)).count, undoRef };
 }
 
@@ -344,9 +363,8 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     if (!plan.steps.length || not) return out;
     out.store = async () => {
       out.store = async () => {};
-      if (!pressed && await stewardMemoryNoLonger(ctx, config)) { none('ask_first'); return; }
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
-      const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
+      const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check: () => stewardMemoryNoLonger(ctx, config) }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);
       if (pressed && !done.given.length) { none('changed_since_shown'); return stale(); }
       if (done.given.length) out.undo = async () => {
@@ -378,9 +396,28 @@ const THREAD_MEMORY_REFUSED = Object.freeze({
   list_full: config => apiFailure('memory.thread_list_full', { max: memoryFixedSelectionMax(config) }, 'the list chosen by hand cannot hold that many', 409),
 });
 const threadMemoryRefusal = (refused, config) => (THREAD_MEMORY_REFUSED[refused] || (() => apiFailure('memory.thread_full', {}, 'this thread has as many memories as it can hold', 409)))(config);
+// A press is the person's own removal. Recheck the pin, the note and then, in the
+// head write chain, the revision and changes to the library since this look began.
+async function takeBackStewardMemory(session, { key, mark }) {
+  if (!session) return 'gone';
+  const pin = session.memoryPins?.find(row => threadMemoryOwnKey(row) === key);
+  if (!pin) return 'absent';
+  if (pin.by !== 'steward') return 'changed';
+  const since = memoryPlanSince(), config = await readConfig(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
+  const registry = await loadMemoryRegistry(cwd), choices = await stewardMemoryChoices({ cwd, registry }, config);
+  if (!threadMemoryGiven(session, memoryLibraryFor(registry, cwd)).some(row => row.pin === pin)) return 'changed';
+  const note = choices.find(row => threadMemoryOwnKey(threadMemoryRowOf(row, cwd)) === key);
+  if (!note || stewardGiftMark(session, pin, note.version, threadMemorySaysApart(choices)(note)) !== mark) return 'changed';
+  const done = await storeThreadMemories(session.id, [{ act: 'take', entry: pin, by: 'person' }], cwd, registry,
+    { whole: true, rev: threadMemoryRev(session), since });
+  if (done.refused === 'not_found') return 'gone';
+  if (done.refused === 'too_many_off') return 'full';
+  return done.session ? 'done' : 'changed';
+}
 // One change by the person: { sessionId, action: 'give' | 'take' | 'allow' | 'auto' | 'off', id, scope, projectKey?, born? }.
 async function threadMemoryChangeRoute(req, res) {
   const body = await readJsonBody(req) || {}, session = await threadForMemory(String(body.sessionId || '')), act = String(body.action || ''), one = ['give', 'take', 'allow'].includes(act);
+  if (act === 'take-back') return send(res, json({ ok: true, takeBack: await takeBackStewardMemory(session, body) }));
   if (!session) return send(res, apiSessionNotFound());
   if (!one && !['auto', 'off'].includes(act) || one && !SKILL_ID_RE.test(String(body.id || ''))) return send(res, apiFailure('memory.thread_change_invalid', {}, 'action must be give, take, allow, auto or off, and id a memory', 400));
   const config = await readConfig(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), registry = await loadMemoryRegistry(cwd), change = { act, by: 'person', max: memoryFixedSelectionMax(config) };

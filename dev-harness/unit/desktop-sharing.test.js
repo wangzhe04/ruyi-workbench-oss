@@ -15,7 +15,15 @@ const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = api, APP = p
 api.__eval('logEvent = () => {}');
 api.__eval('requestSessionExecutionStop = () => ({ ok: true, stopped: true, alreadyRequested: true })');
 const settings = more => { api.__eval('more => { lastGoodConfig = { desktopStopKey: "ctrl-alt-esc", desktopSharing: true, ...more }; }')(more); api.RUYI_EVENTS.emit('config.written', {}); };
-hands.knowsSharing = true;
+// Simulate both the resolved entry and the live MCP instance that answered.
+const component = api.__eval(`(knows = true, ask = () => {}) => {
+  const entry = { id: DESKTOP_MCP_SERVER_ID }, answer = knows !== false ? { version: '4', stop_key: { sharing: false } } : { version: '3' };
+  const client = { callTool: async () => { ask(); return answer; } };
+  awaitDesktopMcpKnown = async () => {}; resolveExternalMcpServers = () => [entry]; getMcpClient = async () => client;
+  reconcileMcpEntryFingerprint(entry); mcpClients.set(entry.id, client);
+  DesktopHandsHooks.learnSharing?.(entry, client, knows === null ? null : answer);
+}`);
+component();
 const page = []; api.RUYI_EVENTS.subscribe((name, row) => { if (name === 'desktop.hands') page.push(row); });
 const read = name => { try { return JSON.parse(fs.readFileSync(at(name), 'utf8')); } catch { return null; } }, given = () => read('hands-given.json');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -33,7 +41,7 @@ const call = (answer, tool = 'ui_step', sessionId = 's') => hands.around({ serve
 const WINDOW = { handle: 4711, pid: 40, born: 1010.25, title: 'Book1 - Excel', process: 'EXCEL.EXE' }, HELD = { ok: false, held_back: 'window', window: WINDOW, error: 'x' };
 const turn = (id = 's') => { const owner = {}; turnSettlers.set(id, owner); return owner; };
 
-afterEach(async () => { hands.knowsSharing = true; settings(); await hands.resume(); await click({ what: 'back' }).catch(() => {}); turnSettlers.clear(); activeAgentRuns.clear(); settings(); await sleep(20); page.length = 0; });
+afterEach(async () => { component(); settings(); await hands.resume(); await click({ what: 'back' }).catch(() => {}); turnSettlers.clear(); activeAgentRuns.clear(); settings(); await sleep(20); page.length = 0; });
 
 test('the settings reach the component; as shipped both are off, and only true switches them on', async () => {
   assert.deepEqual(['desktopSharing', 'desktopPresenting'].map(key => api.normalizeConfig(null).config[key]), [false, false]);
@@ -231,16 +239,100 @@ test('with live talk the windows are the person\'s while a turn runs in which th
 });
 
 test('the first spoken words find out whether the component knows the rule, before they are handed on; and a file that could not be written is written later', async () => {
-  settings(TALK); turn(); hands.knowsSharing = undefined; let asks = 0;
-  const undo = api.__eval(`ask => { const was = [awaitDesktopMcpKnown, resolveExternalMcpServers, getMcpClient, atomicWriteJson];
-    awaitDesktopMcpKnown = async () => {}; resolveExternalMcpServers = () => [{ id: DESKTOP_MCP_SERVER_ID }]; getMcpClient = async () => ({ callTool: async () => { ask(); return { version: '4', stop_key: { sharing: false } }; } });
-    return () => { [awaitDesktopMcpKnown, resolveExternalMcpServers, getMcpClient, atomicWriteJson] = was; }; }`)(() => { asks += 1; });
+  settings(TALK); turn(); let asks = 0;
+  component(null, () => { asks += 1; });
+  const undo = api.__eval('((write) => () => { atomicWriteJson = write; })(atomicWriteJson)');
   try {
-    await hands.spoken('s'); assert.deepEqual([asks, hands.knowsSharing, rule()[0]], [1, true, true]);
+    await hands.spoken('s'); assert.deepEqual([asks, hands.denied(), rule()[0]], [1, [], true]);
     const fails = api.__eval(`count => { const write = atomicWriteJson; atomicWriteJson = async (file, ...rest) => { if (/hands\.json$/.test(file) && count.left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return write(file, ...rest); }; }`), count = { left: 2 };
     fails(count); turnSettlers.clear(); assert.ok(await until(() => count.left < 0 && rule()[0] === false, 5000), 'put back at the third try');
     // And a turn that begins before that does not go by the rule of the one that has just ended.
     turn('a'); await hands.spoken('a'); assert.equal(rule()[0], true); turnSettlers.clear(); turn('typed'); await hands.ready(); assert.equal(rule()[0], false);
+  } finally { undo(); }
+});
+
+test('no answer to diagnostics holds the next step of a spoken turn', async () => {
+  settings(TALK); turn(); component(null);
+  api.__eval('getMcpClient = async () => null');
+  await hands.spoken('s');
+  const refused = await call({ ok: true });
+  assert.equal(refused.ok, false); assert.ok(refused.error);
+  assert.ok(hands.denied().includes('press_key')); assert.equal(hands.begin('s')?.held_back, 'desktop');
+  const steps = [{ tool: 'message_box', args: { text: 'test' } }];
+  const batch = await hands.around({ serverId: 'ai-computer-control', toolName: 'batch_actions' }, { actions: steps }, {}, async () => ({ ok: true }));
+  assert.equal(batch.ok, false, 'the same rule covers a message inside a batch');
+});
+
+test('the first step waits for a failed rule change to be retried, even when sharing is being switched off', async () => {
+  settings(); await hands.ready(); assert.equal(rule()[0], true);
+  const undo = api.__eval('((write) => { atomicWriteJson = async () => { throw new Error("busy"); }; return () => { atomicWriteJson = write; }; })(atomicWriteJson)');
+  try {
+    settings({ desktopSharing: false }); await hands.apply();
+    assert.ok(hands.denied().includes('press_key'));
+    assert.equal(hands.begin('s')?.ok, false);
+    const answer = await call({ ok: true }); assert.equal(answer.ok, false); assert.ok(answer.error);
+  } finally { undo(); }
+  assert.equal((await call({ ok: true })).ok, true); assert.equal(rule()[0], false);
+});
+
+test('settings that cannot be written do not take the desktop from a person who has none of the rules on', async () => {
+  settings({ desktopSharing: false }); await hands.apply(); turn();
+  const undo = api.__eval('((write) => { atomicWriteJson = async () => { throw Object.assign(new Error("read only"), { code: "EPERM" }); }; return () => { atomicWriteJson = write; }; })(atomicWriteJson)');
+  try {
+    settings({ desktopSharing: false, desktopStopKey: 'pause' }); await hands.apply();
+    assert.equal((await call({ ok: true }, 'press_key')).ok, true, 'the other stop key is not known to the component, and that is all');
+    assert.deepEqual([hands.denied(), hands.begin('s')], [[], null]);
+    settings({ desktopPresenting: true, desktopSharing: false });
+    assert.equal((await call(() => assert.fail('the component has not heard that the person presents'), 'press_key')).ok, false);
+  } finally { undo(); }
+});
+
+test('the time at which this program was started is one number, however the clock moves', async () => {
+  settings(); turn(); await hands.ready(); const clock = Date.now; let at = 0;
+  try {
+    for (const ms of [0, 400, 800, 1200, 1600, 2000]) {      // between the writing of the rule and the look at it: the clock was set, or only a rounding the other way
+      await hands.ready(); at = ms; Date.now = () => clock() + at;
+      assert.deepEqual(hands.denied(), [], `${ms} ms later`);
+    }
+  } finally { Date.now = clock; }
+});
+
+test('what was asked for during a spoken turn can still be given when the component has ended meanwhile', async () => {
+  settings(TALK); const one = turn(); await hands.spoken('s'); await call(HELD); assert.equal(hands.status().share.ask?.what, 'window');
+  one.spoken = false; turnSettlers.clear(); api.__eval('mcpClients.get(DESKTOP_MCP_SERVER_ID).dead = true');
+  try {
+    assert.equal(hands.status().share.ask?.what, 'window', 'the line stays'); assert.equal((await click({ what: 'window' })).status, 200);
+    settings(TALK); await sleep(30); assert.equal(given().windows.length, 1, 'and another setting that is saved takes nothing back');
+  } finally { component(); }
+});
+
+test('a Claude Code thread that runs keeps its desktop tools when the component of the workbench has ended and its rights are looked at again', async () => {
+  settings(); await hands.ready(); api.__eval('LiveRightsHooks.readConfig = async () => lastGoodConfig');
+  const rights = api.__eval('claudeHelperRights')({ config: api.__eval('lastGoodConfig'), parentSession: { id: 's' }, role: null, tier: 'exec', roleMode: '', given: 'bypass', off: [] });
+  api.__eval(`(() => { const old = mcpClients.get(DESKTOP_MCP_SERVER_ID); old.dead = true; getMcpClient = async entry => { const next = { callTool: old.callTool }; mcpClients.set(entry.id, next); return next; }; })()`);
+  assert.deepEqual((await rights.wanted()).off.filter(name => /__press_key$/.test(name)), []);
+});
+
+test('an older component was refused in a spoken turn: the line says so until it was read, also after the turn', async () => {
+  settings(TALK); turn(); component(false); await hands.spoken('s'); assert.equal((await call({ ok: true })).held_back, 'old_component'); turnSettlers.clear();
+  assert.equal(hands.status().share.ask?.what, 'old'); assert.equal((await click({ what: 'no' })).status, 200); assert.equal(hands.status().share.ask ?? null, null);
+  settings(); turn(); await call({ ok: true }); assert.equal(hands.status().share.ask?.what, 'old'); component(); await call({ ok: true }); assert.equal(hands.status().share.ask ?? null, null, 'a newer one has come: nothing says so any more');
+});
+
+test('a permission refusal marks the owning turn before delivery and a spoken yes never approves', async () => {
+  const log = [], undo = api.__eval(`log => {
+    const was = [decideIntervention, DesktopHandsHooks.spoken, send];
+    pendingPermissions.set('card', { sessionId: 'owner' }); send = () => true;
+    DesktopHandsHooks.spoken = async id => { log.push(id); };
+    decideIntervention = async row => { log.push(row.payload.action); return { status: 200 }; };
+    return () => { [decideIntervention, DesktopHandsHooks.spoken, send] = was; pendingPermissions.delete('card'); };
+  }`)(log);
+  try {
+    for (const [behavior, spoken, expected] of [['deny', true, ['owner', 'deny']], ['allow', true, []], ['deny', false, ['deny']], ['allow', false, ['allow']]]) {
+      const req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify({ requestId: 'card', sessionId: 'other', behavior, spoken }))]), { method: 'POST', headers: { 'content-type': 'application/json' } });
+      await api.__eval('req => handleInterventionApiRoutes(req, {}, "/api/permission/decision")')(req);
+      assert.deepEqual(log.splice(0), expected);
+    }
   } finally { undo(); }
 });
 
@@ -275,11 +367,11 @@ test('what the spoken turn has asked for can be given after it has ended, and ho
   settings({ ...TALK, liveTalk: false }); assert.ok(await until(() => given().windows.length === 0), 'without live talk nothing is given any more');
 });
 
-test('an older desktop control knows no such rule: live talk does not stop it, and the page can say so', async () => {
-  settings(TALK); turn(); hands.knowsSharing = false; await hands.spoken('s'); assert.equal(rule()[0], false);
-  assert.equal((await call({ ok: true })).ok, true); assert.deepEqual(hands.denied(), [], 'nor are tools taken from a Claude Code thread');
-  assert.equal(hands.status().share.old, true); hands.knowsSharing = true; assert.equal(hands.status().share.old, undefined);
-  hands.knowsSharing = false; settings(); assert.equal((await call({ ok: true })).held_back, 'old_component', 'the switch of the person is as strict as before');
+test('an older desktop control cannot act during a spoken turn that requires sharing', async () => {
+  settings(TALK); turn(); component(false); await hands.spoken('s');
+  assert.equal((await call({ ok: true })).ok, false); assert.ok(hands.denied().includes('press_key'));
+  assert.equal(hands.status().share.old, true); component(); assert.equal(hands.status().share.old, undefined);
+  component(false); settings(); assert.equal((await call({ ok: true })).held_back, 'old_component');
 });
 
 test('a stop that was spoken stays, also right after the end of the work: only the button lifts it', async () => {
@@ -336,7 +428,7 @@ test('what does not go through the component, what is off, and a new start', asy
   settings({ desktopSharing: false, desktopPresenting: true }); assert.equal(hands.begin('s').held_back, 'presenting');
   assert.equal(hands.shows().held_back, 'presenting', 'nor does the workbench open a document or a page');
   settings(); assert.equal(hands.shows(), null);
-  settings({ desktopSharing: false }); assert.equal(hands.begin('s'), null);
+  settings({ desktopSharing: false }); await hands.apply(); assert.equal(hands.begin('s'), null);
   await call(HELD); assert.equal(hands.status().share.ask, undefined);
   settings(); await call(HELD); await click({ what: 'window' }); await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' });
   settings({ desktopSharing: false });
@@ -347,7 +439,7 @@ test('what does not go through the component, what is off, and a new start', asy
 });
 
 test('an older component does not know the rules: it does not act, instead of acting without asking', async () => {
-  settings(); turn(); hands.knowsSharing = false;
+  settings(); turn(); component(false);
   assert.equal((await call(() => assert.fail('never reaches the component'))).held_back, 'old_component');
   assert.equal(hands.status().share.ask.what, 'old');
   assert.equal((await call({ ok: true, arrangement: 123456 }, 'screenshot')).ok, true, 'looking is as before');
@@ -355,16 +447,14 @@ test('an older component does not know the rules: it does not act, instead of ac
   const switched = config => api.__eval('claudeSwitchedOffTools')(config, true);
   assert.ok(switched(api.normalizeConfig(null).config).some(name => /__press_key$/.test(name)));
   await click({ what: 'no' });
-  delete hands.knowsSharing; api.__eval('getMcpClient = async () => { throw new Error("no component"); }');
+  component(null); api.__eval('getMcpClient = async () => { throw new Error("no component"); }');
   assert.equal((await call(() => assert.fail('nobody knows whether it asks'))).held_back, 'old_component');
-  api.__eval('getMcpClient = async () => ({ callTool: async () => ({ ok: true, version: "3", stop_key: { key: "Pause" } }) })');
-  api.__eval('resolveExternalMcpServers = () => [{ id: DESKTOP_MCP_SERVER_ID }]');
+  component(false);
   assert.equal((await call(() => assert.fail('one from before 4.0'))).held_back, 'old_component');
-  delete hands.knowsSharing; api.__eval('getMcpClient = async () => ({ callTool: async () => ({ ok: true, version: "4", stop_key: { key: "Pause", sharing: true } }) })');
+  component(null);
   assert.equal((await call({ ok: true })).ok, true, 'it says that it knows them');
   assert.deepEqual(hands.denied(), []); assert.ok(!switched(api.normalizeConfig(null).config).some(name => /__press_key$/.test(name)));
-  hands.knowsSharing = false; settings({ desktopSharing: false }); assert.equal((await call({ ok: true })).ok, true, 'without the rules it works as it always did'); assert.deepEqual(hands.denied(), []);
-  api.__eval('getMcpClient = async () => ({ callTool: async () => ({ ok: true, version: "3" }) })');
+  component(false); settings({ desktopSharing: false }); assert.equal((await call({ ok: true })).ok, true, 'without the rules it works as it always did'); assert.deepEqual(hands.denied(), []);
   settings({ desktopSharing: false, desktopPresenting: true });
   assert.deepEqual([(await call(null, 'message_box')).held_back, hands.status().share.ask?.what], ['old_component', 'old'], 'the same while the person presents');
 });

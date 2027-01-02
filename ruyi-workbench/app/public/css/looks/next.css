@@ -180,6 +180,15 @@
 :root[data-look="next"] .look-goals-fold > summary > small { margin-left: 8px; }
 @media (max-width: 1240px) { :root[data-look="next"] #lookBranch { display: none; } }
 @media (max-width: 1000px) { :root[data-look="next"] #lookFolderBtn { display: none; } }
+/* Keep the waiting word and count, even beside Stop all and Results. The name keeps its menu arrow. */
+@media (max-width: 420px) {
+  :root[data-look="next"] .thread-head .th-row-main { gap: 4px; }
+  :root[data-look="next"] .thread-head .look-word.look-progress-btn { margin-left: 0; padding-inline: 4px; }
+  :root[data-look="next"] .look-progress-btn > .ic,
+  :root[data-look="next"] .look-progress-btn:not([hidden]) ~ .look-here { display: none; }
+  :root[data-look="next"] #lookSides #lookResultBtn,
+  :root[data-look="next"] .app-topbar #railStopAllBtn { padding-inline: 4px; }
+}
 /* only when something is wrong with the connection does it say so */
 :root[data-look="next"] .thread-head .th-conn { flex: none; margin: 0 0 0 8px; }
 :root[data-look="next"] .thread-head .th-conn[data-tone="ok"] { display: none; }

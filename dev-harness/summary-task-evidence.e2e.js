@@ -105,6 +105,16 @@ function awaitProvider() {
     const custom = await s.providerSummaryCall({ id: 'override', baseUrl: provider.url, apiKey: 'k', model: 'override-model', contextWindow: 8000 }, history, { promptOverride: 'CUSTOM VISIT NOTES FORMAT', config: { runtimeSummarySingleShotV1: false, runtimeSummaryFactTableV1: false, runtimeSummaryRefineV1: true, runtimeSummaryEntityCheckV1: false } });
     const customRequests = provider.requests.slice(overrideStart);
     ok(custom.ok && customRequests.length >= 3 && customRequests.every(req => req.messages.at(-1).content === 'CUSTOM VISIT NOTES FORMAT' && !req.messages.some(m => String(m.content).startsWith('[source '))), 'multi-chunk promptOverride retains its own format and gains no task source markers');
+    // A thread that the steward opened: its first message is his, and it is the task of that thread. Only there do the instructions speak of him.
+    for (const locale of ['zh-CN', 'en-US']) for (const opened of ['steward', '']) {
+      statements = parallel; forcedRepair = false; finished = []; requestPhase = [];
+      history = parallel.flatMap((quote, i) => [{ role: i === 1 ? 'assistant' : 'user', content: quote, ...(opened && !i ? { meta: { origin: opened } } : {}) }, { role: 'assistant', content: filler(1450) }]);
+      const from = provider.requests.length;
+      const his = await s.providerSummaryCall({ id: 'steward-evidence', baseUrl: provider.url, apiKey: 'k', model: 'evidence-model', contextWindow: 8000 }, history, { config: { runtimeSummarySingleShotV1: false, runtimeSummaryFactTableV1: false, runtimeSummaryRefineV1: false, runtimeSummaryEntityCheckV1: false, runtimeSummaryPromptI18nV1: true, locale } });
+      const sent = provider.requests.slice(from), kept = sent.at(-1).messages.flatMap(m => { const at = String(m.content).indexOf(EVIDENCE_HEADER); return at < 0 ? [] : JSON.parse(m.content.slice(at + EVIDENCE_HEADER.length)); });
+      ok(his.ok && !his.summary.includes('LOST TASK') && kept.find(e => e.quote === parallel[0])?.role === (opened || 'user'), locale + ' the first task survives a long compaction and is named as that of the ' + (opened || 'person'));
+      ok(sent.every(req => /role=steward/.test(String(req.messages.at(-1).content)) === !!opened), locale + ' the instructions explain the role of the steward ' + (opened ? 'where he spoke' : 'nowhere else'));
+    }
     const huge = s.summaryTaskSourceHistory([{ role: 'user', content: 'User source phrase ' + filler(14000) }, ...Array.from({ length: 400 }, (_, i) => ({ role: 'assistant', content: 'Assistant report ' + i }))]);
     const fragments = s.chunkHistoryByBudget(huge.messages, 500, huge.indexes);
     ok(fragments.length > 10 && fragments.every(chunk => s.estimateHistoryTokens(chunk) <= 500), 'huge single block with hundreds of source messages respects fragment budgets');

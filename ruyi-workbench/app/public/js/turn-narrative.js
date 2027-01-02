@@ -143,9 +143,11 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
   const rows = Array.isArray(messages) ? messages : [];
   const activeTurnSeq = Number(options.activeTurnSeq);
   const hasLiveTurn = options.hasLiveTurn === true;
-  const inAnswers = new Map(), sentence = (text, attachments) => JSON.stringify([String(text || ''), steerAttachmentKey(attachments || [])]);   // turnSeq -> the sentences that its answer shows
+  const answered = new Set(), inAnswers = new Map(), sentence = (text, attachments) => JSON.stringify([String(text || ''), steerAttachmentKey(attachments || [])]);   // turnSeq -> the sentences that its answer shows
   for (const message of rows) {
-    const steers = message && message.role === 'assistant' && Array.isArray(message.segments) ? message.segments.filter(segment => segment && segment.type === 'steer') : [];
+    const segments = message?.role === 'assistant' && Array.isArray(message.segments) ? message.segments : [];
+    const steers = segments.filter(segment => segment?.type === 'steer');
+    for (const segment of segments) if (segment?.type === 'question' && segment.status === 'answered') answered.add(segment.questionId);
     const turnSeq = Number(message?.turnSeq != null ? message.turnSeq : message?.turnSummary && message.turnSummary.turnSeq);
     if (steers.length && Number.isFinite(turnSeq)) inAnswers.set(turnSeq, [...(inAnswers.get(turnSeq) || []), ...steers.map(segment => sentence(segment.text, segment.attachments))]);
   }
@@ -178,7 +180,8 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
     if (message && message.steered) {
       const turnSeq = Number(message.turnSeq);
       if ((hasLiveTurn && Number.isFinite(activeTurnSeq) && turnSeq === activeTurnSeq)
-        || (Number.isFinite(turnSeq) && inAnswers.has(turnSeq) && !standsAlone(message))) continue;
+        || (message.nativeQuestionId ? !message.unheard && answered.has(message.nativeQuestionId)
+          : Number.isFinite(turnSeq) && inAnswers.has(turnSeq) && !standsAlone(message))) continue;
     }
     visible.push({ message, index });
   }

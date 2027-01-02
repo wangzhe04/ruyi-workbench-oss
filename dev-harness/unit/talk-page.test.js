@@ -14,7 +14,7 @@ beforeEach(async () => {
   media = { getUserMedia: async () => { opened += 1; return { getTracks: () => [track], getAudioTracks: () => [track] }; } };
   put('BroadcastChannel', undefined); put('navigator', { permissions: { query: () => new Promise(done => { grant = () => done({ state: 'granted' }); }) }, mediaDevices: { getUserMedia: wish => media.getUserMedia(wish) } });
   put('AudioContext', class { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createScriptProcessor() { processor = { connect() {}, disconnect() {}, onaudioprocess: null }; return processor; } async close() {} });
-  const body = page.document.body; body.replaceChildren(); html().setAttribute('data-look', 'next'); html().setAttribute('data-shell-mode', 'classic'); html().removeAttribute('data-beside'); localStorage.setItem('wcw.liveTalk', '0');
+  const body = page.document.body; page.document.visibilityState = 'visible'; body.replaceChildren(); html().setAttribute('data-look', 'next'); html().setAttribute('data-shell-mode', 'classic'); html().removeAttribute('data-beside'); localStorage.setItem('wcw.liveTalk', '0');
   const his = page.add('div', '', 'steward-shell', body); page.add('div', 'stewardAbove', 'look-above', his); const box = page.add('div', 'stewardComposer', '', his); page.add('textarea', 'stewardComposerInput', '', box); page.add('button', 'hisMic', 'composer-voice', box);
   const pane = page.add('div', '', 'chat-pane', body); page.add('div', '', 'look-above', pane); const mine = page.add('div', '', 'composer-box', pane); page.add('textarea', 'promptInput', '', mine); page.add('button', 'threadMic', 'composer-voice', mine);
   state = { config: { liveTalk: true, liveTalkWay: 'live', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'none' }, currentSession: { id: 'a', title: 'A', turnSeq: 1 }, sessions: [], openingThread: null };
@@ -80,6 +80,31 @@ test('switched off while a sentence waits for its thread: nobody gets it, and it
 });
 
 const drawer = open => { html().toggleAttribute('data-beside', open); page.lens('steward'); }, listens = async mic => { press(mic); letGo(); page.fire(mic, 'click', { button: 0 }); await wait(20); };
+test('the drawer closes during a click: the hidden thread still gets the sentence', async () => {
+  let ready; const given = ear; ear = new Promise(done => { ready = () => done(given); });
+  page.width = 1100; drawer(true); await listens($('threadMic')); drawer(false);
+  assert.equal($('stewardComposer').querySelector('.talk-name').textContent, 'A', 'still opening');
+  ready(); await wait(20);
+  assert.equal(mount.talk.on, true); assert.equal($('stewardComposer').querySelector('.talk-name').textContent, 'A');
+  await sound(800, 0.08); await sound(1500, 0.002); await wait(30);
+  assert.deepEqual(said, [['other', 'a', SAID]]);
+  await listens($('hisMic')); await listens($('hisMic'));
+  assert.equal($('stewardComposer').querySelector('.talk-name').textContent, 'talk.steward');
+});
+
+test('the clicked thread disappears during setup or microphone permission: no listening, with a reason', async () => {
+  for (const late of [false, true]) {
+    let ready; const given = ear, open = media.getUserMedia;
+    if (late) media.getUserMedia = () => new Promise(done => { ready = () => done(open()); });
+    else ear = new Promise(done => { ready = () => done(given); });
+    state.currentSession = { id: 'a', title: 'A' }; drawer(true); await listens($('threadMic'));
+    state.currentSession = null; drawer(false); ready(); await wait(20);
+    assert.equal(mount.talk.on, false); assert.equal(opened, Number(late)); assert.equal(closed, opened);
+    assert.equal($('stewardAbove').querySelector('.talk-line-text')?.textContent, 'talk.threadGone');
+    assert.deepEqual(said, []); ear = given;
+  }
+});
+
 test('it listens for the steward, and the microphone of the thread is taken into the hand in the middle of a sentence: it is for the thread', async () => {
   page.width = 1100; page.lens('steward'); await listens($('hisMic')); assert.equal(mount.talk.on, true); await sound(300, 0.08); drawer(true); press($('threadMic')); await wait(340); await sound(300, 0.08); letGo(); await wait(30); assert.deepEqual(said, [['here', 'a', SAID]]);
 });

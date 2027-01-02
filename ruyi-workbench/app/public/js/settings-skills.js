@@ -299,9 +299,19 @@ export function createSettingsSkillsDomain({
     return actions;
   }
 
-  async function reloadSkills() {
-    try { registry = await skills.refreshSkillRegistry(); registryError = ''; }
-    catch (error) { registryError = apiErrText(error) || t('common.unknownError'); if (!Array.isArray(registry)) registry = null; }
+  function skillsReady(rows, before) {
+    if (registry === before) { registry = rows; renderSkills(); }
+  }
+  async function reloadSkills(mine = seq) {
+    try {
+      const rows = await skills.refreshSkillRegistry(skillsReady);
+      if (mine !== seq) return;
+      registry = rows; registryError = '';
+    } catch (error) {
+      if (mine !== seq) return;
+      registryError = apiErrText(error) || t('common.unknownError');
+      if (!Array.isArray(registry)) registry = null;
+    }
     renderSkills();
   }
 
@@ -408,12 +418,14 @@ export function createSettingsSkillsDomain({
     } finally { busy.delete(key); }
   }
 
-  async function reloadPlaybooks() {
+  async function reloadPlaybooks(mine = seq) {
     try {
       const result = await api('/api/playbooks');
+      if (mine !== seq) return;
       playbooks = (result && Array.isArray(result.playbooks)) ? result.playbooks : [];
       playbooksError = '';
     } catch (error) {
+      if (mine !== seq) return;
       playbooksError = apiErrText(error) || t('common.unknownError');
       if (!Array.isArray(playbooks)) playbooks = null;
     }
@@ -533,17 +545,7 @@ export function createSettingsSkillsDomain({
     editingPlaybook = '';
     editTemplate(-1);
     renderAll();
-    const [skillResult, playbookResult] = await Promise.allSettled([skills.refreshSkillRegistry(), api('/api/playbooks')]);
-    if (mine !== seq) return;   // 又切了一次页签，这一轮的回包作废
-    if (skillResult.status === 'fulfilled') { registry = skillResult.value; registryError = ''; }
-    else { registryError = apiErrText(skillResult.reason) || t('common.unknownError'); if (!Array.isArray(registry)) registry = null; }
-    if (playbookResult.status === 'fulfilled') {
-      const value = playbookResult.value;
-      playbooks = (value && Array.isArray(value.playbooks)) ? value.playbooks : [];
-      playbooksError = '';
-    } else { playbooksError = apiErrText(playbookResult.reason) || t('common.unknownError'); if (!Array.isArray(playbooks)) playbooks = null; }
-    renderSkills();
-    renderPlaybooks();   // 模板是本地的、上面已经画好：这里再画会把正在填的表单冲掉
+    await Promise.allSettled([reloadSkills(mine), reloadPlaybooks(mine)]);
   }
 
   return Object.freeze({ mount, open, renderAll });

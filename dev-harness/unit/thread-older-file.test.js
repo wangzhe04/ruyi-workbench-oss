@@ -23,6 +23,62 @@ async function round(id, said, { numbers = true } = {}) {
 async function thread(rounds, from = 1, options) { const { id } = await api.createSession({ title: 'x', cwd: root }); for (let n = from; n <= rounds; n += 1) await round(id, 'r' + n, options); await settle(); return id; }
 const copy = id => ENDS.map(end => [end, fs.readFileSync(at(id, end))]), putBack = async (id, files) => { await settle(); for (const [end, bytes] of files) fs.writeFileSync(at(id, end), bytes); };
 
+const wider = { title: 'later', permissionMode: 'auto', desktopTools: true, stewardWatch: true, stewardWatchNote: 'later',
+  engineRoute: { engine: 'openai', providerId: 'later', model: 'other' }, engineRouteScope: 'thread', threadEffort: 'high' };
+const choices = one => Object.fromEntries([...Object.keys(wider), 'titleSource', 'threadBrief', 'memoriesExplicit', 'memoryPins', 'memoryExclusions'].map(key => [key, one[key]]));
+const meta = async (id, { threadEffort, ...patch }) => { const update = api.__eval('updateSessionMeta'); if (threadEffort !== undefined) await update(id, { threadEffort }); return update(id, patch); };
+const live = api.__eval('withLiveChoices'), memories = api.__eval('threadWithMemoriesNow');
+test('a restored head replaces every live choice, including absent fields, while another thread keeps its own', async () => {
+  const other = await thread(1); await meta(other, wider);
+  for (const older of [{ permissionMode: 'plan', desktopTools: false, stewardWatch: false, engineRoute: { ...wider.engineRoute, model: 'old' }, threadEffort: '' }, {}]) {
+    const id = await thread(1);
+    await api.changeSessionHead(id, row => { Object.assign(row, older, { memoriesExplicit: true, memoryExclusions: [{ scope: 'global', id: 'away' }] }); delete row.titleSource; });
+    const old = copy(id), expected = choices(head(id));
+    await meta(id, wider);
+    await api.__eval('storeThreadMemories')(id, [{ act: 'auto' }, { act: 'give', entry: { scope: 'global', id: 'later' } }], root, []);
+    const late = await api.loadSession(id), changed = api.__eval('memoryWatch')(late);
+    assert.equal(late.memoryPins[0].id, 'later'); await round(id, 'r2'); await putBack(id, old);
+    const restored = await api.loadSession(id);
+    assert.deepEqual(choices(await memories(live(restored))), expected);
+    assert.equal(changed(), true);
+    assert.equal(api.__eval('stewardWatchOf')(late), older.stewardWatch);
+    assert.equal(live({ ...late }).stewardWatch, older.stewardWatch);
+    assert.deepEqual((await memories(late)).memoryExclusions, expected.memoryExclusions);
+    await api.saveSession(late); assert.deepEqual(choices(head(id)), expected);
+    await meta(id, { title: 'after', permissionMode: 'default' }); await api.saveSession(restored);
+    assert.deepEqual([head(id).title, head(id).permissionMode], ['after', 'default']);
+    assert.deepEqual(choices(live(await api.loadSession(other))), choices(head(other)));
+  }
+});
+
+test('a save can discover the replacement inside the queue and another waiting snapshot must follow it', async () => {
+  const id = await thread(1), old = copy(id), expected = choices(head(id));
+  await meta(id, wider); const a = await api.loadSession(id), b = await api.loadSession(id);
+  await round(id, 'r2'); await putBack(id, old);
+  await Promise.all([api.saveSession(a), api.saveSession(b, { threadEffort: 'high', threadMemory: true })]);
+  assert.deepEqual(choices(head(id)), expected);
+});
+
+test('the restored file can be ahead of a waiting writer but behind the last saved round', async () => {
+  const id = await thread(1), waiting = await api.loadSession(id);
+  await round(id, 'r2'); const old = copy(id), expected = choices(head(id));
+  await meta(id, wider); await round(id, 'r3'); await putBack(id, old);
+  await api.saveSession(waiting);
+  assert.deepEqual(choices(head(id)), expected);
+  assert.equal(head(id).turnSeq, 2);
+});
+
+test('a live patch stays live until the file goes back, then its deferred replay leaves the restored choices alone', async () => {
+  const id = await thread(1), old = copy(id), expected = choices(head(id)), settlers = api.__eval('turnSettlers');
+  await round(id, 'r2'); const gate = Promise.withResolvers(); settlers.set(id, { promise: gate.promise });
+  try {
+    await meta(id, wider);
+    assert.equal(live(await api.loadSession(id)).stewardWatch, true);
+    await putBack(id, old); await api.loadSession(id);
+  } finally { settlers.delete(id); gate.resolve(); await api.__eval('sessionMetaDeferChains').get(id); }
+  assert.deepEqual(choices(head(id)), expected);
+});
+
 test('an older file is put back: the next rounds reach the page and the model, each of them', async () => {
   const id = await thread(2), old = copy(id); for (let n = 3; n <= 9; n += 1) await round(id, 'r' + n); await putBack(id, old);
   assert.equal(await round(id, 'new1'), true, 'the model is asked with these words'); assert.equal(await round(id, 'new2'), true);
@@ -86,6 +142,19 @@ test('a round that is just being written is no older file either', async () => {
     async readSessionHeadText(one) { const text = await real.readSessionHeadText(one); if (begun && !had) { had = true; await until(() => mark() === 4); } return text; } });
   try { const goes = api.saveSession(now); await until(() => begun); await Promise.race([api.loadSession(id), new Promise(done => setTimeout(done, 500))]); assert.ok(had); assert.equal(mark(), 4); over = true; await goes; } finally { over = true; set(real); }
   await settle(); assert.equal(mark(), 4); assert.equal(words(id)[1], 'r1,r1!,r2,r2!,r3,r3!,r4');
+});
+
+test('a round that begins while the words before it are still being written is no older file: the live choices stay', async () => {
+  const id = await thread(2), chat = await api.loadSession(id), settlers = api.__eval('turnSettlers'), gate = Promise.withResolvers(), watch = api.__eval('stewardWatchOf');
+  const real = api.__eval('writeSessionHead'), set = api.__eval('(work => { writeSessionHead = work; })');
+  settlers.set(id, { promise: gate.promise });
+  try {
+    await meta(id, { stewardWatch: true }); assert.equal(head(id).stewardWatch, undefined, 'the head hears of it after the round');
+    set(async (...all) => { chat.turnSeq = 3; return real(...all); });      // the number that the next save will carry
+    try { await api.saveSession(chat); } finally { set(real); }
+    await api.loadSession(id); assert.equal(watch(head(id)), true, 'the file is the one that was written last');
+  } finally { settlers.delete(id); gate.resolve(); await api.__eval('sessionMetaDeferChains').get(id); }
+  assert.equal(head(id).stewardWatch, true);
 });
 
 test('a copy in memory that is older than the file still takes nothing back', async () => {

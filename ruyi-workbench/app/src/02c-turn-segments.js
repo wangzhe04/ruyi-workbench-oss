@@ -195,7 +195,7 @@ function createTurnSegmentBuilder() {
     if (evt.type === 'question_answer') {
       const segment = questionSegments.get(String(evt.questionId || evt.id || ''));
       if (segment) {
-        segment.status = evt.ok === false ? 'cancelled' : 'answered';
+        segment.status = evt.pendingDelivery ? 'unconfirmed' : evt.ok === false ? 'cancelled' : 'answered';
         if (evt.summary) segment.answerSummary = String(evt.summary).slice(0, 500);
         if (evt.to) segment.answeredTo = String(evt.to).slice(0, 80);   // 直接交给那个服务的回答:只记给了谁
       }

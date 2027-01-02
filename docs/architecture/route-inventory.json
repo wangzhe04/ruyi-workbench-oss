@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T13:33:34.088Z",
+  "generatedAt": "2027-01-02T02:17:14.526Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1929,6 +1929,7 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\agent-role-chinese-id.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\project-role-clamp.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -1955,6 +1956,7 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\agent-role-chinese-id.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\project-role-clamp.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -2050,6 +2052,8 @@
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\skills-with-a-sealed-file.test.js",
         "dev-harness\\unit\\small-window-acts.test.js"
       ]
@@ -2102,6 +2106,8 @@
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\skills-with-a-sealed-file.test.js",
         "dev-harness\\unit\\small-window-acts.test.js"
       ]
@@ -3231,6 +3237,7 @@
         "dev-harness\\checkpoint-coverage.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
@@ -4078,7 +4085,9 @@
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
-        "dev-harness\\unit\\component-start-while-busy.test.js"
+        "dev-harness\\unit\\component-start-while-busy.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js"
       ]
     },
     {
@@ -4142,7 +4151,9 @@
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
-        "dev-harness\\unit\\component-start-while-busy.test.js"
+        "dev-harness\\unit\\component-start-while-busy.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js"
       ]
     },
     {
@@ -5012,7 +5023,8 @@
       "domain": "13cf-talk-line.js",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\unit\\talk-line.test.js"
+        "dev-harness\\unit\\talk-line.test.js",
+        "dev-harness\\unit\\talk-recovery.test.js"
       ]
     },
     {
@@ -5135,6 +5147,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
@@ -5571,6 +5584,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
@@ -6109,6 +6123,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
         "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
@@ -6901,6 +6916,7 @@
       "domain": "intervention",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\claude-answer-restart.e2e.js",
         "dev-harness\\connector-questions.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
@@ -7023,6 +7039,7 @@
         "dev-harness\\steward-exempt-shell-send.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\thread-say.e2e.js",
+        "dev-harness\\unit\\desktop-sharing.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-request-addresses.test.js",
@@ -7916,6 +7933,8 @@
         "dev-harness\\thread-memory-given.browser.e2e.js",
         "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]

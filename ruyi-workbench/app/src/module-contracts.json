@@ -671,6 +671,7 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeEnvelopeWithMemory",
         "claudeFolderIsOurs",
         "claudeFolderRules",
         "claudeHandingOver",
@@ -716,6 +717,7 @@
         "decodeClaudeCliStream",
         "decodeClaudeCliText",
         "defaultConfig",
+        "desktopListing",
         "desktopMcpAutodetectWanted",
         "desktopMcpCacheMissed",
         "desktopMcpCacheOnlyDepth",
@@ -798,6 +800,7 @@
         "probeAgentCliLauncherAsync",
         "probeAgentCliLauncherRemembered",
         "probeAgentCliLauncherVerdictAsync",
+        "probeDesktopCandidates",
         "probeDesktopPython",
         "probeDesktopPythonAsync",
         "providerVisionHistoryBudgetBytes",
@@ -2051,6 +2054,7 @@
         "SESSION_BODY_WITNESS_MIN_CHARS",
         "SESSION_BRIEF_GIST_CHARS",
         "SESSION_BRIEF_TITLE_CHARS",
+        "SESSION_CHOICE_FIELDS",
         "SESSION_DELETE_SETTLE_TIMEOUT_MS",
         "SESSION_DELETE_TOMBSTONE_MAX",
         "SESSION_HEAD_READ_RETRIES",
@@ -2102,11 +2106,14 @@
         "appendIntervention",
         "appendMissionChangeRecord",
         "applyMissionUpdate",
+        "applySessionEngineChoice",
         "applySessionMetaPatch",
+        "applySessionSaveChoices",
         "applySessionTitleOverride",
         "archiveMissionContainer",
         "archiveMissionResult",
         "asResultObject",
+        "beforeRestoration",
         "bodyBackupStamp",
         "boundedChangeText",
         "bridgedWriteRelativePathArg",
@@ -2137,6 +2144,8 @@
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
         "completeMission",
+        "confirmNativeAnswer",
+        "conversationSpeaker",
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
@@ -2385,6 +2394,7 @@
         "rememberSessionRows",
         "removeSessionFiles",
         "removeSessionToolImages",
+        "reopenNativeAnswer",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
@@ -2392,6 +2402,8 @@
         "resolvePendingKeeps",
         "restoreLostSessions",
         "restorePreviousBody",
+        "restoreSessionChoices",
+        "restoredFile",
         "retireBodyBackup",
         "retireSessionV1Backup",
         "rewindSession",
@@ -2436,6 +2448,7 @@
         "sessionDiskWriteSeq",
         "sessionDiskWriteSeqOf",
         "sessionDisplayTitle",
+        "sessionFileRead",
         "sessionFileThere",
         "sessionFirstUserExcerpt",
         "sessionFullTextHeadWriteSeq",
@@ -2536,6 +2549,7 @@
         "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
+        "steerPrefix",
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
         "stopSessionForDeletion",
@@ -3026,6 +3040,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applyThreadMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "endThreadConsent",
           "kinds": [
             "call"
@@ -3048,6 +3069,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "permissionModeStricter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
           ]
@@ -4521,7 +4549,6 @@
         "findServerById",
         "firstStartWaits",
         "flushWorkbenchLogs",
-        "formatQuestionGuidance",
         "getBridgedClient",
         "getMcpClient",
         "hasPendingPermissionForSession",
@@ -4654,6 +4681,7 @@
         "turnOutcomePending",
         "turnSettlers",
         "validateBrowserTargetPatch",
+        "waitForTurnTools",
         "workbenchAuditJournal",
         "workbenchLogStream",
         "writeWorkbenchLogChunks"
@@ -5063,6 +5091,13 @@
           "symbol": "WorkDataJournals",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -7916,15 +7951,24 @@
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
         "filesOf",
+        "formatQuestionGuidance",
         "handOverWords",
         "maybeAutoCompactAgentSession",
         "noteAgentAutoCompactFailure",
         "replaceSessionObject",
+        "samePutIn",
         "settleWords",
         "tellWords",
         "unheardWords"
       ],
       "requires": [
+        {
+          "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
@@ -7935,6 +7979,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -8013,6 +8064,7 @@
         "PROVIDER_PRESETS",
         "activeOpenAiProvider",
         "agentCliAdapter",
+        "askNativeClaude",
         "asrAudioFormat",
         "asrChatContentText",
         "asrComponentWaits",
@@ -8322,6 +8374,13 @@
         {
           "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeEnvelopeWithMemory",
           "kinds": [
             "call"
           ]
@@ -8721,13 +8780,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "formatQuestionGuidance",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "hasPendingPermissionForSession",
           "kinds": [
             "call"
@@ -8976,6 +9028,13 @@
         {
           "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-cli-turn-prep.js",
+          "symbol": "formatQuestionGuidance",
           "kinds": [
             "call"
           ]
@@ -11259,6 +11318,13 @@
           "symbol": "WorkDataStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -13587,6 +13653,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeEnvelopeWithMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "claudeFolderRules",
           "kinds": [
             "call"
@@ -13861,6 +13934,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -16840,6 +16920,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "folderSilent",
           "kinds": [
             "call"
@@ -16918,6 +17005,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -19030,6 +19124,7 @@
         "rehydrateObservation",
         "rememberObservationSnapshot",
         "renderSessionNotesMarkdown",
+        "resetTurnWakes",
         "resolveCompactionProvider",
         "resolveContextWindow",
         "resolveSummaryCallPolicy",
@@ -19071,12 +19166,17 @@
         "summaryPromptIsEnglish",
         "summaryPromptWithGuidance",
         "summaryProse",
+        "summaryProvenance",
         "summaryRegexEscape",
         "summaryRequestBuilders",
         "summarySectionLocations",
         "summarySingleShotCap",
         "summarySingleShotReserveTokens",
         "summarySourceText",
+        "summarySpeakerLabel",
+        "summarySpeakerNote",
+        "summarySpeakerText",
+        "summaryStewardTaskRule",
         "summaryStopSignal",
         "summaryStoppedResult",
         "summaryTaskEvidenceDirective",
@@ -19520,6 +19620,14 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "conversationSpeaker",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "createSession",
           "kinds": [
             "call"
@@ -19668,6 +19776,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -20420,6 +20535,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "bumpMissionChangeSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "confirmNativeAnswer",
           "kinds": [
             "call"
           ]
@@ -27162,6 +27284,7 @@
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
+        "skillListing",
         "startErrorNextText",
         "startMcp",
         "startServer",
@@ -27721,13 +27844,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "awaitDesktopMcpKnown",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "beginBootCliPathProbes",
           "kinds": [
             "call"
@@ -27750,6 +27866,13 @@
         {
           "provider": "01-config.js",
           "symbol": "contentTypeFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "desktopListing",
           "kinds": [
             "call"
           ]
@@ -28527,6 +28650,20 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "buildOpsMetrics",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesForListing",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesUpgradable",
           "kinds": [
             "call"
           ]
@@ -29655,6 +29792,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeEnvelopeWithMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "claudeKeepsConnector",
           "kinds": [
             "call"
@@ -29663,6 +29807,13 @@
         {
           "provider": "01-config.js",
           "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "desktopListing",
           "kinds": [
             "call"
           ]
@@ -29775,6 +29926,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "steerPrefix",
           "kinds": [
             "call"
           ]
@@ -30303,6 +30461,7 @@
         "composerDraftStore",
         "composerDrafts",
         "decideIntervention",
+        "deliverQuestionDecision",
         "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
@@ -33581,7 +33740,6 @@
         "stewardCreateThreadSession",
         "stewardDelegationSteps",
         "stewardDeriveThreadCwd",
-        "stewardEnrichInboxRows",
         "stewardErrorDetail",
         "stewardExemptPendingSummary",
         "stewardImplQuickAsk",
@@ -33608,7 +33766,6 @@
         "stewardNotHandedOver",
         "stewardPendingExecutionSummary",
         "stewardPendingRecord",
-        "stewardQuickClose",
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
@@ -33617,11 +33774,13 @@
         "stewardResolveAnswerBasis",
         "stewardResolveThreadCwd",
         "stewardSkillWorkspace",
+        "stewardStartGuard",
+        "stewardTargetStopped",
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
         "stewardThreadStandsStill",
         "stewardTriggerOf",
-        "stewardTurnOnlyLooked",
+        "stewardTurnChanged",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
         "stewardUserDirected",
@@ -33632,13 +33791,6 @@
         "threadRelationsIndex"
       ],
       "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "ActivityHooks",
-          "kinds": [
-            "read"
-          ]
-        },
         {
           "provider": "00-boot.js",
           "symbol": "dataRoot",
@@ -33886,13 +34038,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "turnEffectsApplied",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
           "kinds": [
             "call"
@@ -34096,13 +34241,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_DELIVERABLE_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_EXCERPT_CHARS",
           "kinds": [
             "read"
@@ -34111,13 +34249,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_INPUT_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_QUICK_ANSWER_CHARS",
           "kinds": [
             "read"
           ]
@@ -34432,6 +34563,13 @@
         },
         {
           "provider": "10-context-governance.js",
+          "symbol": "agentWakeSuppressed",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
           "symbol": "runSessionTurn",
           "kinds": [
             "call"
@@ -34454,13 +34592,6 @@
         {
           "provider": "13-http-router.js",
           "symbol": "sessionSkillRecords",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13aa-steward-delivery.js",
-          "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
           ]
@@ -34923,13 +35054,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardToolCallVerdict",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnAssistantText",
           "kinds": [
             "call"
           ]
@@ -36941,13 +37065,6 @@
         },
         {
           "provider": "13k-steward-threads.js",
-          "symbol": "stewardEnrichInboxRows",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
           "symbol": "stewardImplQuickAsk",
           "kinds": [
             "read"
@@ -37028,13 +37145,6 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardImplThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardQuickClose",
           "kinds": [
             "read"
           ]
@@ -37599,6 +37709,7 @@
         "stewardArbiterStarveThresholdMs",
         "stewardArbiterStarvedHead",
         "stewardArbiterState",
+        "stewardArbiterUserTurn",
         "stewardArbiterWait",
         "stewardArbiterWaitSignature",
         "stewardArbiterWaits",
@@ -43014,6 +43125,7 @@
         "stewardEntriesCurrent",
         "stewardEntriesForThread",
         "stewardEntryVersion",
+        "stewardGiftMark",
         "stewardImplThreadMemories",
         "stewardImplThreadMemorySet",
         "stewardKnowsFor",
@@ -43023,6 +43135,7 @@
         "stewardMemoriesWithMessage",
         "stewardMemoryChoices",
         "stewardMemoryFreely",
+        "stewardMemoryGifts",
         "stewardMemoryNeedsPerson",
         "stewardMemoryNoLonger",
         "stewardMemorySkipped",
@@ -43034,6 +43147,7 @@
         "stewardThreadToRemember",
         "stewardVersionMark",
         "storeThreadMemories",
+        "takeBackStewardMemory",
         "threadForMemory",
         "threadMemoryAnswer",
         "threadMemoryChangeRoute",
@@ -43174,6 +43288,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryGiven",
           "kinds": [
             "call"
           ]
@@ -43671,6 +43792,13 @@
         },
         {
           "provider": "13k-steward-threads.js",
+          "symbol": "stewardThreadDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
           "symbol": "stewardUserDirected",
           "kinds": [
             "call"
@@ -44046,6 +44174,185 @@
         {
           "provider": "13k1-thread-memory.js",
           "symbol": "stewardEntriesForThread",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13k3-steward-inbox-rows.js",
+      "layer": "unclassified",
+      "provides": [
+        "stewardEnrichInboxRows",
+        "stewardQuickClose",
+        "stewardTurnOnlyLooked"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readInterventions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DELIVERABLE_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_QUICK_ANSWER_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_QUICK_KIND",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeBlock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardWatchedThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13aa-steward-delivery.js",
+          "symbol": "stewardProducedFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardQuickClosed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardExemptPendingSummary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardPendingExecutionSummary",
           "kinds": [
             "call"
           ]
@@ -46837,6 +47144,27 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpClientFingerprints",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpClients",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpEntryFingerprint",
           "kinds": [
             "call"
           ]
