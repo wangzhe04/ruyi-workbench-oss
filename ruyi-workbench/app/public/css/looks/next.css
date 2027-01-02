@@ -1348,6 +1348,9 @@
 :root[data-look="next"] .tool-pane .memory-card-actions { margin: 0 -8px; padding: 0; border: 0; gap: 0; }
 :root[data-look="next"] .tool-pane .memory-card-actions button { min-height: 32px; padding: 0 8px; border: 0; background: none; font-size: var(--fs-xs); color: var(--muted); }
 :root[data-look="next"] .tool-pane .memory-card-actions button:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .tool-pane #tab-memory.is-none > :is(.memory-toolbox-head, .memory-overview, .memory-toolbar, .memory-folder-panel.is-plain), :root[data-look="next"] .tool-pane .memory-toolbox.is-none .thread-memory-note.is-nothing { display: none; }
+:root[data-look="next"] .tool-pane #tab-memory.is-none .memory-empty { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 0; padding: 4px 0; border: 0; }
+:root[data-look="next"] .tool-pane #tab-memory.is-none .memory-empty > p { max-width: none; text-align: left; flex: 1 1 200px; margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 :root[data-look="next"] .tool-pane .memory-empty { min-height: 0; padding: 12px 0; border: 0; align-items: flex-start; text-align: left; }
 
 /* ==== 8a the steward's four pages: the same column, the same line above it (js/look-steward.js) ==== */
@@ -1435,6 +1438,7 @@
 :root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-memory-expired { border: 0; background: none; padding: 0; }
 :root[data-look="next"] .look-his-body #cfgStewardGroupMemory > .steward-settings-row { margin: 8px -8px 0; }
 :root[data-look="next"] .look-his-body > #cfgStewardGroupMemory > .prov-hint { display: block; margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
+:root[data-look="next"] #cfgStewardGroupMemory.is-none > :is(.prov-hint, .steward-settings-row) { display: none; }
 :root[data-look="next"] .look-his-body .steward-settings-filter { flex: 1 1 130px; min-width: 0; margin: 0; }
 :root[data-look="next"] .look-his-body .steward-settings-filter > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-look="next"] .look-his-body .steward-settings-filter > :is(select, input) { width: 100%; min-height: 32px; height: 32px; padding: 0 8px; font-size: var(--fs-xs); }

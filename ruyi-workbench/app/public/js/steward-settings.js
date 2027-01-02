@@ -949,6 +949,7 @@ export function createStewardSettingsDomain({
       panel.appendChild(group);
     }
     if (!any) panel.appendChild(el('p', 'steward-memory-empty', t('settings.steward.memory.empty')));
+    panel.closest('.steward-settings-group')?.classList.toggle('is-none', !any);   // nothing to export, to clear or to explain (the new look)
   }
 
   async function loadMemory() {

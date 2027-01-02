@@ -121,7 +121,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     const list = el('ul', 'thread-memory-list'); list.append(...rows.map(row => line(row)), ...off.map(row => line(row, true)));
     const more = long ? button('thread-memory-link thread-memory-all', t(all ? 'threadMemory.showFew' : 'threadMemory.showAll', { count: total }), () => { all = !all; wants = '.thread-memory-all'; draw(); }) : null; more?.setAttribute('aria-expanded', String(all));
     const note = view.mode === 'off' ? 'threadMemory.offNote' : view.mode === 'fixed' ? 'threadMemory.fixedNote' : !view.rows.length ? 'threadMemory.emptyNote' : view.lookedUp ? 'threadMemory.moreNote' : '';
-    body.replaceChildren(head, ...(adding && view.mode !== 'off' ? [chooser()] : []), ...(list.children.length ? [list] : []), ...(more ? [more] : []), ...(note ? [el('p', 'thread-memory-note', t(note))] : []), ...(view.stillKnows ? [el('p', 'thread-memory-note thread-memory-still-knows', t('threadMemory.stillKnows'))] : []));
+    body.replaceChildren(head, ...(adding && view.mode !== 'off' ? [chooser()] : []), ...(list.children.length ? [list] : []), ...(more ? [more] : []), ...(note ? [el('p', 'thread-memory-note' + (note === 'threadMemory.emptyNote' ? ' is-nothing' : ''), t(note))] : []), ...(view.stillKnows ? [el('p', 'thread-memory-note thread-memory-still-knows', t('threadMemory.stillKnows'))] : []));
     const choosing = scrolled && body.querySelector('.thread-memory-choices'); if (choosing) choosing.scrollTop = scrolled;
     const next = free && !busy && host.querySelector(wants || held || 'input:not(*)'); if (!busy) wants = '';
     if (next) { next.focus({ preventScroll: true }); if (typing && next.matches('input')) next.setSelectionRange(...typing); }

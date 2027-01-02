@@ -123,6 +123,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     item(shared && projects.length, 'memory.project.switch', () => choose(summary, now, shown));
     item(noteCount(project), 'memory.project.clear', () => clearProject(project, shown), 'mini danger');
     lasting.append(projectHeading(project, now.folder), menu);
+    lasting.classList.toggle('is-plain', !noteCount(project) && !shared && !projects.length);   // nothing in it and nothing to join it with: the empty library does not show it
     if (restore) summary.focus();
     if (!below || !projects.length) return;
     const list = el('details', 'memory-other-projects');
