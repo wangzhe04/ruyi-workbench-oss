@@ -132,7 +132,8 @@ describe('createQuietCard:用户在演示时', () => {
     class Balloon { constructor(title) { shown.push(title); } }
     Balloon.permission = 'granted';
     let presenting = true;
-    const card = createQuietCard({ state: { currentSession: null }, now: () => 1000000, notifySettingsOf: () => ({ enabled: true }), notificationApi: Balloon, presentingOf: () => presenting });
+    const noon = new Date(2027, 0, 1, 12).getTime();   // noon where this computer is: with notices on, the cards of the night (22:00 to 08:00) wait
+    const card = createQuietCard({ state: { currentSession: null }, now: () => noon, notifySettingsOf: () => ({ enabled: true }), notificationApi: Balloon, presentingOf: () => presenting });
     card.onFrame(notice());
     assert.deepEqual([card.cardCount(), shown.length], [1, 0]);
     presenting = false;
