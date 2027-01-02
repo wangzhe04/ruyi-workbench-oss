@@ -63,6 +63,25 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     await fx.escape();
     ok(await until(`document.activeElement.matches('${files}') && !document.querySelector('${line(SCAN)} .look-asked')`), 'Escape again shuts the request and returns to the button of the row');
 
+    const stands = async at => {
+      const places = await piece(`const feed = $('stewardFeed').getBoundingClientRect(), last = document.createElement('div');
+        last.className = 'steward-msg steward-msg-ruyi'; last.innerHTML = '<span class="steward-avslot"></span><div class="steward-say">An answer of his that is no report</div>'; $('stewardFeed').append(last);
+        const all = [...document.querySelectorAll('#stewardFeed .steward-avslot')].map(slot => {
+          const row = slot.closest('.steward-msg'), word = (row.querySelector('.look-return-title span') || row.querySelector('.steward-say')).getBoundingClientRect(), face = (slot.firstElementChild || slot).getBoundingClientRect();
+          return { report: !!row.querySelector('.look-return'), left: Math.round(face.left - feed.left), between: Math.round(word.left - face.right), size: Math.round(face.width) };
+        });
+        last.remove(); return all;`);
+      ok(places.some(p => p.report) && places.some(p => !p.report) && places.every(p => p.left >= 0 && p.between >= 4 && p.size >= 28), at + ' the figure stands beside the first words, whole and clear of them ' + JSON.stringify(places));
+    };
+    for (const width of [1600, 1366, 1300, 1279, 1180, 900, 760, 375, 1280]) {
+      await fx.resize(width, 900); await sleep(300);
+      await stands(width);
+    }
+    await press(line(SCAN) + ' .look-return-name');   // a thread beside leaves him the smallest margin
+    ok(await until(`document.documentElement.hasAttribute('data-beside') && window.state.currentSession?.id === '${ids[SCAN]}'`), 'The thread stands beside at 1280');
+    await sleep(400); await stands('1280 beside a thread'); await fx.escape();
+    ok(await until(`!document.documentElement.hasAttribute('data-beside')`), 'Escape puts it away');
+
     for (const [locale, words] of [['zh-CN', zh], ['en-US', en]]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => true)`);
       await waitForPictures();
