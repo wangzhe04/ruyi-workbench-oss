@@ -20,7 +20,7 @@ const suite=createRunner('HYPERLINK LOCAL EDITS BROWSER'),{ok}=suite;
       throw Error('Usage: node dev-harness/live/hyperlink-edits.browser.js <absolute-test-registry> <source-id> <audition-id> <applied-id> <reverted-id> [patch-id]');
     }
     fx=await startBrowserFixture({ok,prefix:'ruyi-hl-edits-',
-      config:{stewardEnabledV1:false,uiMode:'pro',permissionMode:'acceptEdits',autoImportMcpServers:false,toolbox:{autoDiscover:true}},
+      config:{newLook:false,stewardEnabledV1:false,uiMode:'pro',permissionMode:'acceptEdits',autoImportMcpServers:false,toolbox:{autoDiscover:true}},
       serverEnv:{RUYI_TOOLBOX_HOME:registry,RUYI_TOOLBOX_COMPONENTS_DIR:path.join(registry,'components')},
       beforeServe(f){
         const result=execFileSync(process.execPath,[path.join(__dirname,'hyperlink-seed.js'),f.home,f.work,registry,...jobs],

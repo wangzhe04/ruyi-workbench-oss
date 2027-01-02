@@ -122,5 +122,11 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
   const tokens = tokensFor(css, { 'data-theme': 'light', 'data-look': 'next', 'data-density': 'comfortable' });
   ok(Number.parseFloat(tokens['--tap-min']) >= 32, `5 what one presses is at least 32 pixels high (${tokens['--tap-min']})`);
   ok(/@container frame \(max-width: 760px\)/.test(next), '5 it knows windows as narrow as a phone');
+
+  /* ═════ 6 the tests ═════ */
+  // lib/browser-fixture.js asks each test which look it stands on, but only when it runs: one that only the package acceptance starts was found half an hour into it.
+  const from = (dir, out = []) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const at = path.join(dir, e.name); if (e.isDirectory()) { if (!/^(?:lib|node_modules|\..*)$/.test(e.name)) from(at, out); } else if (/\.c?js$/.test(e.name)) out.push(at); } return out; };
+  const starts = from(__dirname).filter(file => /\bstartBrowserFixture\(/.test(fs.readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, ''))), silent = starts.filter(file => !/\bnewLook\b/.test(fs.readFileSync(file, 'utf8')));
+  ok(starts.length > 50 && !silent.length, `6 every test that opens the page says on which look it stands, also those outside of the suite (${starts.length})${silent.length ? ' → silent: ' + silent.map(file => path.relative(__dirname, file)).join(', ') : ''}`);
   t.done();
 })().catch(error => { t.fail('fatal: ' + (error && error.stack || error)); t.done(); });

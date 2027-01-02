@@ -80,7 +80,7 @@ async function main() {
   const rows = corpus();
   check(mixedCorpus.cases.every(row=>(row.secrets||[row.secret]).every(secret=>(mixedCorpus.prose||mixedCorpus.sample).includes(secret))), 'every independent mixed entity is actually present in the natural input fixture');
   fx = await startBrowserFixture({ prefix: 'ruyi-browser-input-proof-', ok: check,
-    config: { stewardEnabledV1: false, schedulerEnabledV1: false, importAgentInstructions: false, permissionMode: 'acceptEdits', toolLoadingMode: 'full', bridgeExternalToolsToProvider: false, runtimeOptimizationShadowV1: false, contextAutoCompactEnabled: false, memoryAutoProposeEnabled: false, missionAutoContinue: false },
+    config: { newLook: true, stewardEnabledV1: false, schedulerEnabledV1: false, importAgentInstructions: false, permissionMode: 'acceptEdits', toolLoadingMode: 'full', bridgeExternalToolsToProvider: false, runtimeOptimizationShadowV1: false, contextAutoCompactEnabled: false, memoryAutoProposeEnabled: false, missionAutoContinue: false },
     prepare: async ({ work }) => {
       fs.writeFileSync(path.join(work, 'browser-source.json'), JSON.stringify({ email: TOOL_EMAIL, password: 'SYNTHETIC-TOOL-PASSWORD-ONLY' }));
       fs.writeFileSync(path.join(work, 'browser-mixed-source.txt'), (mixedCorpus.prose || mixedCorpus.sample) + '\nBrowser tool contact: ' + TOOL_EMAIL);
@@ -122,6 +122,8 @@ async function main() {
   await fx.setLens('classic');
   const settings = await fx.request('GET', '/api/privacy/settings');
   check(settings.json.catalog.length === CATALOG_COUNT && settings.json.catalog.every(rule => rows.some(row => row.id === rule.id)), 'static 46-rule tier table covers the actual executable catalog');
+  // The new look, which is what people get: a new task is an empty page without a thread until the first words are sent.
+  const freshPage = before => `(window.state.currentSession?.id || "")!==${JSON.stringify(before || 'none')} && !window.state.streaming && !document.querySelector("#promptInput").disabled && !document.querySelector("#promptInput").value ? 1 : null`;
   async function sendGroup(mode, technical, steward = false, draft = false) {
     const label = (steward ? 'steward-' : '') + mode + '-' + String(technical);
     const encryption = mode !== 'off' || (await fx.request('GET','/api/privacy/settings')).json.encryption === true;
@@ -131,7 +133,7 @@ async function main() {
     if (!steward) {
       const previous = await fx.evaluate('window.state.currentSession?.id || ""');
       await fx.evaluate('document.querySelector("#newSessionBtn").click();true');
-      if (!await fx.waitForEval(`window.state.currentSession?.id && window.state.currentSession.id!==${JSON.stringify(previous)} && !window.state.streaming ? 1 : null`)) throw Error('new_session_' + label);
+      if (!await fx.waitForEval(freshPage(previous))) throw Error('new_session_' + label);
     }
     if (draft) {
       await fx.evaluate('document.querySelector("#openSettingsBtn").click();document.querySelector("[data-stab=security]").click();true');
@@ -182,7 +184,7 @@ async function main() {
     if (changed.status !== 200) throw Error('mixed_settings'); livePolicy={mode,technical};
     const prior=await fx.evaluate('window.state.currentSession?.id || ""');
     await fx.evaluate('document.querySelector("#newSessionBtn").click();true');
-    if(!await fx.waitForEval(`window.state.currentSession?.id && window.state.currentSession.id!==${JSON.stringify(prior)} && !window.state.streaming ? 1 : null`))throw Error('mixed_session');
+    if(!await fx.waitForEval(freshPage(prior)))throw Error('mixed_session');
     const prompt='BROWSER_INPUT_BEGIN_'+label+'\n'+(selectedCorpus.prose||selectedCorpus.sample)+'\nBROWSER_INPUT_END_'+label;
     const group=active={label,mode,technical,mixed:true,second:kind==='second',third:kind==='third',toolLoop:true,requests:[],done:false};
     await fx.evaluate(`(() => {const input=document.querySelector('#promptInput');input.value=${JSON.stringify(prompt)};input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#sendBtn').click();return true;})()`); report.domSends++;

@@ -45,7 +45,7 @@ async function captureShortlist(fx,screenshot) {
     }
     fx=await startBrowserFixture({
       ok,prefix:'ruyi-hl-set-',
-      config:{stewardEnabledV1:false,uiMode:'pro',permissionMode:'acceptEdits',
+      config:{newLook:false,stewardEnabledV1:false,uiMode:'pro',permissionMode:'acceptEdits',
         autoImportMcpServers:false,toolbox:{autoDiscover:true}},
       serverEnv:{RUYI_TOOLBOX_HOME:registry,RUYI_TOOLBOX_COMPONENTS_DIR:path.join(registry,'components')},
       async prepare(f) {
