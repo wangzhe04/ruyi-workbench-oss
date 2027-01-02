@@ -897,7 +897,7 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
-    try { const result = deliver(answer); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
+    try { const result = deliver(answer, opts); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
     if (!accepted) return false;
     clearTimeout(entry.timer);
     // 75b: decideIntervention owns the authoritative CAS row. It asks delivery to keep the registry entry

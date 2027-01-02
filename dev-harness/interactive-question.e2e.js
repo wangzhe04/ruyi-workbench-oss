@@ -182,7 +182,10 @@ function startProvider(captures) {
     const sessionId = (claude.events.find(e => e.type === 'session') || {}).session?.id;
     const claudeAsk = claude.events.find(e => e.type === 'ask_user');
     ok(!!claudeAsk && Array.isArray(claudeAsk.questions), 'Claude question is emitted to the UI stream');
-    ok(claude.answer?.status === 200 && claude.answer?.json?.delivered === true, 'Claude answer endpoint confirms actual delivery');
+    // Claude Code takes the answer over its input. That it was written there is no proof that its model has it: that is said when the model has gone on with it.
+    ok(claude.answer?.status === 200 && claude.answer?.json?.pendingDelivery === true && claude.answer.json.delivered === false, 'Claude answer endpoint takes the answer and says that it is on its way');
+    const told = claude.events.filter(e => e.type === 'question_answer' && e.questionId === claudeAsk.questionId);
+    ok(told.length === 2 && told[0].pendingDelivery === true && !told[1].pendingDelivery && /React/.test(told[1].summary), 'Claude answer is confirmed once the model has gone on with it');
     ok(claude.events.some(e => e.type === 'question_answer' && e.questionId === claudeAsk.questionId && e.ok === true),
       'Claude emits the answered semantic state before continuing');
     ok(claude.events.filter(e => e.type === 'assistant_delta').map(e => String(e.text || '')).join('').includes('React'), 'Claude continues with the selected answer');
@@ -234,7 +237,7 @@ function startProvider(captures) {
       && app.includes('promptQueue.isSettled(qid)')
       && app.includes('// 同一条又来一次（重放／对账）：只补字段，不重排、不重弹。'),
       'duplicate question events reuse the queued/open prompt without auto-cancelling it');
-    ok(app.includes("if (!r?.ok || !r.delivered) throw new Error('answer was not delivered')"), 'UI closes the modal only after delivery acknowledgement');
+    ok(app.includes("if (!r?.ok || !(r.delivered || r.pendingDelivery)) throw new Error('answer was not delivered')"), 'UI closes the modal only after the answer was taken');
     ok(app.includes("selectedOptionIds: selected.map(option => option.id)") && app.includes("otherText: text"),
       'UI sends stable selected ids and a separate custom-answer field');
     ok(app.includes("el('section', 'ask-context')") && app.includes('evt.context'), 'classic question UI renders the carried background context');

@@ -259,8 +259,8 @@ function claudePutIn(again = []) {
     spoke ||= said;
     for (const word of words) {
       if (word.state === 'read' || !word.at) continue;
-      // Some versions omit message ids and request boundaries. A further part might still belong to the question.
-      if (word.beforeAnswer === request && !request.id && said) word.state = 'maybe';
+      // Some versions omit message ids and request boundaries. A further part might still belong to the question: only an end of its own tells.
+      if (word.beforeAnswer === request && !request.id && said) Object.assign(word, { state: 'maybe', replied: true });
       if (word.beforeAnswer === request || (request.made || request.seen) < word.at) continue;
       if (said && word.row?.nativeQuestionId) word.replied = true;
       word.state = said && (request.first || request.after) - word.at >= CLAUDE_TAKES_MS ? 'read' : 'maybe';

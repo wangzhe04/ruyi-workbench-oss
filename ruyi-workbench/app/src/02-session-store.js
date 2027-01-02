@@ -4108,7 +4108,12 @@ function noteOthersInFolder(summary, folder, workingDir) {
 
 // 插话的标记。unheard:true 是引擎没有读到;'maybe' 是给过程序、不知道模型读到没有(05a claudePutIn)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用;heardMaybe:那之前就可能给过一次。
 const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { const maybe = row.unheard === 'maybe'; delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) { row.heardIn = turnSeq; if (maybe) row.heardMaybe = true; } } };
-const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; } };
+const wordsWereNotRead = (rows, messages) => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; reopenNativeAnswer(row, messages); } };
+// The card of the question it answers stands in an earlier answer (10b finishNativeAnswers).
+function reopenNativeAnswer(row, messages) {
+  const card = row.nativeQuestionId && messages.flatMap(m => m?.role === 'assistant' && Array.isArray(m.segments) ? m.segments : []).find(part => part?.type === 'question' && part.questionId === row.nativeQuestionId);
+  if (card) { card.status = 'unconfirmed'; delete card.answerSummary; }
+}
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
 const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
@@ -7982,7 +7987,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。一起撤掉的回合里只要有一个动过手,或没留下回答(不知道做到哪里),
   // 就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
   const gone = messages.slice(cutIndex), answers = gone.filter(m => m?.role === 'assistant'), answered = new Set(answers.map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq)));
-  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))));
+  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))), session.messages);
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];

@@ -2394,6 +2394,7 @@
         "rememberSessionRows",
         "removeSessionFiles",
         "removeSessionToolImages",
+        "reopenNativeAnswer",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",

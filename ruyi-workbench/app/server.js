@@ -17377,7 +17377,12 @@ function noteOthersInFolder(summary, folder, workingDir) {
 
 // 插话的标记。unheard:true 是引擎没有读到;'maybe' 是给过程序、不知道模型读到没有(05a claudePutIn)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用;heardMaybe:那之前就可能给过一次。
 const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { const maybe = row.unheard === 'maybe'; delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) { row.heardIn = turnSeq; if (maybe) row.heardMaybe = true; } } };
-const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; } };
+const wordsWereNotRead = (rows, messages) => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; reopenNativeAnswer(row, messages); } };
+// The card of the question it answers stands in an earlier answer (10b finishNativeAnswers).
+function reopenNativeAnswer(row, messages) {
+  const card = row.nativeQuestionId && messages.flatMap(m => m?.role === 'assistant' && Array.isArray(m.segments) ? m.segments : []).find(part => part?.type === 'question' && part.questionId === row.nativeQuestionId);
+  if (card) { card.status = 'unconfirmed'; delete card.answerSummary; }
+}
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
 const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
@@ -21251,7 +21256,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。一起撤掉的回合里只要有一个动过手,或没留下回答(不知道做到哪里),
   // 就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
   const gone = messages.slice(cutIndex), answers = gone.filter(m => m?.role === 'assistant'), answered = new Set(answers.map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq)));
-  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))));
+  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))), session.messages);
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
@@ -29678,7 +29683,7 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
-    try { const result = deliver(answer); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
+    try { const result = deliver(answer, opts); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
     if (!accepted) return false;
     clearTimeout(entry.timer);
     // 75b: decideIntervention owns the authoritative CAS row. It asks delivery to keep the registry entry
@@ -50127,8 +50132,8 @@ function claudePutIn(again = []) {
     spoke ||= said;
     for (const word of words) {
       if (word.state === 'read' || !word.at) continue;
-      // Some versions omit message ids and request boundaries. A further part might still belong to the question.
-      if (word.beforeAnswer === request && !request.id && said) word.state = 'maybe';
+      // Some versions omit message ids and request boundaries. A further part might still belong to the question: only an end of its own tells.
+      if (word.beforeAnswer === request && !request.id && said) Object.assign(word, { state: 'maybe', replied: true });
       if (word.beforeAnswer === request || (request.made || request.seen) < word.at) continue;
       if (said && word.row?.nativeQuestionId) word.replied = true;
       word.state = said && (request.first || request.after) - word.at >= CLAUDE_TAKES_MS ? 'read' : 'maybe';
@@ -50380,13 +50385,13 @@ function askNativeClaude(reg, ev, timeout, context, memory) {
   const { session, onEvent } = reg;
   let refreshed = false;
   const before = async () => { refreshed = await memory.refresh().then(() => true, () => false); };
-  const deliver = answer => {
+  const deliver = (answer, { bySteward } = {}) => {
     if (activeChildren.get(session.id) !== reg || reg.state !== 'running' || reg.exited) return false;
     const guidance = formatQuestionGuidance(answer), news = refreshed && answer.ok !== false ? memory.newsNow() : null;
     const sent = writeToChild(session.id, buildUserEnvelope([guidance, news?.text].filter(Boolean).join('\n\n')));
     if (sent) news?.told();
     if (answer.ok === false) return sent;   // timeout or cancellation
-    const row = { role: 'user', content: answer.content, nativeQuestionId: id, steered: true, turnSeq: session.turnSeq, createdAt: nowIso() };
+    const row = { role: 'user', content: answer.content, nativeQuestionId: id, ...(bySteward ? { meta: { origin: 'steward' } } : {}), steered: true, turnSeq: session.turnSeq, createdAt: nowIso() };   // his word, and not the person's
     session.messages.push(row);
     if (sent) reg.putIn(row, id, buildUserEnvelope(guidance)); else row.unheard = true;
     return { pendingDelivery: saveSession(session).catch(() => {}) };   // the turn saves again at its end
@@ -115224,10 +115229,10 @@ function permissionAgreedBy(command, source) {
   if (source === 'permission_mode_change') return 'mode';
   return command.consent === 'thread' ? 'thread' : 'card';
 }
-function deliverQuestionDecision(entry, answer) {
+function deliverQuestionDecision(entry, answer, source) {
   entry.commandApplying = true;
   clearTimeout(entry.timer);
-  const accepted = entry.deliver(answer, { skipInterventionSettle: true, preserveRegistry: true });
+  const accepted = entry.deliver(answer, { skipInterventionSettle: true, preserveRegistry: true, bySteward: source === 'steward' || source === 'steward_relay' });
   if (entry.pendingDelivery) return entry.pendingDelivery.then(() => ({ ok: true, delivered: false, pendingDelivery: true }));
   return { ok: accepted !== false, delivered: accepted !== false, reason: accepted === false ? 'delivery_failed' : '' };
 }
@@ -115445,7 +115450,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
-    if (type === 'question') return deliverQuestionDecision(runtimeEntry, normalizedAnswer);
+    if (type === 'question') return deliverQuestionDecision(runtimeEntry, normalizedAnswer, source);
     if (type === 'plan') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);

@@ -80,12 +80,12 @@ const question = { row: { type: 'assistant', message: { id: 'q1', model: 'claude
 ] } } };
 const decision = async id => (await app.__eval('readInterventions')(id)).find(iv => iv.type === 'question');
 const card = out => out.session.messages.flatMap(m => m.segments || []).find(s => s.type === 'question');
-async function answerNative(rest) {
+async function answerNative(rest, by, asks = question) {
   let receipt, pending, saved;
-  const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, question, { mark: 'asked' }, { wait: 'go' }, { has: 2 }, ...rest]], async id => {
+  const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, asks, { mark: 'asked' }, { wait: 'go' }, { has: 2 }, ...rest]], async id => {
     await reached('asked', id);
     const { id: interventionId } = await decision(id);
-    const submit = () => app.__eval('decideIntervention')({ missionId: id, interventionId, source: 'legacy_question', contractRequest: false,
+    const submit = () => app.__eval('decideIntervention')({ missionId: id, interventionId, source: 'legacy_question', contractRequest: false, ...by,
       payload: { action: 'answer', normalizedAnswer: { ok: true, content: 'Which colour?: Blue', answers: [] } } });
     receipt = await submit(); assert.equal((await submit()).status, 409);
     pending = await decision(id); saved = await app.loadSession(id); later(5000);
@@ -122,12 +122,35 @@ test('native question: a request without a response is uncertain even on a clean
   const out = await answerNative([{ did: ['call1'] }, { asks: 1 }, { begins: 'm2' }, { result: 'Finished' }, { ends: 1 }]);
   assert.equal(card(out).status, 'unconfirmed'); assert.deepEqual(rows(out.session), [['Which colour?: Blue', 'maybe']]);
 });
+test('native question: a version that names neither its messages nor its requests: a good end confirms the answer, a crash does not', async () => {
+  const bare = { row: { ...question.row, message: { ...question.row.message, id: undefined } } }, goesOn = { row: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Blue it is.' }] } } };
+  for (const [rest, end] of [[[{ result: 'Blue it is.' }, { ends: 1 }], 'answered'], [[{ dies: {} }], 'unconfirmed']]) {
+    const out = await answerNative([goesOn, ...rest], undefined, bare);
+    assert.equal(card(out).status, end); assert.deepEqual(rows(out.session), [['Which colour?: Blue', end === 'answered' ? undefined : 'maybe']]);
+  }
+});
 test('native question: a retry that dies during the request is not sent automatically a third time', async () => {
   const out = await answerNative([{ result: 'Finished' }, { ends: 1 }]);
   assert.deepEqual(rows(out.session), [['Which colour?: Blue', true]]);
   const retry = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { dies: {} }]], undefined, { session: out.session, message: 'Go on.' });
   assert.equal(times(prompt(), 'Which colour?: Blue'), 1); assert.deepEqual(rows(retry.session), [['Which colour?: Blue', 'maybe']]);
   await next(retry); assert.doesNotMatch(prompt(), /Which colour\?: Blue/);
+});
+test('native question: an answer of the steward is his word and no source for what the person is said to want', async () => {
+  for (const by of [{ source: 'steward_relay', who: 'steward' }, { source: 'steward', decidedBy: 'steward', who: 'steward' }, undefined]) {
+    const out = await answerNative([{ dies: { says: 'gone' } }], by), turnSeq = out.session.turnSeq;
+    const source = await app.__eval('stewardSourceUserTexts')({ sessionId: out.id, turnSeq });
+    assert.deepEqual(source, by ? ['Write the report.'] : ['Write the report.', 'Which colour?: Blue'], JSON.stringify(by));
+    await next(out); assert.equal(times(prompt(), 'Which colour?: Blue'), 1);
+  }
+});
+test('native question: the turn that read the answer is taken back, and the card does not go on saying that it was answered', async () => {
+  const again = await next(await answerNative([{ dies: { says: 'gone' } }]));
+  assert.equal(card(again).status, 'answered'); assert.equal(card(again).answerSummary, 'Which colour?: Blue');
+  assert.equal((await app.rewindSession(again.id, again.session.turnSeq, { rollbackFiles: false })).ok, true);
+  const back = { id: again.id, session: await app.loadSession(again.id) };
+  assert.deepEqual(rows(back.session), [['Which colour?: Blue', true]]); assert.equal(card(back).status, 'unconfirmed'); assert.equal(card(back).answerSummary, undefined);
+  const once = await next(back); assert.equal(times(prompt(), 'Which colour?: Blue'), 1); assert.equal(card(once).status, 'answered');
 });
 
 test('an inbox retry after the last model request cannot mistake the earlier reply for an answer', async () => {
