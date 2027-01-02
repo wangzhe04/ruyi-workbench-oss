@@ -321,7 +321,7 @@ test('a scheduled task: stopped by the key while it ran is no failure, and the p
 const HANGS = Infinity, FOLDER = "String(process.env.WCW_DATA_DIR || '').trim()", servers = [], before = fs.readFileSync, aside = fs.promises.readFile;
 let clock = 0, tick = null;
 function server() {
-  const dir = fs.mkdtempSync(path.join(DIR, 'late-')), stop = path.join(dir, 'hands-stopped.json'), heard = [], reads = { stop, aside: [], still: 0, open: 0, most: 0, held: [], how: null };
+  const dir = fs.mkdtempSync(path.join(DIR, 'late-')), stop = path.join(dir, 'hands-stopped.json'), heard = [], reads = { stop, other: path.join(dir, 'hands-stopped-key.json'), otherHangs: false, aside: [], still: 0, open: 0, most: 0, held: [], how: null };
   const { __eval, DesktopHandsHooks, RUYI_EVENTS } = require('../lib/server-internals').loadServerInternals(['DesktopHandsHooks', 'RUYI_EVENTS'],
     { withEval: true, transform: source => { assert.equal(source.split(FOLDER).length, 2); return source.replace(FOLDER, JSON.stringify(dir)); } });
   __eval('logEvent = () => {}');
@@ -341,6 +341,8 @@ fs.readFileSync = function (name, ...rest) {
 };
 fs.promises.readFile = async function (name, ...rest) {
   const reads = servers.find(one => one.stop === name);
+  const other = servers.find(one => one.other === name && one.otherHangs);
+  if (other) { await new Promise(end => other.held.push(end)); return aside.call(this, name, ...rest); }
   // In the tests above it answers at once: while a reading hangs, and on a busy computer one may, status() does not look itself.
   if (!reads) return path.basename(String(name)) === 'hands-stopped.json' ? before(name, ...rest) : aside.call(this, name, ...rest);
   reads.aside.push(clock); reads.most = Math.max(reads.most, reads.open += 1);
@@ -368,6 +370,7 @@ test('the page hears of a stop within about a second, also when a reading of the
     ['one reading took long, and then it was pressed', 800, async ({ reads, press }) => { let long; reads.how = () => long ? 0 : (long = 400); assert.ok(await goes(() => long && !reads.open)); return press(); }],
     ['pressed while a reading hangs', 350, async ({ reads, press }) => { let hangs; reads.how = () => hangs ? 0 : (hangs = HANGS); assert.ok(await goes(() => hangs)); return press(); }],
     ['every reading takes long', 800, async ({ reads, press }) => { reads.how = () => 400; assert.ok(await goes(() => reads.aside.length > 3)); return press(); }],
+    ['the other file hangs, and then it was pressed', 800, async ({ reads, press }) => { reads.otherHangs = true; reads.how = () => fails('EBUSY'); assert.ok(await goes(() => reads.aside.length > 5), 'the file of the key is still read'); reads.how = null; return press(); }],
     ['a reading fails just after it was pressed', 100, async ({ reads, press }) => { let at; reads.how = () => { if (at) return 0; at = press(); return fails('EBUSY'); }; assert.ok(await goes(() => at)); return at; }],
   ]) {
     const one = server(); one.hands.serve();
@@ -375,9 +378,11 @@ test('the page hears of a stop within about a second, also when a reading of the
     assert.ok(row && row.at - pressed <= most, `${name}: after ${row ? row.at - pressed + ' ms' : 'more than 10 s'}`);
     one.free(); await one.resume();
   }
-  // It fails again and again: then it is asked as often as ever.
-  const one = server(); one.hands.serve(); one.reads.how = () => fails('EACCES'); await goes(() => one.reads.aside.length > 8);
-  assert.deepEqual(one.reads.aside.slice(0, 9).map((at, i, all) => i && at - all[i - 1]), [0, 100, 100, 100, 100, 100, 700, 700, 700]);
+  // It fails again and again: then it is asked as often as ever, also when the other file takes long.
+  for (const otherHangs of [false, true]) {
+    const one = server(); one.reads.otherHangs = otherHangs; one.hands.serve(); one.reads.how = () => fails('EACCES'); await goes(() => one.reads.aside.length > 8);
+    assert.deepEqual(one.reads.aside.slice(0, 9).map((at, i, all) => i && at - all[i - 1]), [0, 100, 100, 100, 100, 100, 700, 700, 700], `otherHangs ${otherHangs}`);
+  }
 }));
 
 test('a folder that does not answer: two readings wait and no more, nobody else waits, and the button still counts', byHand(async () => {

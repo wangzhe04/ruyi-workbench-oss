@@ -138874,12 +138874,13 @@ const DesktopHands = (() => {
   let open = 0, hanging = 0, failed = 0;   // readings under way; those of them that hang; how many have failed one after the other
   const isNew = row => row === null ? !!stopped : !(stopped && row.kept && Number(row.at) === note.at && (row.why === 'person') === (stopped.why === 'person'));
   // A takeover stands in the file, or nobody can read it: was the key pressed as well (hands-stopped-key.json)? Only a press after that takeover counts. The next
-  // look does not wait for this, and it is one of the two readings.
+  // look does not wait for this, and it is one of the two readings. Only one at a time: two that hang would leave none for the file of the key itself.
+  let besides = false;
   async function lookBeside(row) {
-    if (row === null || row && row.why !== 'person' || stopped?.why === 'key' || open > 1) return;
-    open += 1;
+    if (row === null || row && row.why !== 'person' || stopped?.why === 'key' || besides || open > 1) return;
+    open += 1; besides = true;
     const since = lifts, beside = await readAside(besideFile()), after = row ? Number(row.at) : note ? note.at : Date.now() / 1000 - 10;
-    open -= 1;
+    open -= 1; besides = false;
     if (beside?.why !== 'key' || !(Number(beside.at) > after)) return;
     const choice = await readAside(choiceFile());      // one that was allowed already and could not be deleted says nothing any more
     if (choice !== undefined && choice?.allowed !== Number(beside.at) && lifts === since && !lifting && stopped?.why !== 'key' && isOver(beside) === false) pressed(beside);
