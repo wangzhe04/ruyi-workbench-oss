@@ -31,7 +31,7 @@ async function waiting(fx) {
     const locale = expected.locale || label;
     let fx = null;
     try {
-      fx = await startBrowserFixture({ ok, prefix: 'ruyi-voice-perm-', config: { locale, permissionMode: 'default', uiMode: 'simple', privacyModeV1: 'off', desktopMcp: { enabled: false, autodetect: false }, ...(expected.connector ? { externalMcpServers: [expected.connector] } : {}) },
+      fx = await startBrowserFixture({ ok, prefix: 'ruyi-voice-perm-', config: { newLook: false, locale, permissionMode: 'default', uiMode: 'simple', privacyModeV1: 'off', desktopMcp: { enabled: false, autodetect: false }, ...(expected.connector ? { externalMcpServers: [expected.connector] } : {}) },
         provider: async ctx => {
           if (!ctx.answered) { ctx.toolCall('toolbox_voice__voice_generate', { lines: [{ speaker: '小雨', text: '请把车门关上。' }, { speaker: '老康', text: '好的。' }] }); return; }
           ctx.text('done'); ctx.stop();

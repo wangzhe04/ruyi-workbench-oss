@@ -62,6 +62,8 @@ function sessionRoute(state, stamps = '') {
     const send = (_, data) => data, json = data => JSON.parse(JSON.stringify(data)), sessionOmittedProviderHistory = () => state.omitted;
     ${stamps || 'const sessionMessagesStamp = () => "test";'}
     ${functionBlock(routes, 'sessionEnvelopeEtag')}
+    ${functionBlock(routes, 'oneTurnAsked')}
+    ${functionBlock(routes, 'messagesOfTurn')}
     ${functionBlock(routes, 'handleSessionApiRoutes')}
     return url => handleSessionApiRoutes({ method: 'GET', url }, {}, '/api/sessions/B');
   `)(state);

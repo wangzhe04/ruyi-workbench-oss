@@ -23,7 +23,7 @@ const FAKE = `(() => {
 (async () => {
   let p;
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-read-aloud-', provider: c => {
+    p = await startTwoViews({ config: { newLook: false }, ok, prefix: 'ruyi-read-aloud-', provider: c => {
       const asked = [...c.messages].reverse().find(m => m.role === 'user'), last = q(asked?.content || ''), tools = c.messages.slice(c.messages.lastIndexOf(asked)).some(m => m.role === 'tool');
       if (!/念给我听/.test(last)) return false;
       if (!tools) { c.text('我先看一眼文件夹。'); c.toolCall('file_list', { path: '.' }, 'call_list'); return true; }

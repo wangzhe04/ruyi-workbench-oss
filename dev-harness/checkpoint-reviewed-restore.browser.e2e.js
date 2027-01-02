@@ -23,7 +23,7 @@ async function main() {
   }
   const item = {};
   try {
-    fx = await startBrowserFixture({ok:t.ok,prefix:'ruyi-checkpoint-review-',
+    fx = await startBrowserFixture({ config: { newLook: false },ok:t.ok,prefix:'ruyi-checkpoint-review-',
       async prepare(f) {
         otherSid = (await f.request('POST','/api/sessions',{title:'Other checkpoint fixture',cwd:f.work})).json.session.id;
         sid = (await f.request('POST','/api/sessions',{title:'Legacy checkpoint fixture',cwd:f.work})).json.session.id;

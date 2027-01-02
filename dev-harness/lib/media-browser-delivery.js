@@ -279,7 +279,7 @@ async function run({ full, apiStyle = 'chat' }) {
     if (apiStyle !== 'chat') receiver = await startMediaBrowserProvider(apiStyle, doneText, receive);
     await startBrowserFixture({
       prefix: 'ruyi-media-browser-', workbenchRoot, serverEnv, ok: t.ok,
-      config: { locale: 'en-US', privacyModeV1: 'enhanced', privacyRulesV1: [], privacyTechnicalV1: false,
+      config: { newLook: false, locale: 'en-US', privacyModeV1: 'enhanced', privacyRulesV1: [], privacyTechnicalV1: false,
         credentialEncryptionV1: true, workDataEncryptionV1: false, stewardEnabledV1: false, stewardThreadBriefV1: false,
         schedulerEnabledV1: false, enableMcpDropIn: false, importAgentInstructions: false,
         contextAutoCompactEnabled: false, allowDesktopTools: false, desktopMcp: { enabled: false, autodetect: false } },

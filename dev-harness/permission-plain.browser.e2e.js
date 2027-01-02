@@ -38,7 +38,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-perm-plain-',
-      config: { permissionMode: 'default', uiMode: 'simple', killOnDisconnect: undefined },
+      config: { newLook: false, permissionMode: 'default', uiMode: 'simple', killOnDisconnect: undefined },
       provider: async ctx => {
         const lastUser = [...ctx.messages].reverse().find(m => m && m.role === 'user');
         if (/写到外面/.test(String(lastUser && lastUser.content || ''))) {

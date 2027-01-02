@@ -16,7 +16,7 @@ const { ok } = suite;
   const covered = work.clip(9, await motionFile({ frames: 90 }), { frames: 90 });   // in no list, long enough for a cover
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-modules-', config: { stewardEnabledV1: false, uiMode: 'pro' },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-modules-', config: { newLook: false, stewardEnabledV1: false, uiMode: 'pro' },
       browserArgs: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
       prepare: async f => { f.sid = (await f.request('POST', '/api/sessions', { cwd: f.work, title: 'HyperLink' })).json.session.id; } });
     const { evaluate } = fx, wait = (expression, tries = 400) => fx.waitForEval(expression, tries), q = JSON.stringify;

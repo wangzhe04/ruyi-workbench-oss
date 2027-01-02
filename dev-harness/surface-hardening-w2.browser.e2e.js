@@ -34,7 +34,7 @@ const EVIL_MD = [
   let fx = null;
   let sessionId = '';
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-w2-surface-',
       provider: async ctx => { ctx.text(EVIL_MD); ctx.stop(); },
       prepare: async f => {

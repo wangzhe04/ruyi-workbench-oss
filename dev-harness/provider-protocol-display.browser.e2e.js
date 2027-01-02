@@ -9,7 +9,7 @@ const t = createRunner('PROVIDER PROTOCOL DISPLAY'), { ok } = t;
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-provider-protocol-display-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-provider-protocol-display-' });
     const ev = code => fx.evaluate(code);
     await ev(`(async () => {
       const { state } = await import('/js/state.js');

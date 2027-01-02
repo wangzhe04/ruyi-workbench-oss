@@ -24,14 +24,14 @@ const probe = app.__eval(`(() => {
   probeRgAsync = existsExecutableAsync = probeGitCliAsync = async () => false;
   desktopMcpRootPlan = () => [{ kind: 'repo', root: paths.data }];
   desktopPythonCandidates = () => [{ command: process.execPath, args: [], source: 'test' }];
-  const state = { calls: 0, sync: 0, done: false, hold() { this.gate = new Promise(open => { this.open = open; }); this.done = false; } };
+  const state = { calls: 0, sync: 0, done: false, answer: 'full', hold() { this.gate = new Promise(open => { this.open = open; }); this.done = false; } };
   state.hold();
   probeDesktopPython = () => { state.sync++; return ''; };
   probeDesktopPythonAsync = async () => {
     state.calls++;
     await state.gate;      // the search lasts until the test lets it end, so that nothing here is measured against a clock
     state.done = true;
-    return 'full';
+    return state.answer;
   };
   getMcpClient = async entry => ({ listTools: async () => entry.id === DESKTOP_MCP_SERVER_ID ? [{ name: 'desktop_fixture' }] : [] });
   return state;
@@ -104,6 +104,25 @@ test('five minutes later the search runs again behind the lists, which go on wit
   probe.open(); await app.__eval('awaitDesktopMcpKnown')(await app.readConfig());
   for (; !probe.done;) await new Promise(setImmediate);
   assert.deepEqual([probe.calls, probe.sync], [calls + 1, 0]);
+});
+
+test('not found the last time: who looks at the record does not wait for the next search, a turn does', async () => {
+  const config = await app.readConfig(), known = app.__eval('awaitDesktopMcpKnown');
+  const script = app.__eval('(() => { const before = desktopMcpConsoleScript; desktopMcpConsoleScript = () => null; return before; })()');
+  const forget = age => app.__eval(`(() => { for (const row of desktopPythonCache.values()) ${age}; fs.rmSync(desktopPythonDiskCachePath(), { force: true }); })()`);
+  try {
+    probe.open(); probe.answer = ''; forget('{ row.at = 0; row.value = null; }'); await known(config);
+    assert.equal(app.__eval('detectDesktopMcp')(), null);
+    forget('row.at -= DESKTOP_PYTHON_MISS_CACHE_MS'); probe.hold(); probe.answer = 'full';
+    const calls = probe.calls;
+    const record = await meanwhile(app.__eval('collectAudit')(config, { limit: 5 }), 'the record waits for the search');
+    assert.deepEqual([record.ok, record.sources.desktop, probe.done], [true, 'unavailable', false]);
+    assert.equal(probe.calls, calls + 1, 'the look itself has started the next search');
+    const turn = known(config).then(() => probe.done);
+    probe.open();
+    assert.equal(await turn, true, 'what was installed meanwhile is not called missing once more');
+    assert.equal(app.__eval('detectDesktopMcp')().command, process.execPath);
+  } finally { probe.answer = 'full'; probe.open(); app.__eval('state => { desktopMcpConsoleScript = state; }')(script); }
 });
 
 test('the three views also work during CLI discovery and keep a manual desktop command', async () => {

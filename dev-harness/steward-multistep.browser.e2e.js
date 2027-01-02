@@ -12,7 +12,7 @@ async function exercise(outcome) {
   const exceptions = [];
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-multistep-ui-', ok, width: 1440,
-      config: { subagentMaxPerTurn: 4, stewardPollMs: 120000 },
+      config: { newLook: false, subagentMaxPerTurn: 4, stewardPollMs: 120000 },
       provider: async ctx => {
         const last = ctx.messages.findLastIndex(m => m.role === 'user'), text = String(ctx.messages[last]?.content || '');
         const tools = ctx.messages.slice(last + 1).filter(m => m.role === 'tool');

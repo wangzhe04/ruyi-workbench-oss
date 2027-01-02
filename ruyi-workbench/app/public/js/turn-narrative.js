@@ -106,6 +106,13 @@ export function weightedMessageTailStart(messages, options = {}) {
   return Math.max(countFloor, start);
 }
 
+// How many messages before `start` come with one press on "earlier": `most` of them, and no more than three times what the end of the thread is allowed to weigh. 120 long answers at once held the page for more than half a second.
+export const earlierStep = (messages, start, most) => start - weightedMessageTailStart((Array.isArray(messages) ? messages : []).slice(0, start), { maxMessages: most, budget: 3 * MESSAGE_WINDOW_RENDER_BUDGET });
+
+// Whoever stands at the end of a thread no longer needs what he had opened further up (`opened`: from which message on; null: nothing). Each time the thread is drawn a piece of it goes
+// back behind "earlier": else a thread would keep all of it, and every turn that comes, for as long as it stays open.
+export const openedLess = (opened, tail, step) => opened === null || opened + step >= tail ? null : opened + step;
+
 // The answer of turn `turnSeq` stands in the thread. (An answer without a number, of a turn that could not begin, counts by its place.)
 export function turnIsStored(messages, turnSeq) {
   const rows = Array.isArray(messages) ? messages : [], from = turnSeq > 0 ? rows.findIndex(row => Number(row?.turnSeq) >= turnSeq) : -1;

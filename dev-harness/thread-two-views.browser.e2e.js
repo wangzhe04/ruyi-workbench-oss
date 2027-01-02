@@ -35,7 +35,7 @@ const DIFFERENCES = {
   const threads = { user: { title: '你开的' }, steward: { title: '管家开的' } };
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-two-views-', width: 1500, height: 950, config: { permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
+      ok, prefix: 'ruyi-two-views-', width: 1500, height: 950, config: { newLook: false, permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
       beforeServe(f) {
         for (const [who, thread] of Object.entries(threads)) { thread.cwd = path.join(f.root, 'folder-' + who); fs.mkdirSync(thread.cwd); }
         const file = path.join(f.home, 'config.json'), config = JSON.parse(fs.readFileSync(file, 'utf8'));

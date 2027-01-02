@@ -473,6 +473,42 @@ test('the connector list and skills follow desktop discovery without a second st
   assert.notEqual(hint.textContent, t('mcp.probing'));
 });
 
+test('a thread that opens while the library is being read: the library shows the list of that thread', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const { t } = await load('i18n.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession?.cwd || '' });
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList'), was = state.currentSession;
+  ctx.after(() => { search.remove(); list.remove(); state.currentSession = was; });
+  const asked = [], gates = [deferred(), deferred(), deferred()];
+  apiHandler = async url => {
+    const nr = asked.push(new URL(url, 'http://x').searchParams.get('sessionId'));
+    const fails = await gates[nr - 1].promise;
+    if (fails) throw Error('not now');
+    return { ok: true, skills: [{ id: 'list-' + nr, name: 'list-' + nr, kind: 'skill', source: 'user' }] };
+  };
+  state.currentSession = null;
+  const opened = domain.openSkillPanel();
+  state.currentSession = { id: 'opened', cwd: 'project-a' };
+  gates[0].resolve(true); await flush();   // the answer for the page without a thread, a failure at that: nobody wants it any more
+  domain.renderSkillList();                // what the page does when a thread opens
+  assert.equal(list.textContent, t('skills.loading'), 'not "nothing found" while it is being read');
+  const again = domain.settingsSkillsApi.refreshSkillRegistry();   // somebody else asks while the second answer is on its way, and is answered first
+  gates[2].resolve(); assert.equal((await again)[0].id, 'list-3');
+  gates[1].resolve(true); await opened;
+  assert.deepEqual([...list.querySelectorAll('.skill-item')].map(row => /list-\d/.exec(row.textContent)?.[0]), ['list-3']);
+  assert.deepEqual(asked, ['', 'opened', 'opened']);
+});
+
+test('a library that cannot be read says so, and does not say that it is loading for ever', async ctx => {
+  const { createSkillsMemoryDomain } = await load('skills-memory.js'), { t } = await load('i18n.js');
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
+  ctx.after(() => { search.remove(); list.remove(); });
+  apiHandler = async () => { throw Error('not now'); };
+  await createSkillsMemoryDomain().openSkillPanel();
+  assert.equal(list.textContent, t('skills.empty'));
+});
+
 test('新任务里选的技能：随首句创建，创建失败后仍保留', async ctx => {
   const { state } = await load('state.js');
   const { createSkillsMemoryDomain } = await load('skills-memory.js');

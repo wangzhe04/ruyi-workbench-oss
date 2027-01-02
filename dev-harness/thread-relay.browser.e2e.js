@@ -11,7 +11,7 @@ let fx, a, b, c, calls = [];
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-thread-relay-ui-', ok, width: 1440,
-      config: { permissionMode: 'auto', agentAutoWake: false, agentTaskPoolPolicy: 'off' },
+      config: { newLook: false, permissionMode: 'auto', agentAutoWake: false, agentTaskPoolPolicy: 'off' },
       provider: ctx => {
         const text = String([...ctx.messages].reverse().find(row => row.role === 'user')?.content || ''); calls.push(text);
         ctx.text(text.includes('SOURCE_BROWSER_RELAY') ? 'APPROVED_BROWSER_MATERIAL' : 'BROWSER_TARGET_DELIVERY'); ctx.stop();

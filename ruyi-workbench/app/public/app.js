@@ -50,7 +50,7 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
-import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId, newTaskOpen, threadForTask } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
+import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook, lookStands } from './js/look.js'; import { bindLookNote } from './js/look-note.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId, newTaskOpen, threadForTask } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
@@ -906,7 +906,7 @@ function bindEvents() {
   bindTalk({ state, results: collectSessionArtifacts, api, rename: openRenamePopover, patch: patchSession, remove: removeSession,
     save: exportSession, sorry: e => toast(apiErrText(e), 'err'), switchTab, activeTurns, sideSnapshot, stopMission, humanizeToolName, toolCard,
     revealArtifact, renderFilePreviewInto, renewFilePreview, openChangeDiff, rollbackTurn, artifactGroupsOf, isTextishPath });
-  bindPageMarks(); bindLook({ state, t });
+  bindPageMarks(); bindLook({ state, t }); bindLookNote({ state, save: patch => saveConfigPartial(patch) });
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」
   bindNotifySettings({ t }); // 121-K1：「提醒」设置块（本机偏好与系统通知授权；投递归 K6 的安静卡）
   const showUsage = () => { openToolPane(); switchTab('usage'); }; document.addEventListener(USAGE_EVENT, () => { showUsage(); applyShellMode('classic', { focus: matchMedia('(max-width: 760px)').matches, focusAnchors: { classic: 'lookShutBtn' } }); });   // as narrow as a phone the page covers the word that was pressed
@@ -1162,4 +1162,4 @@ const bootData = createBootData({ bootStep, bootStepSync,
 });
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡
 // (大标题 +「无法连接本地服务」+ 三条可能原因 +「重试连接」+「查看日志/诊断」)。主画像第一次翻车最狠的点。
-boot().catch(err => { globalThis.ruyiEarly?.release(false); renderBootFailure(err); });
+boot().catch(err => { globalThis.ruyiEarly?.release(false); lookStands(); renderBootFailure(err); });

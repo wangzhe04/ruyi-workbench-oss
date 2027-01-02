@@ -9,7 +9,7 @@ const { ok } = t;
 let fx;
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-steward-attachments-ui-', ok,
+    fx = await startBrowserFixture({ config: { newLook: false }, prefix: 'ruyi-steward-attachments-ui-', ok,
       provider: ctx => { ctx.text('处理完成。'); ctx.stop(); } });
     const created = await fx.request('POST', '/api/sessions', { title: '附件续办验收', cwd: fx.work });
     const sid = created.json.session.id;

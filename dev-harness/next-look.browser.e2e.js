@@ -26,7 +26,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
 (async () => {
   let fx = null;
   try {
-    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-' });
+    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-', config: { newLook: false } });
     fx = page.fx; const { ids, run, lines, line, until, press } = page;
     const look = () => fx.evaluate(`document.documentElement.getAttribute('data-look')`);
     // The cards of the empty thread say "checking" until the page knows what this computer can do, and whenever it asks again.

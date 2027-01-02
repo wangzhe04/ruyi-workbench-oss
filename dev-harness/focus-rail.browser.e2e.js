@@ -352,7 +352,7 @@ ledgerWork = path.join(root, 'work-ledger');
 for (const dir of [askWork, runWork, doneWork, queueWork, ledgerWork]) fs.mkdirSync(dir);
 probeFile = path.join(home, 'probe.txt');
 fs.writeFileSync(probeFile, '现场看过了。\n', 'utf8');
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9, version: '2.4.0', activeProvider: 'fake', engineMode: 'interactive',
   permissionMode: 'default', theme: 'dark', uiMode: 'pro', locale: 'zh-CN',
   defaultWorkspace: home, includeWorkbenchMcp: false, killOnDisconnect: false,

@@ -27,7 +27,7 @@ const ZH = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench
 (async () => {
   let fx = null, configReader = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-voice-setup-', width: 1400, height: 900, config: { credentialEncryptionV1: process.platform === 'win32' } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-voice-setup-', width: 1400, height: 900, config: { newLook: false, credentialEncryptionV1: process.platform === 'win32' } });
     const mic = id => fx.evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)});
       return b ? { state: b.dataset.state || '', title: b.title || '', label: b.getAttribute('aria-label') || '', pressed: b.getAttribute('aria-pressed') } : null; })()`);
     const waitMic = (id, state) => fx.waitForEval(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return b && b.dataset.state === ${JSON.stringify(state)} ? 1 : null; })()`, 150);

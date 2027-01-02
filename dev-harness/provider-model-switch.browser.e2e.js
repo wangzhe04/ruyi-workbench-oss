@@ -214,7 +214,7 @@ async function main() {
     fx = await startBrowserFixture({
       ok: t.ok,
       prefix: 'ruyi-model-switch-',
-      config: {
+      config: { newLook: false,
         providers,
         activeProvider: 'response-peer',
         useClaudeCode: true, // the last step goes to Claude Code

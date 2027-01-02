@@ -134,7 +134,7 @@ async function waitForEval(cdp, expression, attempts = 800) {
   return null;
 }
 
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9, version: '2.4.0', activeProvider: '', engineMode: 'interactive', desktopMcp: { enabled: false, autodetect: false },   // on a fresh folder the computer's own desktop component is still looked for while the cards are read
   permissionMode: 'default', theme: 'dark', uiMode: 'pro', locale: 'zh-CN',
   defaultWorkspace: work, includeWorkbenchMcp: false,

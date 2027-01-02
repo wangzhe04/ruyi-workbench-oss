@@ -21,7 +21,7 @@ const { ok } = runner;
   const a = { title: '甲线程', step: '写甲' }, b = { title: '乙线程', step: '写乙' };
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-thread-pages-', width: 1500, height: 950, config: { permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
+      ok, prefix: 'ruyi-thread-pages-', width: 1500, height: 950, config: { newLook: false, permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
       beforeServe(f) {
         for (const [i, thread] of [a, b].entries()) { thread.cwd = path.join(f.root, 'folder-' + i); fs.mkdirSync(thread.cwd); }
         fs.writeFileSync(path.join(a.cwd, 'clip.mp4'), video);

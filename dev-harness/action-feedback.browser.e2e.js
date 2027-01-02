@@ -40,7 +40,7 @@ const TITLES = ['反馈甲', '反馈乙', '反馈丙', '反馈丁', '反馈戊',
   let fx = null;
   const ids = {};
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-action-feedback-', width: 1400, height: 900,
       prepare: async f => {
         for (const title of TITLES) {

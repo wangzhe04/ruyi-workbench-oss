@@ -39,7 +39,7 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
     // S8–S13(150 号文 U1／U2)要几条【窗口外】的较早线程:13e 只给 threadVisible 窗口内的会话造卡片,窗口外的切片
     // card:null。开机前把 15 条旧会话直接写进数据根(updatedAt 一年前、mtime 逐条递增),窗口钳到下限 10 ——
     // 最老的 5 条在窗口外。之后建的 207 条都是「今天」的会话,不受窗口影响,S1–S7 的前提不变。
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-rail-search-', config: { threadIndexRecent: EARLY_WINDOW }, beforeServe: seedEarlySessions });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-rail-search-', config: { newLook: false, threadIndexRecent: EARLY_WINDOW }, beforeServe: seedEarlySessions });
     const create = async title => {
       const r = await fx.request('POST', '/api/sessions', { title, cwd: fx.work });
       return r && r.json && r.json.session ? r.json.session.id : '';

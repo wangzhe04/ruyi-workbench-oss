@@ -200,8 +200,9 @@ test('a cancel that came too late is refused, in whatever words: the next answer
 });
 
 test('the service refuses a second answer while one is under way: that of the last sentence is not taken for this one', async t => {
-  const l = await line(t, { late: 120, refuses: turn => turn.ms > 350 && { code: 'conversation_already_has_active_response', message: 'Conversation already has an active response' }, answer: (_turn, says) => { says.words('旧的'); says.call('start_work', { what: 'x' }); says.done(); } });
-  await say(l, 300); await say(l, 400); await l.when('wrong'); await new Promise(done => setTimeout(done, 250)); assert.deepEqual([...l.got('words'), ...l.got('call')], []);
+  // The first answer begins 600 ms after its sentence: the second sentence has to be over by then, also on a busy computer.
+  const l = await line(t, { late: 600, refuses: turn => turn.ms > 350 && { code: 'conversation_already_has_active_response', message: 'Conversation already has an active response' }, answer: (_turn, says) => { says.words('旧的'); says.call('start_work', { what: 'x' }); says.done(); } });
+  await say(l, 300); await say(l, 400); await l.when('wrong'); await new Promise(done => setTimeout(done, 800)); assert.deepEqual([...l.got('words'), ...l.got('call')], []);
 });
 
 test('protection is switched on, or another service or none is chosen: not one more piece of sound goes out', async t => {

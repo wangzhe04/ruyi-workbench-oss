@@ -245,7 +245,7 @@ const home = path.join(root, 'home');
 const work = path.join(root, 'work');
 const profile = path.join(root, 'profile');
 for (const dir of [home, work]) fs.mkdirSync(dir, { recursive: true });
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',

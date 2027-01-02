@@ -8,7 +8,7 @@ const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 const { en, zh } = require('./lib/next-look-page');
 
 const t = createRunner('NEXT LOOK ANSWERS BROWSER'), { ok } = t;
-const ids = {}, files = ['report.md', 'totals.txt', 'regional-quarterly-sales-and-revenue-comparison-notes.md', 'index.txt', 'catalog.md'];
+const ids = {}, files = ['report.md', 'totals.txt', 'regional-quarterly-sales-and-revenue-comparison-notes.md', 'index.txt', 'Q3 quarterly.md'];
 const table = '| Area | Last | Now | Change |\n|---|---|---|---|\n' + '| East | 412 | 455 | +10.4% |\n'.repeat(6);
 let work, finishLive, finishPeer, finishStop;
 const liveGate = new Promise(resolve => { finishLive = resolve; });
@@ -213,6 +213,12 @@ function measure() {
         && !action.hidden && action.getAttribute('aria-label') === document.querySelector('.look-changes .ts-diff').getAttribute('aria-label');
     })()`), 'D a narrow row keeps the filename ending and the first available comparison');
     await enter('#messages .look-changes summary');
+    const names = await ev(`[...document.querySelectorAll('#messages .look-filename')].map(name => {
+      const pen = document.createElement('canvas').getContext('2d'), s = getComputedStyle(name), line = document.createRange(); pen.font = [s.fontWeight, s.fontSize, s.fontFamily].join(' ');
+      const shown = [...name.children].reduce((sum, half) => (line.selectNodeContents(half), sum + line.getBoundingClientRect().width), 0);
+      return [name.textContent.slice(-20), +(pen.measureText(name.textContent).width - shown).toFixed(1)];
+    })`);
+    ok(names.some(([name]) => name.endsWith('Q3 quarterly.md')) && names.every(([, lost]) => lost < 1), 'D a name is as long as it is written, its spaces too ' + JSON.stringify(names));
     ok(await ev(`[...document.querySelectorAll('#messages .look-changes .ts-file-actions button')].every(button => {
       const r = button.getBoundingClientRect();
       return r.width > 0 && r.left >= 0 && r.right <= innerWidth && button.scrollWidth <= button.clientWidth + 1;

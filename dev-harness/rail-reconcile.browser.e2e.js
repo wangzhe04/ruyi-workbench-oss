@@ -48,7 +48,7 @@ const rowSel = id => `#railList li.steward-board-thread[data-session-id="${id}"]
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-rail-reconcile-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-rail-reconcile-' });
     const create = async title => {
       const r = await fx.request('POST', '/api/sessions', { title, cwd: fx.work });
       return r && r.json && r.json.session ? r.json.session.id : '';

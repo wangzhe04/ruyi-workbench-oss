@@ -39,7 +39,7 @@ const MENU = `(() => {
   let fx = null;
   let sessionId = '';
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-model-menu-', width: 1440, height: 900,
       prepare: async f => {
         // 「常用」读的是 usage/YYYY-MM.jsonl(每一行一个回合)。给这条线程所用的模型种一行「一天前用过」。

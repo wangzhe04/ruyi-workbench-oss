@@ -20,7 +20,7 @@ const { ok } = suite;
   const scene = await sampleScene(work);
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-playback-', config: { stewardEnabledV1: false, uiMode: 'pro', locale: 'zh-CN' },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-playback-', config: { newLook: false, stewardEnabledV1: false, uiMode: 'pro', locale: 'zh-CN' },
       browserArgs: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
       prepare: async f => { f.sid = (await f.request('POST', '/api/sessions', { cwd: f.work, title: 'HyperLink' })).json.session.id; } });
     const { evaluate } = fx, wait = (expression, tries = 400) => fx.waitForEval(expression, tries), q = JSON.stringify, sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

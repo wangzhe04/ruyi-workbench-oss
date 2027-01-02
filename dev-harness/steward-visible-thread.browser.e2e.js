@@ -30,7 +30,7 @@ function png(w, h) {
   let fx = null, folder = '', other = '';
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-visible-', width: 1440, height: 900, config: { permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
+      ok, prefix: 'ruyi-visible-', width: 1440, height: 900, config: { newLook: false, permissionMode: 'auto', stewardThreadBriefV1: false, uiMode: 'pro' },
       beforeServe(f) {
         folder = path.join(f.root, 'shown'); other = path.join(f.root, 'moved-to');
         for (const dir of [folder, other]) fs.mkdirSync(dir);

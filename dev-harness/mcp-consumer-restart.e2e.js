@@ -15,7 +15,7 @@ async function run(){
   Object.assign(process.env,require('./lib/release-checks').releaseEnvironment(path.join(root,'home'),data));
   let blocker,serial=0,browser,cdp,browserProfile;const lifelines=[];
   fs.mkdirSync(data,{recursive:true});
-  fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({privacyModeV1:'enhanced',privacyRulesV1:[],credentialEncryptionV1:true,permissionMode:'acceptEdits',defaultWorkspace:workspace,workspaces:[],recentWorkspaces:[],providers:[],schedulerEnabledV1:false,stewardEnabledV1:false,includeWorkbenchMcp:false,autoImportClaudeCodeMcp:false,autoOpenBrowser:false,desktopMcp:{enabled:false,autodetect:false}}));
+  fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({newLook:false,privacyModeV1:'enhanced',privacyRulesV1:[],credentialEncryptionV1:true,permissionMode:'acceptEdits',defaultWorkspace:workspace,workspaces:[],recentWorkspaces:[],providers:[],schedulerEnabledV1:false,stewardEnabledV1:false,includeWorkbenchMcp:false,autoImportClaudeCodeMcp:false,autoOpenBrowser:false,desktopMcp:{enabled:false,autodetect:false}}));
   const serverFile=path.resolve(__dirname,'../ruyi-workbench/app/server.js');
   async function listenOwned(server,port){
     await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Owned listener deadline')),5000);server.once('error',error=>{clearTimeout(timer);reject(error);});server.listen(port,'127.0.0.1',()=>{clearTimeout(timer);resolve();});});

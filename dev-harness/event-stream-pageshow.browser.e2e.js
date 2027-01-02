@@ -185,7 +185,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-event-stream-pageshow-'
 const home = path.join(root, 'home');
 const profile = path.join(root, 'profile');
 fs.mkdirSync(home);
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9, version: '2.4.0', activeProvider: 'fake', engineMode: 'interactive',
   permissionMode: 'default', theme: 'dark', uiMode: 'pro', locale: 'zh-CN',
   defaultWorkspace: home, includeWorkbenchMcp: false, killOnDisconnect: false,

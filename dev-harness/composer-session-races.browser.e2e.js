@@ -20,7 +20,7 @@ const { ok } = runner;
     throw new Error('held request not observed');
   };
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-composer-session-races-', width: 1440, height: 900,
       prepare: async f => {
         for (const name of ['A', 'B']) {

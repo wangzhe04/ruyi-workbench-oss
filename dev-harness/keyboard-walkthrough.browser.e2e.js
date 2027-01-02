@@ -148,7 +148,7 @@ async function walk(fx, label) {
       prefix: 'ruyi-kbwalk-',
       width: 1440,
       height: 900,
-      config: { uiMode: 'pro', theme: 'dark' },
+      config: { newLook: false, uiMode: 'pro', theme: 'dark' },
       prepare: async f => {
         for (const title of ['键盘走查甲', '键盘走查乙']) {
           const created = await f.request('POST', '/api/sessions', { title, cwd: f.work });

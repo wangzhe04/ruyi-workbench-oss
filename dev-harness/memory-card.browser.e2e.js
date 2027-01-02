@@ -26,7 +26,7 @@ const CARDS = `[...document.querySelectorAll('#messages .memory-proposal-card .m
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-memory-card-', provider });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-memory-card-', provider });
     await fx.setLens('classic');
     await fx.evaluate(`document.querySelector('#newSessionBtn')?.click(), true`);
     await fx.evaluate(`document.querySelector('#promptInput').focus(), true`);
