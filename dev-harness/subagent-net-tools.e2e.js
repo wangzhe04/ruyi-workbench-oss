@@ -55,7 +55,10 @@ const src = readServerSource();
   const fnSlice = functionBlock(src, 'runSubAgentCoreBody');
   ok(fnSlice.length > 0, '③ runSubAgentCore 存在');
   ok(!/if \(tier === 'exec'\) \{ try \{ bridged = await collectBridgedTools/.test(fnSlice), '③ 桥接收集不再被 tier===exec 一刀切门控');
-  ok(/\n {2}try \{ bridged = sessionBridgedCatalog\(await \([^\n]*\? collectBridgedTools\(config\) : collectBridgedToolsForTurn\(config\)\), parentSession\); \}/.test(fnSlice), '③ 所有层级都收集桥接工具(函数体顶层、不在任何 tier 分支里;按父会话线程范围收窄)');
+  // 按角色点没点名桌面决定等多久的那一步在 roleToolCatalog 里:三条路都收集,哪一条都不看层级。
+  const collects = functionBlock(src, 'roleToolCatalog');
+  ok(/\n {2}try \{ bridged = sessionBridgedCatalog\(await roleToolCatalog\(config, parentSession, role, [^\n]*\), parentSession\); \}/.test(fnSlice)
+    && /\? collectBridgedTools\(config\) : collectBridgedToolsForTurn\(config\);\s*\}$/.test(collects) && !/tier/i.test(collects), '③ 所有层级都收集桥接工具(函数体顶层、不在任何 tier 分支里;按父会话线程范围收窄)');
   const scoped = srv.sessionBridgedCatalog;
   const tool = name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });
   const catalog = { tools: [tool('a__x'), tool('b__y')], route: { a__x: { serverId: 'a', toolName: 'x' }, b__y: { serverId: 'b', toolName: 'y' } } };
