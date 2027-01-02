@@ -185,9 +185,9 @@
                    v1.0-S2 (IA): 只作 renderCapBadge 的状态载体 + openCapPopover 的锚点/click 复用。
                    122-L1b：id 与两个状态 span 一个不动（renderCapBadge 写的就是它们），只补一枚人话标签
                    与 role="menuitem" —— 它现在是齿轮菜单里【看得见】的第七项，不再是隐藏载体。 -->
-              <button id="capBadge" class="cap-badge hidden" role="menuitem" aria-haspopup="dialog" title="能力矩阵（点击查看）" data-i18n-attr="title:capability.badge.unknownTitle">
+              <button id="capBadge" class="cap-badge hidden" role="menuitem" aria-haspopup="dialog" title="能用的工具（点击查看）" data-i18n-attr="title:capability.badge.unknownTitle">
                 <span class="cap-net" aria-hidden="true">◐</span>
-                <span class="mm-label" data-i18n="capability.matrix">能力矩阵</span>
+                <span class="mm-label" data-i18n="capability.matrix">能用的工具</span>
                 <span class="cap-gaps hidden"></span>
               </button>
               <!-- 体验走查 #21：「清理历史」是破坏性操作，不和「快捷键」「主题」并排 —— 挪到最后、隔一道分隔线、用危险色。
@@ -724,7 +724,7 @@
                button 里再嵌 button 是非法 HTML、读屏点不到。文案与 hidden 都由 js/steward-board.js 写。 -->
           <button type="button" id="stewardStatusNeedsYouBtn" class="steward-status-needsyou" hidden></button>
         </div>
-        <button type="button" id="stewardDecisionsBtn" class="steward-act" data-i18n="decisions.title">事项待决</button>
+        <button type="button" id="stewardDecisionsBtn" class="steward-act" data-i18n="decisions.title">等你决定的事</button>
         <button type="button" id="stewardNewConversation" class="steward-act" data-i18n="stewardShell.chat.newConversation">新对话</button>
         <button type="button" id="stewardOldTalks" class="steward-act" data-i18n="stewardShell.oldTalks.title">以前的对话</button>
         <!-- 117e 的盾牌与停机键（§8.2／§8.6）已搬到两视角共用的顶栏（121-K4，§2.2）：它们管的是

@@ -743,8 +743,8 @@ try {
     const expected = zh['settings.steward.decisions.basisDelegation']
       .replace('{{categories}}', `${zh['settings.steward.decisions.exemptCategory.deleteData']}、${zh['settings.steward.decisions.exemptCategory.pushRemote']}`)
       .replace('{{note}}', '只清 <b>临时</b> 目录');
-    const cell = log && log.decisionBasis.find(item => item.text.includes('iv_1'));
-    ok(Boolean(cell) && cell.text === `iv_1 · ${expected}` && cell.elements === 0,
+    const cell = log && log.decisionBasis.find(item => item.text.includes('<b>'));
+    ok(Boolean(cell) && cell.text === expected && cell.elements === 0,
       `G7 代批行「依据」= 类别人话＋理由，经 textContent 上屏（格内 0 个子元素；实测 ${JSON.stringify(cell)}）`);
   }
   await cdp.evaluate(`(() => {

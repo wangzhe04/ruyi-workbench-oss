@@ -1300,7 +1300,7 @@ test('the greeting offers to open what waits for the person, then what stopped w
   try {
     const line = { threads: [{ sessionId: 'sess_B', title: 'Budget', state: 'stopped', rounds: 3, failed: 1, said: 'x' }] };
     const text = await greeted('stopped', '2026-12-25T09:00:00.000Z', line, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
-    assert.match(text, /Budget 做了 3 轮、1 轮没做成、现在已停工/); assert.doesNotMatch(text, /没有新事/);
+    assert.match(text, /Budget 做了 3 轮、1 轮没做成、现在停下了/); assert.doesNotMatch(text, /没有新事/);
     assert.ok(page.buttons().includes('打开「Budget」'), 'also when another one was done after it: ' + page.buttons());
     await greeted('stopped', '2026-12-25T07:00:00.000Z', {}, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
     assert.ok(page.buttons().includes('打开「Weekly」'), 'one that stopped before the last visit does not push itself forward');
@@ -1448,7 +1448,7 @@ test('the report names the reason why a task did not run, in both languages', as
 test('the report of a held thread that was cut off: not finished, and why nobody went on with it, in both languages', async context => {
   context.after(() => { words = zh; });
   const { awayReport } = await load('steward-away.js'), text = more => awayReport({ away: { ...AWAY, threads: [{ sessionId: 'sess_T', title: '报价', rounds: 1, failed: 0, said: '', ...more }] }, pending: [] }, { t, open() {} }).textContent;
-  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在已停工、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
+  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在停下了、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
   words = en; assert.match(text({ state: 'stopped', heldCut: true }), /not finished \(you said to leave it alone\)/);
 });
 

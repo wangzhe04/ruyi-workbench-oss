@@ -242,14 +242,16 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
 }
 
 
+// Why it was done, in one sentence. Names and numbers of the workshop (the origin of an action, the number of an event, the id of a question) are in the
+// file of the log; the reason is told where the line is opened (decisionDetail).
+const BASIS_ORIGIN = Object.freeze({ 'steward-retry': 'retry', 'steward-resume': 'resume', 'steward-continue': 'continue', ui_stop: 'stop' });
 function basisText(row, t) {
   const basis = (row && row.basis) || {};
-  const parts = [];
-  if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox', { seq: String(basis.inboxSeq) }));
-  if (basis.auto === true) parts.push(t('settings.steward.decisions.basisAuto'));
-  if (basis.origin) parts.push(String(basis.origin));
-  if (basis.reason) parts.push(String(basis.reason));
-  if (basis.interventionId) parts.push(String(basis.interventionId));
+  const gaveUp = row?.tool === 'steward_continue_stopped';   // this line says that he does NOT go on: its origin would say the opposite
+  const parts = [], origin = !gaveUp && Object.hasOwn(BASIS_ORIGIN, basis.origin) ? BASIS_ORIGIN[basis.origin] : '';
+  if (origin) parts.push(t('settings.steward.decisions.basisOrigin.' + origin));
+  else if (basis.auto === true && !gaveUp) parts.push(t('settings.steward.decisions.basisAuto'));
+  else if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox'));
   if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
     parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
   }
@@ -1071,12 +1073,9 @@ export function createStewardSettingsDomain({
   }
 
   function decisionDetail(row) {
-    const undoRef = (row && row.undoRef) || {};
-    return t('settings.steward.decisions.detail', {
-      tool: String(row.tool || ''),
-      kind: String(undoRef.kind || t('settings.steward.decisions.noUndo')),
-      args: JSON.stringify(row.args || {}),
-    });
+    const detail = t('settings.steward.decisions.detail', { tool: String(row.tool || ''), args: JSON.stringify(row.args || {}) });
+    const reason = String(row.basis?.reason || '');
+    return [/^[\w.:-]*$/.test(reason) ? '' : reason, detail].filter(Boolean).join(' · ');   // one bare word (user_stop) is a mark for programs, no reason
   }
 
   function visibleDecisions() {

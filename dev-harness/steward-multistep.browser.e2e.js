@@ -81,7 +81,7 @@ async function exercise(outcome) {
     ok(Boolean(row) && row.status === 'idle' && row.mission.milestonesTotal === 2 && row.mission.done === 0 && !row.mission.result,
       '交付后账本仍是两条待验收的里程碑、没有结果章（验收项没人核过，不盖 complete）' + (row ? '' : ' —— 没等到收工的行'));
     const delivered = outcome === 'succeeded';
-    const expected = delivered ? 'review' : 'stopped', label = delivered ? '待验收' : '已停工';
+    const expected = delivered ? 'review' : 'stopped', label = delivered ? '待验收' : '停下了';
     ok(Boolean(row) && row.aggregateState === (delivered ? 'done' : 'stopped'), `${outcome} 协调回合成功，事项聚合态仍以班组运行结果为准（got ${row && row.aggregateState}）`);
     ok(await fx.waitForEval(`(() => { const heads = ${HEADS}; return heads.length === ${headsBefore} && heads.every(n => { const s = n.querySelector('.steward-thread-state'); return !s.hidden && s.dataset.state === "${expected}" && s.textContent === "${label}"; }) ? 1 : null; })()`, 600),
       outcome + ' 不刷新页面，对话流卡头就地改成' + label);

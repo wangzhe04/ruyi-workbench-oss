@@ -84,7 +84,7 @@ let fx; const ids = {};
     }
     await fx.resize(1440, 960);
     await fx.evaluate("import('/js/i18n.js').then(m=>m.setLocale('en-US')).then(()=>{document.documentElement.dataset.theme='light';return true;})");
-    ok(await fx.evaluate("document.querySelector('.steward-decisions-modal').textContent.includes('Task decisions')&&document.querySelector('.steward-decisions-modal').textContent.includes('Send this answer')&&document.querySelector('.steward-decisions-modal .modal').getAttribute('aria-label')==='Task decisions'"), '切换英文浅色保留表单并更新操作文字和无障碍标题');
+    ok(await fx.evaluate("document.querySelector('.steward-decisions-modal').textContent.includes('Waiting for your decision')&&document.querySelector('.steward-decisions-modal').textContent.includes('Send this answer')&&document.querySelector('.steward-decisions-modal .modal').getAttribute('aria-label')==='Waiting for your decision'"), '切换英文浅色保留表单并更新操作文字和无障碍标题');
     fs.writeFileSync(path.join(fx.root, 'decisions-en-light.png'), await fx.screenshot());
     await fx.evaluate("import('/js/i18n.js').then(m=>m.setLocale('zh-CN'))");
     await expand('b');
@@ -130,7 +130,7 @@ let fx; const ids = {};
     await fx.waitForEval('window.freshDecisionStarted ? 1 : null', 100);
     ok(await fx.evaluate("!document.querySelector('.steward-decision[data-intervention-id=\"iv-old\"]')"), '服务换进程后迟到的旧清单不能恢复可批准按钮');
     await fx.evaluate("window.freshDecisionRead({ok:true,pending:[],counts:{total:0}});true");
-    ok(await fx.waitForEval("document.querySelector('.steward-task-decisions')?.textContent.includes('当前没有待决') ? 1 : null", 100), '换进程后重新读取新快照');
+    ok(await fx.waitForEval("document.querySelector('.steward-task-decisions')?.textContent.includes('没有等你决定的事') ? 1 : null", 100), '换进程后重新读取新快照');
     await fx.evaluate('window.decisionRace.close();true');
     ok(fx.exceptions.length === 0, '无未捕获界面异常');
     console.log('SCREENSHOTS ' + fx.root);

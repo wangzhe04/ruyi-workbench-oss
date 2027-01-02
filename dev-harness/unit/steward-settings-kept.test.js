@@ -722,6 +722,21 @@ test('the activity log shows and filters by the day of this computer', async () 
   assert.equal($('cfgStewardDecisions').textContent, t('settings.steward.decisions.empty'));
 });
 
+test('the activity log says why in words, and never the opposite of what was done', async () => {
+  const row = (seq, tool, basis, args = {}) => ({ seq, at: '2026-12-23T23:30:00.000Z', tool, targetSessionId: 'sess_1', basis, args }), why = name => t('settings.steward.decisions.' + name);
+  page.answers['/api/steward/decisions?limit=50'] = () => ({ ok: true, total: 5, rows: [
+    row(1, 'steward_thread_message', { inboxSeq: 7, auto: true, origin: 'steward-continue' }), row(2, 'steward_continue_stopped', { inboxSeq: 7, auto: true, origin: 'steward-continue', reason: 'three times in a row' }),
+    row(3, 'user_stop', { origin: 'ui_stop', reason: 'user_stop' }), row(4, 'steward_thread_message', { origin: 'constructor', auto: true }), row(5, 'steward_thread_message', { inboxSeq: 9 })] });
+  if (!$('cfgStewardNote')) markup('<p id="cfgStewardNote"></p>');
+  page.domain.openPanel('decisions'); await tick();
+  const line = seq => $('cfgStewardDecisions').querySelector('[data-decision-seq="' + seq + '"]'), basis = seq => line(seq).querySelector('.steward-decision-basis').textContent;
+  assert.deepEqual([1, 2, 3, 4, 5].map(basis), [why('basisOrigin.continue'), why('basisInbox'), why('basisOrigin.stop'), why('basisAuto'), why('basisInbox')]);
+  const told = async seq => { line(seq).querySelectorAll('button').at(-1).click(); await tick(); return $('cfgStewardNote').textContent; };
+  assert.match(await told(2), /three times in a row · steward_continue_stopped/, 'the reason stands in the details');
+  assert.doesNotMatch(await told(3), /user_stop · user_stop/, 'a mark for programs is no reason');
+  page.answers['/api/steward/decisions?limit=50'] = () => ({ ok: true, total: 0, rows: [] }); page.domain.openPanel('decisions'); await tick();
+});
+
 test('the two limits for all threads say that they need the steward, and cannot be set while it is off', async () => {
   for (const id of ['settingsSecTurns', 'settingsSecParallel']) { const from = index.indexOf(`id="${id}"`); markup('<section ' + index.slice(from, index.indexOf('</section>', from) + '</section>'.length)); }
   make('input', { id: 'stewardBoardMax' });

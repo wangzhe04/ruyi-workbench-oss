@@ -65,7 +65,7 @@ const STEWARD_STATE_LABELS = Object.freeze({
   running: '进行中',
   needs_you: '需要你',
   done: '已收工',
-  stopped: '已停工',
+  stopped: '停下了',
   // 116c 补齐:五态之外的显式逃生舱(mission-state.js 的第六个取值)。116a 只装了任务五态,
   // 到 deriveStewardThreadState 落地时才需要它 —— 缺了会让这类线程的人话标签退化成英文枚举值。
   // 116-3 P1-5:措辞从「速问」改成「速查中」。§8.1 第 7 条明令界面不出现「速问」这个系统标签;
