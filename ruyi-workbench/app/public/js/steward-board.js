@@ -293,7 +293,7 @@ const talkMissed = id => doc()?.dispatchEvent(new CustomEvent('ruyi:talk-missed'
 function holdBeside(drawer, column, steward, id, focus) {
   column.hidden = true; delete column.dataset.collapsed;
   if (!steward) return false;   // it is held while the person is in the workbench, and stands there again afterwards
-  if (!id || stewardPageOpen()) { drawer.away(); return false; }
+  if (!id || stewardPageOpen()) { drawer.away(id); return false; }
   if (focus || !drawer.isOpen() || drawer.currentSessionId() !== id) void drawer.openThread(id, { focus });   // focus: somebody has pressed it, also when it stands there already
   return true;
 }
