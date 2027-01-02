@@ -91,10 +91,10 @@ test('[3] asked for while the look of half past waits or is at work: that one is
 });
 
 test('[3b] the button is pressed while the end of a look is being written down: "already running", and the next look at its time may be silent all the same', async () => {
-  const task = await made('刚看完的巡检'), { askedFor, inFlightTaskIds } = app.schedulerRuntime, over = askedFor.delete, write = fs.promises.rename; let pressed; obeys();
+  const task = await made('刚看完的巡检'), { askedFor, inFlightTaskIds } = app.schedulerRuntime, over = askedFor.delete, write = fs.promises.rename; let pressed; obeys(); app.schedulerRuntime.lastError = '';
   // The look has its answer; the disk is slow just then, when the table of the tasks is written.
   askedFor.delete = id => { askedFor.delete = over; fs.promises.rename = async (...files) => { fs.promises.rename = write; pressed = await app.schedulerRunNow(task); return write.apply(fs.promises, files); }; return over.call(askedFor, id); };
-  try { app.schedulerDispatchFire(task, 'ontime', Date.parse(task.state.nextFireAt)); assert.ok(await until(() => pressed && !inFlightTaskIds.has(task.id))); } finally { askedFor.delete = over; fs.promises.rename = write; }
+  try { app.schedulerDispatchFire(task, 'ontime', Date.parse(task.state.nextFireAt)); const through = await until(() => pressed && !inFlightTaskIds.has(task.id)); assert.ok(through, JSON.stringify({ pressed, runs: inFlightTaskIds.has(task.id), error: app.schedulerRuntime.lastError, heard: heard.length, ended: ended(task), state: task.state })); } finally { askedFor.delete = over; fs.promises.rename = write; }
   assert.equal(pressed.busy, true); assert.equal((await last()).quiet, 1);
   assert.equal(await due(task), 'succeeded'); assert.match(spoken(), /空字串/); assert.equal((await last()).quiet, 1, 'nobody waits for this one');
 });
