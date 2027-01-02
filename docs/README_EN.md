@@ -2,7 +2,7 @@
 
 [中文](README.md) · **English**
 
-The current stable version is [3.5.0](release-notes/v3.5.0_EN.md) (2026-12-29). There is a [preview of 4.0](release-notes/v4.0.0-preview.1_EN.md) ([DATE]). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
+The current stable version is [3.5.0](release-notes/v3.5.0_EN.md) (2026-12-29). There is a [preview of 4.0](release-notes/v4.0.0-preview.1_EN.md) (2027-01-02). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
 
 ## Use and deployment
 
@@ -18,7 +18,7 @@ The current stable version is [3.5.0](release-notes/v3.5.0_EN.md) (2026-12-29). 
 
 | Document | Content |
 |---|---|
-| [4.0.0 Preview 1 notes](release-notes/v4.0.0-preview.1_EN.md) | Preview of [DATE] |
+| [4.0.0 Preview 1 notes](release-notes/v4.0.0-preview.1_EN.md) | Preview of 2027-01-02 |
 | [3.5.0 release notes](release-notes/v3.5.0_EN.md) | Final version of 2026-12-29 |
 | [3.4.0 release notes](release-notes/v3.4.0_EN.md) | Final version of 2026-12-27 |
 | [3.3.0 release notes](release-notes/v3.3.0_EN.md) | Final version of 2026-12-26 |

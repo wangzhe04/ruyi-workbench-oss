@@ -1,6 +1,6 @@
 # 发行说明 · Changelog
 
-## [4.0.0-preview.1](docs/release-notes/v4.0.0-preview.1.md) · Windows x64 · 预览版 · [DATE]
+## [4.0.0-preview.1](docs/release-notes/v4.0.0-preview.1.md) · Windows x64 · 预览版 · 2027-01-02
 
 4.0 的第一个公开预览。稳定版仍是 3.5.0。变化都写在下面「4.0.0」里。
 
