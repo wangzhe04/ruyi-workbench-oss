@@ -120992,12 +120992,14 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 两个引擎都接 messageMeta。修订交付时沿用调用方给的来源。
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
-  let own = null, told = null, earlyError = false;
+  let own = null, told = null, earlyError = false, began = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
   // 用户对管家开口说的话,由管家转到线程里,在那条线程里也还是说出来的。
   const meta = input.byUser === true ? input.messageMeta : { ...(input.messageMeta || { origin: 'steward', tool: String(tool || '') }), ...(StewardHooks.currentTurnSpoken?.() ? { spoken: true } : {}) };
-  // The session event reserves a place. For unattended relays only the engine admission confirms delivery.
-  const admitted = () => { DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID); tell(own); };
+  // The session event reserves a place. For unattended relays only the engine admission confirms delivery. The place may come free after an hour, and he has other things to do:
+  // after a moment he hears that the thread has his words and stands in line. Nothing begins without the check, and began() says whether it did.
+  const admitted = () => { began = true; DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID); tell(own); };
+  const standsInLine = () => { const late = setTimeout(() => tell(own), 1500); if (late.unref) late.unref(); };
   const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, stewardAdmitted: input.checkStewardStart && admitted, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
@@ -121007,7 +121009,7 @@ function stewardLaunchTurn(input, tool) {
       } : null;
       // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
       // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
-      if (input.checkStewardStart) return;
+      if (input.checkStewardStart) return standsInLine();
       if (input.byUser !== true) admitted();
       else if (!own) tell(null);
       else { const late = setTimeout(() => { if (!earlyError) tell(own); }, 1500); if (late.unref) late.unref(); }
@@ -121028,7 +121030,7 @@ function stewardLaunchTurn(input, tool) {
       throw error;
     }
     if (result?.stewardRefusal) return result;
-    if (input.checkStewardStart && !told && result?.stopped && !result.ran) return { stewardRefusal: stewardTargetStopped(launchSid) };
+    if (input.checkStewardStart && !began && result?.stopped && !result.ran) return { stewardRefusal: stewardTargetStopped(launchSid) };
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
     if (earlyError) {
       // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
@@ -121040,7 +121042,7 @@ function stewardLaunchTurn(input, tool) {
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
     ? WorkDataMaintenanceHooks.run('turn', run) : run();
-  promise.registration = registration;
+  promise.registration = registration; promise.began = () => began;
   promise.finally(() => { registered(null); if (launchSid) stewardLaunchingTurns.delete(launchSid); }).catch(() => {});
   return promise;
 }
@@ -121421,9 +121423,10 @@ function stewardTargetStopped(sessionId, stopped = 'thread', where = {}) {
 function stewardTurnChanged(sessionId) {
   return stewardFail('steward.busy', '这条线程刚刚又往前走了一步,这句话没有递进去;看一眼它现在怎样再决定', { sessionId });
 }
-function stewardStartGuard(sessionId, ctx, expectedTurnSeq) {
+function stewardStartGuard(sessionId, ctx, expectedTurnSeq, late) {
   if (expectedTurnSeq === undefined) return {};
   return { expectedTurnSeq, async checkStewardStart() {
+    const less = await late(); if (less) return less;   // the person may have lowered his rights while the turn waited
     const now = await stewardThreadStandsStill(sessionId, ctx);
     return now.stops || (now.turnSeq !== expectedTurnSeq ? stewardTurnChanged(sessionId) : null);
   } };
@@ -121663,7 +121666,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
       const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq),
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq, late),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -121675,7 +121678,8 @@ async function stewardImplThreadContinue(args, ctx, config) {
         if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
-      if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
+      undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
+      if (now.turnSeq !== undefined && !launched.began()) void launched.catch(() => null).then(() => launched.began() || remembers?.undo());   // it stands in line; if no turn comes of it, what it was given goes again
       return { undoRef };
     },
   }).catch(async error => { await remembers?.undo(); throw error; });

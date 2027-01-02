@@ -76,6 +76,24 @@ test('a stop recorded at the same turn number after the driver loads the thread 
       [false, 'target_stopped', [], [], undefined, stop.at]);
   } finally { s.SessionExecutionHooks.admitModel = admit; }
 });
+// A place can come free after an hour. He has other things to do meanwhile.
+for (const meanwhile of ['nothing', 'taken back', 'stopped', 'a lower level']) test('a thread that waits long for its place does not hold up the steward; meanwhile: ' + meanwhile, async () => {
+  const place = Promise.withResolvers(), before = await s.loadSession(id);
+  s.StewardHooks.acquireTurnSlot = () => place.promise;
+  let result;
+  try {
+    result = await Promise.race([relay(), new Promise(done => setTimeout(done, 8000, null))]);
+    assert.ok(result, 'he still waits for the place'); assert.equal(result.ok, true); assert.deepEqual(starts, []);
+    assert.deepEqual(result.memories.given.map(row => row.id), ['units']);
+    if (meanwhile === 'taken back') await s.updateSessionMeta(id, { stewardWatch: false });
+    if (meanwhile === 'a lower level') await level('careful');
+    if (meanwhile === 'stopped') assert.ok(s.requestSessionExecutionStop(id, s.sessionExecutionSnapshot(id), 'stopped', 'you').stopped);
+  } finally { place.resolve({ granted: meanwhile !== 'stopped', release() {} }); }
+  const now = await settled();
+  for (let n = 0; n < 200 && meanwhile !== 'nothing' && (await s.loadSession(id)).memoryPins?.length; n++) await new Promise(done => setTimeout(done, 10));
+  if (meanwhile === 'nothing') { assert.deepEqual(starts, ['quarterly']); assert.equal((await s.loadSession(id)).memoryPins.length, 1); return; }
+  assert.deepEqual([starts, (await s.loadSession(id)).memoryPins || [], now.messages, now.launchedBy, now.stewardLastTurn], [[], [], before.messages, before.launchedBy, before.stewardLastTurn]);
+});
 
 const his = { role: 'user', content: 'quarterly', meta: { origin: 'steward' } };
 const person = { role: 'user', content: 'annual', steered: true };
@@ -133,7 +151,8 @@ for (const unheard of [true, 'maybe', undefined]) test('handover and recovery ke
   s.handOverWords({ turnSeq: 1, messages: [row] }, to);
   if (unheard) assert.match(s.unheardWords(to, false).text, /^\[管家插话,/);
   if (unheard) assert.match(s.unheardWords(to, false, { message: row.content }).text, /^\[管家插话,/, 'equal words from the person have a different speaker');
-  assert.match(s.buildClaudeRecoveryHistory(to.messages), /<steward>\nquarterly/);
+  // What was not heard stands in front of the message, so the copy of the conversation does not say it a second time.
+  if (unheard) assert.equal(s.buildClaudeRecoveryHistory(to.messages), ''); else assert.match(s.buildClaudeRecoveryHistory(to.messages), /<steward>\nquarterly/);
   s.syncProviderHistoryFromDisplay(to);
   assert.match(to.providerHistory[0].content, unheard === 'maybe' ? /^\[管家插话,可能/ : /^\[管家插话\]/);
 });
