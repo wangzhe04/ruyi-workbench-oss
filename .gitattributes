@@ -6,6 +6,7 @@
 *.ps1 text eol=crlf
 *.svg text
 *.png binary
+*.webp binary
 *.ico binary
 *.dll binary
 *.exe binary
