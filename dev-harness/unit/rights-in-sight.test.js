@@ -288,6 +288,16 @@ test('a partial save explains what persisted, and late errors stay out of anothe
   assert.equal(tray.childElementCount, 0);
 });
 
+test('a restored choice has a newer stamp even when the file is older, and leaves typing alone', async () => {
+  const session = { id: 'a', updatedAt: at(4), desktopTools: true, engineRouteScope: 'thread', engineRoute: byOther };
+  const one = await head(session), input = page.add('textarea', 'promptInput');
+  input.value = 'unfinished';
+  one.heard({ sessionId: 'a', updatedAt: at(1), choicesAt: 3, desktopTools: false, engineRouteScope: null, engineRoute: byApi, permissionMode: 'plan' });
+  one.heard({ sessionId: 'a', updatedAt: at(4), choicesAt: 2, engineRoute: byOther, permissionMode: 'auto' });
+  assert.deepEqual([session.desktopTools, session.engineRouteScope, session.engineRoute, session.permissionMode, input.value], [false, undefined, byApi, 'plan', 'unfinished']);
+  assert.ok(one.says('permission').includes(zh['look.rights.plan']));
+});
+
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {
   const told = name => program.eventStreamRing.filter(frame => frame.event === name).map(frame => frame.data), made = await program.createSession({ title: 'x', cwd: root }), id = made.id;
   await program.updateSessionMeta(id, { title: 'y' }); assert.deepEqual(told('thread.choices'), [], 'a new name is no choice');

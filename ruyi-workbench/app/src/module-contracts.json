@@ -2555,6 +2555,7 @@
         "stopSessionForDeletion",
         "storesInFolder",
         "takeSessionHead",
+        "tellRestoredChoices",
         "tellThreadChoices",
         "threadMemoryOnDisk",
         "threadMoveChains",
@@ -2816,6 +2817,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "THREAD_MEMORY_FIELDS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
           "kinds": [
             "read"
           ]
@@ -18991,6 +18999,7 @@
         "ToolPreparedMedia",
         "agentConversationContextMeta",
         "agentNodeContextWindow",
+        "agentSummaryRow",
         "agentWakeAttempted",
         "agentWakeChain",
         "agentWakeJobKey",
@@ -32267,6 +32276,7 @@
         "stewardDir",
         "stewardEventDedupeKey",
         "stewardHeldTurnSessions",
+        "stewardHoldRefusal",
         "stewardInboxCounts",
         "stewardInboxCountsMemo",
         "stewardInboxJournal",
@@ -33769,6 +33779,7 @@
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
+        "stewardRefusedStart",
         "stewardRelatedRowForModel",
         "stewardRelayAutoAllowed",
         "stewardResolveAnswerBasis",
@@ -37922,6 +37933,7 @@
         "stewardOverviewBlock",
         "stewardParseReply",
         "stewardPersonaBlock",
+        "stewardRefusedStartLines",
         "stewardSalvageReply",
         "stewardSwitchText",
         "stewardThreadDigestRows",
@@ -38288,6 +38300,13 @@
           ]
         },
         {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardRuntime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardCanonWorkspacePath",
           "kinds": [
@@ -38402,6 +38421,13 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_DECIDE_LABELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_INBOX_EVENTS_PER_TURN",
           "kinds": [
             "read"
           ]
@@ -39896,6 +39922,13 @@
         },
         {
           "provider": "13i-steward-inbox.js",
+          "symbol": "stewardHoldRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
           "symbol": "stewardInboxPendingState",
           "kinds": [
             "call"
@@ -40774,6 +40807,13 @@
         {
           "provider": "13o-steward-runner-prompt.js",
           "symbol": "stewardVisitNotesPrompt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardEventLine",
           "kinds": [
             "read"
           ]
@@ -43140,11 +43180,13 @@
         "stewardMemoryNoLonger",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
+        "stewardOpeningGifts",
         "stewardPressedPlan",
         "stewardPressedStale",
         "stewardStoreSteps",
         "stewardThreadToBe",
         "stewardThreadToRemember",
+        "stewardUnrequestedMemories",
         "stewardVersionMark",
         "storeThreadMemories",
         "takeBackStewardMemory",
@@ -44185,6 +44227,7 @@
       "layer": "unclassified",
       "provides": [
         "stewardEnrichInboxRows",
+        "stewardQueuedRefusal",
         "stewardQuickClose",
         "stewardTurnOnlyLooked"
       ],
@@ -44302,10 +44345,45 @@
           ]
         },
         {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13aa-steward-delivery.js",
           "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardAppendInboxRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardHoldRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardLoadState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardRuntime",
+          "kinds": [
+            "read"
           ]
         },
         {

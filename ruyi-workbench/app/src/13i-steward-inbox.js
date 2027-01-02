@@ -574,6 +574,7 @@ const stewardRuntime = {
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
   loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  refusedStarts: new Map(),   // reported with the next turn, never a reason to start one
   unheard: new Set(),   // 写进了箱子、还没到管家手里的那几条(交接失败、正好停着):13m 记「处理到第几条」时不越过它们
   catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
   cursorHeldSince: 0,   // 游标从什么时候起读不动(被别的程序占着);0 = 没有。记时间不记次数:一夜错过的定时任务会同时来读它好几次
@@ -798,6 +799,10 @@ function stewardApplyPresenceGate(events, managedSeats = new Map()) {
   return out;
 }
 
+function stewardHoldRefusal(row) {
+  stewardRuntime.unheard.add(row.inboxSeq);
+  stewardRuntime.refusedStarts.set(row.inboxSeq, row);
+}
 function stewardResetRuntimeState() {
   stewardRuntime.loaded = false;
   stewardRuntime.cold = true;

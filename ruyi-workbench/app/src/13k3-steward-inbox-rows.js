@@ -29,7 +29,7 @@ async function stewardEnrichInboxRows(rows) {
       if (exempt || asks) row.payload = { ...row.payload, ...(exempt ? { exempt } : { asks }) };
       continue;
     }
-    if (!row || row.kind !== 'done') continue;
+    if (!row || row.kind !== 'done' || row.payload?.source === 'launch_refused') continue;
     const sid = safeSessionId(row.sessionId);
     if (!sid) continue;
     if (!heads.has(sid)) heads.set(sid, await stewardReadSessionHead(sid).catch(() => null));
@@ -90,4 +90,21 @@ async function stewardQuickClose(sessionId) {
   return { ok: true, sessionId: sid, closedAt, closedTurnSeq, changed: true };
 }
 
-Object.assign(StewardHooks, { enrichInboxRows: stewardEnrichInboxRows, quickClose: stewardQuickClose });
+// No turn number was consumed. Keep the previous outcome intact and give this
+// receipt its own identity, without asking the runner to start an inbox turn.
+async function stewardQueuedRefusal(sessionId, reason) {
+  const config = await readConfig();
+  if (!config.stewardEnabledV1) return;
+  const key = reason === 'target_stopped' ? 'startStopped' : reason === 'changed_meanwhile' ? 'startChanged' : 'startRefused';
+  const summary = doctorLocaleCatalog(config.locale)['stewardInbox.' + key] || 'Queued turn did not start. Do not retry.';
+  await stewardLoadState();
+  const inboxSeq = ++stewardRuntime.inboxSeq;
+  const row = { inboxSeq, kind: 'done', sessionId, missionId: sessionId, runId: '', seq: 'refused-' + inboxSeq, at: nowIso(), count: 1,
+    payload: { source: 'launch_refused', aborted: true, wake: false, summary } };
+  try { await stewardAppendInboxRows([row]); }
+  catch (error) { if (stewardRuntime.inboxSeq === inboxSeq) stewardRuntime.inboxSeq--; throw error; }
+  stewardRuntime.lastInboxAt = row.at;
+  stewardHoldRefusal(row);
+}
+
+Object.assign(StewardHooks, { queuedRefusal: stewardQueuedRefusal, enrichInboxRows: stewardEnrichInboxRows, quickClose: stewardQuickClose });

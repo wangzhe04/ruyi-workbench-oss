@@ -122,7 +122,8 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
   if (eventStreamIsStewardSession(sid)) return;
   const onlyIfChanged = Boolean(opts && opts.onlyIfChanged);
   if (eventStreamStateBusy.has(sid)) {
-    eventStreamStateAgain.set(sid, (eventStreamStateAgain.get(sid) === false ? false : true) && onlyIfChanged);
+    const pending = eventStreamStateAgain.get(sid);
+    eventStreamStateAgain.set(sid, { onlyIfChanged: pending?.onlyIfChanged !== false && onlyIfChanged, restored: pending?.restored || opts.restored });
     return;
   }
   eventStreamStateBusy.add(sid);
@@ -171,13 +172,13 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
     if (onlyIfChanged && eventStreamLastRowSig.get(sid) === sig) return;
     if (eventStreamLastRowSig.size >= EVENT_STREAM_ROW_SIG_MAX && !eventStreamLastRowSig.has(sid)) eventStreamLastRowSig.clear();
     eventStreamLastRowSig.set(sid, sig);
-    eventStreamPublish('thread.state', frame);
+    eventStreamPublish('thread.state', opts.restored ? { ...frame, restored: true } : frame);
   } finally {
     eventStreamStateBusy.delete(sid);
     if (eventStreamStateAgain.has(sid)) {
       const again = eventStreamStateAgain.get(sid);
       eventStreamStateAgain.delete(sid);
-      void eventStreamEmitThreadState(sid, { onlyIfChanged: again });
+      void eventStreamEmitThreadState(sid, again);
     }
   }
 }
@@ -252,7 +253,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   // steward.turn: a round of the steward himself has begun or is over.
-  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { if (eventStreamIsStewardSession(sid)) eventStreamPublish('steward.turn', eventStreamStewardNow()); else void eventStreamEmitThreadState(sid); }); return; }
+  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { if (eventStreamIsStewardSession(sid)) eventStreamPublish('steward.turn', eventStreamStewardNow()); else void eventStreamEmitThreadState(sid, { restored: data.restored === true }); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
   // (perf 复盘,别再试一遍:「零 SSE 客户端时跳过这一趟现算」看着白赚 —— 每次 saveSession 省一次读头 + 读待决账本 —— 但【不能】加
   //  `if (!eventStreamClients.size) return`。这一趟不只是发帧:它还(a)把这一帧塞进 200 条的断线补发环 eventStreamRing —— 客户端

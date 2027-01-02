@@ -145,6 +145,11 @@ const t = createRunner('THREAD MEMORY GIVEN BROWSER'), { ok } = t, PICTURES = pr
     ok(await wait(`${chat}?.querySelector('[role=status]').textContent === ${JSON.stringify(zh['memoryReceipt.done'])}`) && (await view()).excluded.some(row => row.id === 'footer'), 'W9c taken back by the person');
     await read(`${log}.querySelector('button').click(), true`);
     ok(await wait(`${log}?.querySelector('[role=status]').textContent === ${JSON.stringify(zh['memoryReceipt.absent'])}`), 'W9d the other button says it is already gone');
+    await note('heading', '标题格式', '标题用黑体');
+    await say('steward_thread_new', { title: '排版', brief: { userText: '整理标题' }, relatedSessionId: sid, memories: [{ id: 'heading' }] });
+    await fx.reload(); await fx.setLens('steward');
+    const bundled = `[...document.querySelectorAll('#stewardFeed [data-receipt="thread-memory"]')].find(box => box.textContent.includes('标题格式'))`;
+    ok(await wait(`${bundled}?.querySelector('button')?.textContent === '撤回'`), 'W9e the new thread receipt keeps its memory button after reload');
     ok(!fx.exceptions.length, 'W8b no browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

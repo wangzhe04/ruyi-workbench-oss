@@ -304,7 +304,7 @@ async function stewardToldRows(calls, acts = [], done = [], titleOf = stewardDis
     if (STEWARD_TOLD_ELSEWHERE.includes(tool) || reason.startsWith('agreed_') || ok && (result.changed === false || result.exemptDelegation || result.byHimself) || tool === 'steward_config_set' && !proposed || launches.includes(tool) && result?.sessionId && (ok || reason === 'launch_unconfirmed')) continue;
     const thing = stewardCallThing(tool, args, result), later = calls.slice(i + 1).filter(one => one.name === tool);
     // Several successful gifts to one thread in a turn each have their own take-back button.
-    const gift = ok && tool === 'steward_thread_memory_set' && result.undoRef?.given?.length;
+    const gift = ok && result.undoRef?.given?.length;
     if (!gift && (later.some(one => stewardCallThing(tool, one.input, one.result) === thing) || done.some(row => stewardCallThing(row.tool, row.args, row.result) === thing))) continue;
     if (['invalid_request', 'not_found'].includes(result?.error) && later.some(one => one.result?.ok === true)) continue;   // a call that was not right, put right afterwards
     if (proposed && acts.some(act => act.kind === 'tool' && stewardCallThing(act.tool, act.args, null, true) === stewardCallThing(tool, args, result, true))) continue;

@@ -803,8 +803,8 @@ function stewardLaunchTurn(input, tool) {
       if (!refusedInPerson() && !isModelRefusal(error) && !(error?.code === 'DELIVERY_CHANGED' && !input.expectedDelivery)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
-    if (result?.stewardRefusal) return result;
-    if (input.checkStewardStart && !began && result?.stopped && !result.ran) return { stewardRefusal: stewardTargetStopped(launchSid) };
+    const refusal = result?.stewardRefusal || (input.checkStewardStart && !began && result?.stopped && !result.ran && stewardTargetStopped(launchSid));
+    if (refusal) return stewardRefusedStart(launchSid, refusal, !began && told?.value, input.undoMemories);
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
     if (earlyError) {
       // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
@@ -1106,8 +1106,8 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 117d 第 0 步:回退锚点。undoRef.sessionId 是「删掉这条线程」的把手,但整单回退要的是
   // 【被递那一回合将拥有的 seq】—— 与 09-workflow 的 plannedTurnSeq 同口径(session.turnSeq + 1);
   // 新建会话 turnSeq 恒为 0,故委托书是第 1 回合。rewindSession 按这个 seq 定位首条用户消息。
-  const registration = await launched.registration;
-  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
+  const registration = await launched.registration, { gifts, ...receipt } = remembers || {};
+  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration, ...gifts } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
     tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
@@ -1138,7 +1138,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     ...selection,
     briefTruncated: composed.truncated, tier: tiered.tier, engine: tiered.engine, undoRef,
     ...(delegation.steps ? { delegation: { kind: 'ordered_steps', steps: delegation.steps, coordinatorSessionId: session.id, status: 'accepted' } } : {}),
-    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}), ...(remembers ? { memories: remembers } : {}),
+    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}), ...(remembers ? { memories: receipt } : {}),
   };
 }
 
@@ -1190,6 +1190,14 @@ async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where }
   const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || !runId && agentWakeSuppressed.has(sessionId) || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
   if (which) return { stops: stewardTargetStopped(sessionId, which, { ...(runId ? { runId } : {}), ...where }) };
   return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };
+}
+async function stewardRefusedStart(sessionId, stewardRefusal, queued, undoMemories) {
+  if (!queued) return { stewardRefusal };
+  await undoMemories?.();
+  await StewardHooks.queuedRefusal(sessionId, stewardRefusal.reason).catch(error => {
+    logEvent({ kind: 'steward_inbox_append_failed', code: String(error?.code || ''), sessionId });
+  });
+  return { stewardRefusal };
 }
 function stewardTargetStopped(sessionId, stopped = 'thread', where = {}) {
   return stewardFail('propose_required', stewardStoppedRefusal(stopped), { reason: 'target_stopped', sessionId, ...where, stopped });
@@ -1440,7 +1448,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
       const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq, late),
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq, late), undoMemories: remembers?.undo,
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -1462,7 +1470,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 修前 answer 交回的 undoRef 没有回合号,前端「撤回」按 0+1 回退 = 把整条线程从第 1 回合起删光;steer 交回的
   // 锚点指着正在跑的那一回合,撤回先停掉用户的回合再回退失败。这两支一律不给撤回锚点(kind:'none')。
   const deliveredChannel = String((delivered && delivered.channel) || 'turn');
-  const finalUndoRef = deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel };
+  const finalUndoRef = { ...(deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel }), ...remembers?.gifts };
 
   stewardAppendDecision({
     tool: 'steward_thread_continue', pressed: ctx?.userPressed,

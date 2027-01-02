@@ -73,9 +73,9 @@ export function appendSettingsReceipt(host, result, { t, api, refresh = () => {}
 // The same receipt in the decision log and under the steward's reply. Only the
 // tool's successful, versioned gifts have a button, never a proposal or a label.
 export function appendMemoryReceipt(host, row, { t, api }) {
-  if (row?.tool !== 'steward_thread_memory_set') return false;
+  if (!['steward_thread_memory_set', 'steward_thread_new', 'steward_thread_continue'].includes(row?.tool)) return false;
   const ref = row.result?.ok === true ? row.result.undoRef : row.mayAct === 'auto' && row.undoRef;
-  if (ref?.kind !== 'thread_memory' || !ref.sessionId || !Array.isArray(ref.given)) return false;
+  if (!ref?.sessionId || !Array.isArray(ref.given)) return false;
   const doc = host.ownerDocument;
   let shown = false;
   for (const gift of ref.given) {

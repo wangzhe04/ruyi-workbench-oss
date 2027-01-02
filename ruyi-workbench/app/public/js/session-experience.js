@@ -1498,7 +1498,7 @@ function bindLiveEventStream() {
         // frame.title 是服务端 displayTitle（13r eventStreamEmitThreadState），不是会话头的 title 原话 —— 修前它被写进
         // state.currentSession.title，把原话盖掉、且占位 'New session' 会把线程头打回「未命名线程」。现在进展示名表，
         // 占位不覆盖已有的好名字；名字一到线程头当场换（不重画消息树，左栏那一行由它自己的订阅者刷）。
-        if (rememberDisplayTitle(state.displayTitles, data.sessionId, data.title) && data.sessionId === state.currentSession?.id) paintSessionTitle();
+        if (rememberDisplayTitle(state.displayTitles, data.sessionId, data.title, data.restored) && data.sessionId === state.currentSession?.id) paintSessionTitle();
       }
       void pushLiveTurn(data && data.sessionId);
     });
