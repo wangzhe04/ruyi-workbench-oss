@@ -147,7 +147,7 @@ def test_windows():
 
 def test_final():
     print("what cannot be taken back is asked about alone")
-    for name in ("Send", "Send now", "Delete", "Pay $20", "Submit", "Don't save", "发送", "确认付款", "提交订单", "不保存(&N)", "Place your order", "Post"):
+    for name in ("Send", "Send now", "Delete", "Pay $20", "Submit", "Don't save", "发送", "确认付款", "提交订单", "不保存(&N)", "Place your order", "Post", "Delete Report.docx", "卸载微信"):
         fresh()
         with Program() as pc:
             city, = form(pc, "City")

@@ -29,7 +29,7 @@ def _final(step):
     """Why this press is asked about alone, or None. Also the Yes of a box that asks whether to delete."""
     if step.act != "invoke" or step.row.kind not in final.PRESSED:
         return None
-    found = final.button(step.row.name)
+    found = final.presses(step.row.name)
     about = "" if found else final.asked(step.row, step.sheet)
     return (found or about) and {"error": f"this step would {'answer a question about' if about else 'press'} '{about or found.group(0)}'. Sending, deleting, paying, submitting and the like "
                                           "are never done inside of a row; nothing was pressed. When it is clear that the person wants it, do it with ui_step in a call of its own.",

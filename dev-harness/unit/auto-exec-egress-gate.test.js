@@ -759,7 +759,10 @@ describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () 
       'controls = runpy.run_path(sys.argv[1])',
       'check = controls["unsaid"]',
       'examples = json.load(open(sys.argv[2], encoding="utf-8"))',
-      'wrong = [name for name, ask in examples if bool(check(name, "")) != ask or check(name, name) or (ask and not controls["unseen"](name, ""))]',
+      // It knows what is really pressed: it may ask for the whole name of one that the workbench lets pass ("Delete key"), never the other way round.
+      'wrong = [name for name, ask in examples if ask and not check(name, "") or check(name, name) or ask and not controls["unseen"](name, "")]',
+      'wrong += [name for name in ("Delete Report.docx", "Uninstall Office", "删除好友", "清空购物车") if not check(name, "")]',
+      'wrong += [name for name in ("Sender", "Postal code", "Deleted items", "Payment method", "Resend later", "Order history") if check(name, "")]',
       'assert not wrong, wrong',
     ].join('\n');
     const result = require('node:child_process').spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-X', 'utf8', '-c', code, component, file], { stdio: 'inherit', windowsHide: true });

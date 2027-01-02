@@ -21,7 +21,8 @@ _SAVE = re.compile(r"\bsave\b.*\?|保存.*[?？吗]", re.IGNORECASE)
 _BOX = 30                   # a window with at most so many controls is a question to the person
 
 
-# Whole button names follow STEWARD_FINAL_PRESS. A question or a line of OCR can contain other text, so WORDS also searches inside it.
+# Whole button names follow STEWARD_FINAL_PRESS, so that none of them is missing here, however it is written (支 付, Ｏｒｄｅｒ). The workbench judges what the call says;
+# here it is known what is really pressed, and WORDS finds the word inside of it as well.
 def _zh(verbs, objects=""):
     tail = objects + "|" if objects else ""
     return rf"(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去)?并?(?:{verbs})(?:{tail}并?(?:关闭|退出|离开|继续|返回)|了|吧)?"
@@ -60,6 +61,12 @@ def button(label):
     return _BUTTON.fullmatch(re.sub(r"^[\W_]+|[\W_]+$", "", words)[:200])
 
 
+def presses(label):
+    """What makes the press of this button final, or None: its whole name is in the list that the workbench has, too, or one of WORDS stands in it. "Delete
+    Report.docx" is in no list, and whoever said only "Report" has not said that something is deleted."""
+    return button(label) or WORDS.search(str(label or ""))
+
+
 def asked(row, sheet):
     """The question that this Yes or No answers, when that cannot be taken back. ''. All of it, and not only the word that was found: whoever allows the call
     reads whether something is deleted for good."""
@@ -91,7 +98,7 @@ def _still(words):
 
 def unsaid(label, given):
     """The refusal when `label` is such a button and the call did not give its whole name. None."""
-    found = button(label)
+    found = presses(label)
     if not found or _plain(label) == _plain(given):
         return None
     return {"error": f"this presses '{label}', and the call did not say so. Nothing was pressed. If that is what the person wants, call again with the whole name.",
