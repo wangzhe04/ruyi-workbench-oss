@@ -553,15 +553,15 @@ test('a gift with a new thread or a relay can be taken back independently of the
   for (const id of ['first', 'second', 'third', 'requested']) await save(cwd, id);
   await write({ ...settings, defaultWorkspace: cwd, stewardRightsV1: 'free', permissionMode: 'bypass', stewardThreadBriefV1: false });
   const hooks = app.__eval('StewardHooks'), asked = hooks.userAskedFor;
-  // One look for all that is given, as the check judges it: what was not asked for makes the whole not asked for. It answers late; no start waits for it.
+  // One look for all that is given, as the check judges it: what was not asked for makes the whole not asked for. It answers only after the start: a start that waits for it gives up here and is seen in the list.
   const went = globalThis.__went = [], looked = [];
   hooks.userAskedFor = async (_, quote, want) => {
-    await new Promise(done => setTimeout(done, 50)); went.push(want.give.length); looked.push(await app.__eval('stewardCheckAction')(want));
+    let late; await Promise.race([globalThis.__started.promise, new Promise(done => { late = setTimeout(() => { went.push('the start waits'); done(); }, 5000); })]); clearTimeout(late); went.push(want.give.length); looked.push(await app.__eval('stewardCheckAction')(want));
     return { asked: want.give.every(text => text.includes('requested')), answered: true };
   };
-  app.__eval('globalThis.__launch = stewardLaunchTurn; stewardLaunchTurn = () => globalThis.__went.push("start") && Object.assign(Promise.resolve({ran:true}), { registration: Promise.resolve({ rewindTargetTurnSeq: 1 }), began: () => true })');
+  app.__eval('globalThis.__launch = stewardLaunchTurn; stewardLaunchTurn = () => globalThis.__went.push("start") && (globalThis.__started.resolve(), true) && Object.assign(Promise.resolve({ran:true}), { registration: Promise.resolve({ rewindTargetTurnSeq: 1 }), began: () => true })');
   try {
-    const call = (tool, args, ...ids) => app.__eval('toolCall')(tool, { ...args, memories: ids.map(id => ({ id })) },
+    const call = (tool, args, ...ids) => (globalThis.__started = Promise.withResolvers()) && app.__eval('toolCall')(tool, { ...args, memories: ids.map(id => ({ id })) },
       { session: { id: 'steward', kind: 'steward', messages: [], turnSeq: ++round }, trigger: 'user' });
     const fresh = 'steward_thread_new', relay = 'steward_thread_continue';
     const open = await call(fresh, { brief: { userText: 'report' }, relatedSessionId: (await app.createSession({ cwd })).id }, 'first', 'second');
