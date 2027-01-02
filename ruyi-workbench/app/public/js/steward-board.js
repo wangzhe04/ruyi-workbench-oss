@@ -1,6 +1,6 @@
 'use strict';
 
-import { dropHiddenSearch, railIsNarrow, toast } from './util.js';
+import { CONFIG_CHANGED_EVENT, dropHiddenSearch, railIsNarrow, toast } from './util.js';
 import './mission-state.js';
 import { apiRaw } from './net.js';
 import { getLocale } from './i18n.js';
@@ -165,6 +165,13 @@ export const RAIL_ASK_PREVIEW_CHARS = 22;
 function boardEmptyKey(cfg) {
   const ready = !(cfg && Array.isArray(cfg.providers)) || stewardEngineReady(cfg);
   return ready ? 'stewardShell.board.statusEmpty' : 'stewardShell.board.statusEmptyNoModel';
+}
+// The first model is connected while the empty list stands there: it no longer asks for one.
+function followModel(doc, state, t) {
+  doc.addEventListener(CONFIG_CHANGED_EVENT, () => {
+    const words = t(boardEmptyKey(state?.config));
+    for (const say of doc.querySelectorAll('.steward-board-empty-say')) if (say.textContent !== words) say.textContent = words;
+  });
 }
 
 // 走查 U2：一件里全是用户自己新开、还没开口的空线程（thread-facts 的 threadIsBlank）→「新开的」，不进「排队」。
@@ -2439,7 +2446,7 @@ export function createStewardBoard({
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom); document_.addEventListener('ruyi:rows-stale', () => void refreshBoard());   // thread-removal.js
-      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) { syncNow(); loadOlder(); } });
+      followModel(document_, state, t); for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) { syncNow(); loadOlder(); } });
       document_.addEventListener('visibilitychange', () => {
         if (quietRail.on() && !document_.hidden) renderRail(); else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();

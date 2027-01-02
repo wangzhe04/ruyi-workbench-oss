@@ -45,10 +45,10 @@ const focusOn = (page, at) => { if (at) [...page.querySelectorAll('button')].fin
 export function freshPage(own) {
   last = own; const { state, open, choose, ready } = own, first = own.first?.();
   const { sessions, config, currentSession } = state, here = currentSession?.id, current = currentSession?.cwd || config?.defaultWorkspace || '';
-  const page = el('div', 'empty-state look-fresh'), rows = ownLast(sessions, here), list = el('div', 'look-fresh-list'), foot = el('div', 'look-fresh-foot');
+  const page = el('div', 'empty-state look-fresh'), rows = ownLast(sessions, here), places = (sessions || []).map(one => one.cwd), list = el('div', 'look-fresh-list'), foot = el('div', 'look-fresh-foot');
   page.append(el('h2', '', t('look.fresh.ask'))); if (first) page.append(first);
   for (const row of rows) {
-    const name = sessionHeadTitle(state.displayTitles, row, row.recentUserRequest.text), folder = row.cwd ? folderName(row.cwd, rows.map(one => one.cwd)) : '', when = clockOf(row.updatedAt), line = el('button', 'look-fresh-row'); line.type = 'button'; line.dataset.id = row.id;
+    const name = sessionHeadTitle(state.displayTitles, row, row.recentUserRequest.text), folder = row.cwd ? folderName(row.cwd, places) : '', when = clockOf(row.updatedAt), line = el('button', 'look-fresh-row'); line.type = 'button'; line.dataset.id = row.id;
     const place = el('span', 'look-fresh-place'); place.append(...[folder && icon('folder', 14), folder && el('span', '', folder)].filter(Boolean)); place.title = row.cwd || '';
     line.append(el('span', 'look-fresh-name', name), place, el('span', 'look-fresh-when', when)); line.setAttribute('aria-label', [name, folder, when].filter(Boolean).join(' · ')); line.onclick = () => open(row.id); list.append(line);
   }

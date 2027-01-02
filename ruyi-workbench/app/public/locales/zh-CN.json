@@ -9509,7 +9509,7 @@
   "look.settings.engine": "新任务用 {{model}}。",
   "look.settings.fast": "管家办小事用 {{model}}。",
   "look.settings.level": "新任务默认{{level}}。",
-  "look.settings.wait": "等你批准的时限为{{time}}。",
+  "look.settings.wait": "等你批准的时限为 {{time}}。",
   "look.settings.forwardingOff": "已关闭 Claude Code 权限请求转发。需要批准的操作会被拒绝。",
   "look.settings.off": "管家关着。",
   "look.settings.on": "管家开着，按规则代批已关闭。",

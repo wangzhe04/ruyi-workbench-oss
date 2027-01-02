@@ -34,6 +34,12 @@ test('three of them and the rest behind one word; a press opens the thread; a fo
   assert.deepEqual(did, ['open r1', 'tasks', 'folder C:\\B', 'folder C:\\B']);
 });
 
+test('a folder whose name another thread has as well says what it lies in, also when that thread is not among the last ones', async () => {
+  const { freshPage } = await page.load('look-fresh.js'), many = Array.from({ length: 11 }, (_, at) => row('r' + at, at + 1)), at = cwd => ({ cwd });
+  const node = freshPage({ state: { sessions: [row('one', 0, at('C:\\north\\offer')), ...many, row('far', 900, at('C:\\south\\offer'))], config: {} }, open() {}, choose() {} });
+  assert.equal(node.querySelector('.look-fresh-place span').textContent, 'north\\offer'); assert.equal(node.querySelector('[data-id="far"]'), null);
+});
+
 test('nothing done yet: the question alone', async () => {
   const { freshPage } = await page.load('look-fresh.js'), node = freshPage({ state: { sessions: [], config: { defaultWorkspace: 'C:\\A' } }, open() {}, choose() {} });
   assert.equal(node.children.length, 1); assert.equal(node.firstChild.tagName, 'H2');
