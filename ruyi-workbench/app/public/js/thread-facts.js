@@ -374,11 +374,11 @@ export function threadShownTitle(row, untitledLabel) {
 //   · 回合在跑时 `?view=live` 信封不带 displayTitle，索引行又给占位 'New session'，所以【占位不覆盖已有的好名字】
 //     （否则每来一帧 thread.state，线程头就从「助手能力咨询」掉回「未命名线程」）；
 //   · 名字一到（推送里 title 变成非占位）就写进来，调用方重画线程头即可。
-export function rememberDisplayTitle(store, sessionId, title) {
+export function rememberDisplayTitle(store, sessionId, title, restored = false) {
   const id = String(sessionId || '');
   if (!id || !(store instanceof Map)) return false;
   const next = threadShownTitle({ displayTitle: title }, '');
-  if (!next) return false;                       // 空或占位：不写，也不抹掉旧名
+  if (!next && !restored) return false;          // A restored file can really be untitled again.
   if (store.get(id) === next) return false;
   store.set(id, next);
   if (store.size > 400) store.delete(store.keys().next().value);
@@ -386,6 +386,6 @@ export function rememberDisplayTitle(store, sessionId, title) {
 }
 export function sessionHeadTitle(store, session, untitledLabel) {
   const s = session && typeof session === 'object' ? session : {};
-  const known = store instanceof Map ? store.get(String(s.id || '')) : '';
-  return threadShownTitle({ displayTitle: known || '', title: s.title }, untitledLabel);
+  const known = store instanceof Map ? store.get(String(s.id || '')) : undefined;
+  return threadShownTitle({ title: known ?? s.title }, untitledLabel);
 }

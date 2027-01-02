@@ -15396,7 +15396,7 @@ function sessionOlderFile(now) {
   if (sessionRoundHighWater.has(id)) sessionRoundHighWater.set(id, last);
   if (gen) sessionRewindGenHighWater.set(id, gen); else sessionRewindGenHighWater.delete(id);
   if (sessionSeenHighWater.get(id) > last) if (seen >= 0) sessionSeenHighWater.set(id, seen); else sessionSeenHighWater.delete(id);
-  restoreSessionChoices(now);
+  restoreSessionChoices(now); tellRestoredChoices(now);
   notePlace(id, { restored: {}, archivedTurnSeq: now.archivedTurnSeq ?? null, missionId: now.missionId });   // for the copies that were read before this moment
   logEvent({ kind: 'session_older_file_taken', sessionId: id, turnSeq: last, rewindGen: gen });
 }
@@ -15421,6 +15421,13 @@ function restoreSessionChoices(head) {
   threadMemoryStored.set(id, cleanThreadMemory(head));
   applyThreadMemory(activeChildren.get(id)?.session);
   endThreadConsent(id);
+}
+function tellRestoredChoices(head) {
+  const sessionId = head.id;
+  // Even an absent choice replaces the previous one. This is not a new effort default.
+  tellThreadChoices(head);
+  RUYI_EVENTS.emit('thread.memory', { sessionId, rev: ThreadMemoryHooks.rev(head) });
+  RUYI_EVENTS.emit('thread.state', { sessionId, restored: true });
 }
 function sessionTakeFields(session, now, fields) { for (const field of fields) if (now[field] === undefined) delete session[field]; else session[field] = now[field]; }
 // 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
@@ -15661,10 +15668,10 @@ const SESSION_META_STALE_REPLAYS = 2;
 let choiceClock = 0, lastEffortAt = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
-  if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  if (patch && !['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  if (validThreadEffort(patch.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
+  if (validThreadEffort(patch?.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: normalizeSessionEngineRoute(session.engineRoute) || null, engineRouteScope: session.engineRouteScope === 'thread' ? 'thread' : null, desktopTools: sessionDesktopToolsOf(session), threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
 function withLiveChoices(session) {
   const id = session.id, watch = sessionWatchOverrides.get(id);
@@ -85979,10 +85986,13 @@ function compactTurnSummaryEvidence(summary) {
   return evidence;
 }
 
+// Unread interruptions stay on disk for unheardWords, including their files and
+// uncertainty. Select before privacy projection, which drops the delivery flags.
+const agentSummaryRow = message => message && !message.unheard && ['user', 'assistant'].includes(message.role);
 function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
-    if (!message || message.nativeQuestionId && message.unheard || !['user', 'assistant'].includes(message.role)) continue;
+    if (!agentSummaryRow(message)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
@@ -86111,7 +86121,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
     // rule such as /patientCode retains its input-root meaning before wrapping.
     const sourceRows = [], slots = [];
     for (const message of session.messages || []) {
-      if (!message || !['user', 'assistant'].includes(message.role)) continue;
+      if (!agentSummaryRow(message)) continue;
       const content = [{ type: 'text', text: String(message.content || '') }], slot = { attachments: [] };
       if (message.role === 'user') for (const item of Array.isArray(message.attachments) ? message.attachments : []) {
         const value = item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '');   // 与 compactHistoryFromSession 同规:遮盖图不带原名和路径
@@ -117739,6 +117749,7 @@ const stewardRuntime = {
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
   loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  refusedStarts: new Map(),   // reported with the next turn, never a reason to start one
   unheard: new Set(),   // 写进了箱子、还没到管家手里的那几条(交接失败、正好停着):13m 记「处理到第几条」时不越过它们
   catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
   cursorHeldSince: 0,   // 游标从什么时候起读不动(被别的程序占着);0 = 没有。记时间不记次数:一夜错过的定时任务会同时来读它好几次
@@ -117963,6 +117974,10 @@ function stewardApplyPresenceGate(events, managedSeats = new Map()) {
   return out;
 }
 
+function stewardHoldRefusal(row) {
+  stewardRuntime.unheard.add(row.inboxSeq);
+  stewardRuntime.refusedStarts.set(row.inboxSeq, row);
+}
 function stewardResetRuntimeState() {
   stewardRuntime.loaded = false;
   stewardRuntime.cold = true;
@@ -121083,8 +121098,8 @@ function stewardLaunchTurn(input, tool) {
       if (!refusedInPerson() && !isModelRefusal(error) && !(error?.code === 'DELIVERY_CHANGED' && !input.expectedDelivery)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
-    if (result?.stewardRefusal) return result;
-    if (input.checkStewardStart && !began && result?.stopped && !result.ran) return { stewardRefusal: stewardTargetStopped(launchSid) };
+    const refusal = result?.stewardRefusal || (input.checkStewardStart && !began && result?.stopped && !result.ran && stewardTargetStopped(launchSid));
+    if (refusal) return stewardRefusedStart(launchSid, refusal, !began && told?.value, input.undoMemories);
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
     if (earlyError) {
       // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
@@ -121386,8 +121401,8 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 117d 第 0 步:回退锚点。undoRef.sessionId 是「删掉这条线程」的把手,但整单回退要的是
   // 【被递那一回合将拥有的 seq】—— 与 09-workflow 的 plannedTurnSeq 同口径(session.turnSeq + 1);
   // 新建会话 turnSeq 恒为 0,故委托书是第 1 回合。rewindSession 按这个 seq 定位首条用户消息。
-  const registration = await launched.registration;
-  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
+  const registration = await launched.registration, { gifts, ...receipt } = remembers || {};
+  const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration, ...gifts } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
     tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
@@ -121418,7 +121433,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     ...selection,
     briefTruncated: composed.truncated, tier: tiered.tier, engine: tiered.engine, undoRef,
     ...(delegation.steps ? { delegation: { kind: 'ordered_steps', steps: delegation.steps, coordinatorSessionId: session.id, status: 'accepted' } } : {}),
-    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}), ...(remembers ? { memories: remembers } : {}),
+    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}), ...(remembers ? { memories: receipt } : {}),
   };
 }
 
@@ -121470,6 +121485,14 @@ async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where }
   const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || !runId && agentWakeSuppressed.has(sessionId) || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
   if (which) return { stops: stewardTargetStopped(sessionId, which, { ...(runId ? { runId } : {}), ...where }) };
   return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };
+}
+async function stewardRefusedStart(sessionId, stewardRefusal, queued, undoMemories) {
+  if (!queued) return { stewardRefusal };
+  await undoMemories?.();
+  await StewardHooks.queuedRefusal(sessionId, stewardRefusal.reason).catch(error => {
+    logEvent({ kind: 'steward_inbox_append_failed', code: String(error?.code || ''), sessionId });
+  });
+  return { stewardRefusal };
 }
 function stewardTargetStopped(sessionId, stopped = 'thread', where = {}) {
   return stewardFail('propose_required', stewardStoppedRefusal(stopped), { reason: 'target_stopped', sessionId, ...where, stopped });
@@ -121720,7 +121743,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
       const stops = await late() || await remembers?.store(), now = stops || stewardUserDirected(ctx) ? { stops } : await stewardThreadStandsStill(sessionId, ctx); if (now.stops) return now.stops;
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq, late),
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward', ...stewardStartGuard(sessionId, ctx, now.turnSeq, late), undoMemories: remembers?.undo,
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -121742,7 +121765,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 修前 answer 交回的 undoRef 没有回合号,前端「撤回」按 0+1 回退 = 把整条线程从第 1 回合起删光;steer 交回的
   // 锚点指着正在跑的那一回合,撤回先停掉用户的回合再回退失败。这两支一律不给撤回锚点(kind:'none')。
   const deliveredChannel = String((delivered && delivered.channel) || 'turn');
-  const finalUndoRef = deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel };
+  const finalUndoRef = { ...(deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel }), ...remembers?.gifts };
 
   stewardAppendDecision({
     tool: 'steward_thread_continue', pressed: ctx?.userPressed,
@@ -125254,7 +125277,7 @@ async function stewardNoteHandled(events) {
   const handled = stewardHandled;
   const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);
   if (!seqs.length) return;
-  for (const seq of seqs) { handled.done.add(seq); stewardRuntime.unheard.delete(seq); }
+  for (const seq of seqs) { handled.done.add(seq); stewardRuntime.unheard.delete(seq); stewardRuntime.refusedStarts.delete(seq); }
   try { await stewardOpenHandled(); } catch { return; }    // 记录这一刻读不到:先记在内存里,读得到了一起写
   const waiting = stewardWaitingSeqs();
   for (const seq of waiting) handled.done.delete(seq);
@@ -126508,6 +126531,11 @@ function stewardPersonaBlock(config, pack) {
 // 09 的提示词分叉入口(经 StewardHooks.buildSystemPrompt 调)。返回 {stable, volatile}:
 // stable 进 system(版本级常量,前缀缓存完整命中),volatile 进第一条 user 消息前缀(与普通会话
 // 的 turnVolatile 同一投放位置),易变内容后置。
+function stewardRefusedStartLines(entry) {
+  if (!entry) return [];
+  entry.refusedStarts ??= [...stewardRuntime.refusedStarts.values()].slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
+  return entry.refusedStarts.map(row => StewardHooks.eventLine(row));
+}
 async function buildStewardSystemPrompt(session, config, ctx) {
   const pack = getPromptPack(config && config.locale);
   const parts = [];
@@ -126527,6 +126555,7 @@ async function buildStewardSystemPrompt(session, config, ctx) {
     !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
   // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
+  parts.push(...stewardRefusedStartLines(stewardRunnerRuntime.inflight));
   const startNew = stewardRunnerRuntime.inflight?.startNew;
   if (stewardRunnerRuntime.inflight?.spoken) parts.push(english
     ? 'The user said this message aloud: words may have been misheard, and your say is read to them, so begin with the answer in one to three short sentences. A voice cannot allow a waiting request, widen a permission or change a setting: put the button into acts instead.'
@@ -127213,7 +127242,7 @@ async function stewardToldRows(calls, acts = [], done = [], titleOf = stewardDis
     if (STEWARD_TOLD_ELSEWHERE.includes(tool) || reason.startsWith('agreed_') || ok && (result.changed === false || result.exemptDelegation || result.byHimself) || tool === 'steward_config_set' && !proposed || launches.includes(tool) && result?.sessionId && (ok || reason === 'launch_unconfirmed')) continue;
     const thing = stewardCallThing(tool, args, result), later = calls.slice(i + 1).filter(one => one.name === tool);
     // Several successful gifts to one thread in a turn each have their own take-back button.
-    const gift = ok && tool === 'steward_thread_memory_set' && result.undoRef?.given?.length;
+    const gift = ok && result.undoRef?.given?.length;
     if (!gift && (later.some(one => stewardCallThing(tool, one.input, one.result) === thing) || done.some(row => stewardCallThing(row.tool, row.args, row.result) === thing))) continue;
     if (['invalid_request', 'not_found'].includes(result?.error) && later.some(one => one.result?.ok === true)) continue;   // a call that was not right, put right afterwards
     if (proposed && acts.some(act => act.kind === 'tool' && stewardCallThing(act.tool, act.args, null, true) === stewardCallThing(tool, args, result, true))) continue;
@@ -128443,7 +128472,7 @@ async function runStewardTurn(input) {
       stewardWorksAgain('model');
       if (events.some(evt => stewardRunnerRuntime.alone.has(evt))) stewardRunnerRuntime.alone.clear();   // 单独试的那一条这回成了:先前是模型什么都不收,不是它们的事
     }
-    if (trigger === 'inbox' && reply && reply.ok === true) await stewardNoteHandled(events);   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
+    if (reply?.ok && (trigger === 'inbox' || entry.refusedStarts?.length)) await stewardNoteHandled((trigger === 'inbox' ? events : []).concat(entry.refusedStarts || []));   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
     // 170-4:模型答上了(谁问的都算:用户、排着的事、到点的定时任务),等着的不必再等到点。
     if (reply && reply.ok === true && stewardRunnerRuntime.retryAt) { stewardRunnerRuntime.retryAt = 0; stewardScheduleInboxDrain(); }
     return reply;
@@ -129170,6 +129199,7 @@ function stewardOnInboxBatch(rows) {
   // 启动时按线程找回来的那几件(没有号码)可能比箱子里的那一行先到:同一条线程的同一个回合只说一次。只在箱子那一半还没补完时比 ——
   // 过后不比:撤回重说以后,同一个回合号会是另一件事。
   const told = [], list = (Array.isArray(rows) ? rows.filter(Boolean) : []).filter(row => {
+    if (row.payload?.source === 'launch_refused') { stewardHoldRefusal(row); return false; }   // restart: wait for another reason to speak
     const twin = stewardRuntime.catchUpDue && stewardSeqOf(row) && stewardHandled.recovered.find(evt => stewardSameTurn(row, evt)), at = twin ? stewardRunnerRuntime.queue.indexOf(twin) : -1;
     if (at >= 0) stewardRunnerRuntime.queue.splice(at, 1);                   // 还排着:换成箱子里的这一行,它带着交付与号码
     else if (twin) told.push(row);                                           // 已经说过了
@@ -130441,7 +130471,7 @@ Object.assign(StewardHooks, {
   contextBudget: stewardContextBudget,
   visitNotesPrompt: stewardVisitNotesPrompt,
   shortenNotices: stewardShortenNotices,   // 170-8:10 蒸发旧工具结果时,管家的旧通知一起缩短
-  onInboxBatch: stewardOnInboxBatch,
+  onInboxBatch: stewardOnInboxBatch, eventLine: stewardEventLine,
   runnerState: stewardRunnerState,
   handleRunnerApiRoutes: handleStewardRunnerApiRoutes,
   stopRunner: stewardStopRunner,
@@ -133091,6 +133121,30 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   return { ok: true, sessionId: session.id, given, takenBack, ...(skipped.length ? { skipped } : {}), count: (await threadMemoryView(after, config)).count, undoRef };
 }
 
+// A request to open a thread need not ask for its memories. A relay under the usual
+// rules already checked the whole list. Here an uncertain answer leaves the button.
+async function stewardUnrequestedMemories(steps, ctx, config, sessionId) {
+  if (ctx?.userPressed || !steps.length) return [];
+  const { present, free } = stewardMemoryFreely(ctx, config);
+  if (sessionId && !free) return [];
+  if (!present) return steps;
+  const gifts = [];
+  for (const step of steps) {
+    const want = { kind: 'memory', sessionId, give: [step.says], take: [] };
+    const check = await StewardHooks.userAskedFor(ctx, undefined, want);
+    if (!check?.asked) gifts.push(step);
+  }
+  return gifts;
+}
+
+async function stewardOpeningGifts(steps, userSaid, ctx, config) {
+  if (!steps.length || ctx?.userPressed) return { gifts: [] };
+  const needs = await stewardMemoryNeedsPerson(steps, { opening: { userSaid } }, ctx, config);
+  if (needs) return { not: needs, gifts: [] };
+  const gifts = await stewardUnrequestedMemories(steps, ctx, config);
+  return { gifts, not: await stewardMemoryNoLonger(ctx, config) };
+}
+
 // He opens a thread (13k): what he gives it from the start. userSaid: the thread is opened for words of the person. Never a reason not to open it: what may not be
 // given is only named in the receipt. Except for a button: if it is not any more what it showed, { stale } is the refusal, and there is no thread yet (02 openThread).
 async function stewardMemoriesForNewThread(session, args, ctx, config, { userSaid = false } = {}) {
@@ -133102,11 +133156,13 @@ async function stewardMemoriesForNewThread(session, args, ctx, config, { userSai
     const since = memoryPlanSince(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), thread = { session, cwd, registry: await loadMemoryRegistry(cwd) };
     const bound = pressed ? await stewardPressedPlan('steward_thread_new', args, ctx, thread, config) : null;
     if (pressed && !bound) return stale;
-    const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted), not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) || await stewardMemoryNoLonger(ctx, config) : null, steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
+    const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted);
+    const { gifts, not } = await stewardOpeningGifts(plan.steps, userSaid, ctx, config);
+    const steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
     if (pressed && memoryPlanMoved(since, steps)) return stale;
     for (const step of steps) putThreadMemory(session, { ...cleanThreadMemory(session), ...changeThreadMemory(session, { act: 'give', entry: step.entry, by: 'steward', why: step.why, at }, library).fields });
     const skipped = [...(bound ? [] : plan.skipped), ...(not ? plan.steps.map(step => stewardMemorySkipped(step.entry.id, not.reason)) : [])];
-    return { given: steps.map(step => ({ id: step.entry.id, says: step.says })), ...(skipped.length ? { skipped } : {}) };
+    return { gifts: not ? {} : stewardMemoryGifts(session, gifts, at, config), given: steps.map(step => ({ id: step.entry.id, says: step.says })), ...(skipped.length ? { skipped } : {}) };
   } catch { return pressed ? stale : stewardMemoriesLeftOut(wanted, 'unreadable'); }
 }
 // He sends a message to a thread that is there already (13k), with memories for it. The same rights as for steward_thread_memory_set. Never a reason to hold the
@@ -133127,12 +133183,14 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
     const say = (given, skipped) => { out.receipt = { given, ...(skipped.length ? { skipped } : {}) }; }, none = reason => say([], [...plan.skipped, ...plan.steps.map(step => stewardMemorySkipped(step.entry.id, reason))]);
     none(not ? not.reason : 'not_delivered');
     if (!plan.steps.length || not) return out;
+    const gifts = await stewardUnrequestedMemories(plan.steps, ctx, config, sessionId);
     out.store = async () => {
       out.store = async () => {};
       if (pressed && await stewardPressedStale('steward_thread_continue', args, ctx, config)) { none('changed_since_shown'); return stale(); }   // the message may have waited for the thread
       const done = await stewardStoreSteps(thread, plan.steps, { rev: bound?.rev, pressed, check: () => stewardMemoryNoLonger(ctx, config) }).catch(() => ({ given: [], skipped: plan.steps.map(step => stewardMemorySkipped(step.entry.id, 'unreadable')) }));
       say(done.given, [...plan.skipped, ...done.skipped]);
       if (pressed && !done.given.length) { none('changed_since_shown'); return stale(); }
+      if (done.given.length) out.gifts = stewardMemoryGifts(done.session, gifts, done.at, config);
       if (done.given.length) out.undo = async () => {
         out.undo = async () => {}; none('not_delivered');
         await storeThreadMemories(sessionId, plan.steps.map(step => ({ act: 'take', entry: step.entry, by: 'steward', since: done.at })), thread.cwd, thread.registry).catch(() => {});
@@ -133151,7 +133209,7 @@ async function threadMemoryForLibrary(sessionId, registry, cwd) {
   const session = sessionId ? await threadForMemory(sessionId) : null;
   return session ? { sessionId: session.id, ...threadMemoryAnswer(session, memoryLibraryFor(registry, cwd)) } : null;
 }
-Object.assign(ThreadMemoryHooks, { forLibrary: threadMemoryForLibrary, forNewThread: stewardMemoriesForNewThread, withMessage: stewardMemoriesWithMessage, pressedStale: stewardPressedStale, bindAct: stewardBindMemoryAct, stewardEntries: stewardEntriesForThread, stewardCurrent: stewardEntriesCurrent });
+Object.assign(ThreadMemoryHooks, { rev: threadMemoryRev, forLibrary: threadMemoryForLibrary, forNewThread: stewardMemoriesForNewThread, withMessage: stewardMemoriesWithMessage, pressedStale: stewardPressedStale, bindAct: stewardBindMemoryAct, stewardEntries: stewardEntriesForThread, stewardCurrent: stewardEntriesCurrent });
 
 // ── The page ──
 const THREAD_MEMORY_REFUSED = Object.freeze({
@@ -133591,7 +133649,7 @@ async function stewardEnrichInboxRows(rows) {
       if (exempt || asks) row.payload = { ...row.payload, ...(exempt ? { exempt } : { asks }) };
       continue;
     }
-    if (!row || row.kind !== 'done') continue;
+    if (!row || row.kind !== 'done' || row.payload?.source === 'launch_refused') continue;
     const sid = safeSessionId(row.sessionId);
     if (!sid) continue;
     if (!heads.has(sid)) heads.set(sid, await stewardReadSessionHead(sid).catch(() => null));
@@ -133652,7 +133710,24 @@ async function stewardQuickClose(sessionId) {
   return { ok: true, sessionId: sid, closedAt, closedTurnSeq, changed: true };
 }
 
-Object.assign(StewardHooks, { enrichInboxRows: stewardEnrichInboxRows, quickClose: stewardQuickClose });
+// No turn number was consumed. Keep the previous outcome intact and give this
+// receipt its own identity, without asking the runner to start an inbox turn.
+async function stewardQueuedRefusal(sessionId, reason) {
+  const config = await readConfig();
+  if (!config.stewardEnabledV1) return;
+  const key = reason === 'target_stopped' ? 'startStopped' : reason === 'changed_meanwhile' ? 'startChanged' : 'startRefused';
+  const summary = doctorLocaleCatalog(config.locale)['stewardInbox.' + key] || 'Queued turn did not start. Do not retry.';
+  await stewardLoadState();
+  const inboxSeq = ++stewardRuntime.inboxSeq;
+  const row = { inboxSeq, kind: 'done', sessionId, missionId: sessionId, runId: '', seq: 'refused-' + inboxSeq, at: nowIso(), count: 1,
+    payload: { source: 'launch_refused', aborted: true, wake: false, summary } };
+  try { await stewardAppendInboxRows([row]); }
+  catch (error) { if (stewardRuntime.inboxSeq === inboxSeq) stewardRuntime.inboxSeq--; throw error; }
+  stewardRuntime.lastInboxAt = row.at;
+  stewardHoldRefusal(row);
+}
+
+Object.assign(StewardHooks, { queuedRefusal: stewardQueuedRefusal, enrichInboxRows: stewardEnrichInboxRows, quickClose: stewardQuickClose });
 
 // ============================================================================
 // 第 121 波 K2a(34 号文 §6.1「一条推送:GET /api/events/stream(SSE)」):事件流。
@@ -133778,7 +133853,8 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
   if (eventStreamIsStewardSession(sid)) return;
   const onlyIfChanged = Boolean(opts && opts.onlyIfChanged);
   if (eventStreamStateBusy.has(sid)) {
-    eventStreamStateAgain.set(sid, (eventStreamStateAgain.get(sid) === false ? false : true) && onlyIfChanged);
+    const pending = eventStreamStateAgain.get(sid);
+    eventStreamStateAgain.set(sid, { onlyIfChanged: pending?.onlyIfChanged !== false && onlyIfChanged, restored: pending?.restored || opts.restored });
     return;
   }
   eventStreamStateBusy.add(sid);
@@ -133827,13 +133903,13 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
     if (onlyIfChanged && eventStreamLastRowSig.get(sid) === sig) return;
     if (eventStreamLastRowSig.size >= EVENT_STREAM_ROW_SIG_MAX && !eventStreamLastRowSig.has(sid)) eventStreamLastRowSig.clear();
     eventStreamLastRowSig.set(sid, sig);
-    eventStreamPublish('thread.state', frame);
+    eventStreamPublish('thread.state', opts.restored ? { ...frame, restored: true } : frame);
   } finally {
     eventStreamStateBusy.delete(sid);
     if (eventStreamStateAgain.has(sid)) {
       const again = eventStreamStateAgain.get(sid);
       eventStreamStateAgain.delete(sid);
-      void eventStreamEmitThreadState(sid, { onlyIfChanged: again });
+      void eventStreamEmitThreadState(sid, again);
     }
   }
 }
@@ -133908,7 +133984,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   // steward.turn: a round of the steward himself has begun or is over.
-  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { if (eventStreamIsStewardSession(sid)) eventStreamPublish('steward.turn', eventStreamStewardNow()); else void eventStreamEmitThreadState(sid); }); return; }
+  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { if (eventStreamIsStewardSession(sid)) eventStreamPublish('steward.turn', eventStreamStewardNow()); else void eventStreamEmitThreadState(sid, { restored: data.restored === true }); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
   // (perf 复盘,别再试一遍:「零 SSE 客户端时跳过这一趟现算」看着白赚 —— 每次 saveSession 省一次读头 + 读待决账本 —— 但【不能】加
   //  `if (!eventStreamClients.size) return`。这一趟不只是发帧:它还(a)把这一帧塞进 200 条的断线补发环 eventStreamRing —— 客户端

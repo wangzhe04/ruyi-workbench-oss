@@ -382,7 +382,7 @@ Object.assign(StewardHooks, {
   contextBudget: stewardContextBudget,
   visitNotesPrompt: stewardVisitNotesPrompt,
   shortenNotices: stewardShortenNotices,   // 170-8:10 蒸发旧工具结果时,管家的旧通知一起缩短
-  onInboxBatch: stewardOnInboxBatch,
+  onInboxBatch: stewardOnInboxBatch, eventLine: stewardEventLine,
   runnerState: stewardRunnerState,
   handleRunnerApiRoutes: handleStewardRunnerApiRoutes,
   stopRunner: stewardStopRunner,

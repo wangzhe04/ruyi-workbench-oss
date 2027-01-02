@@ -3425,10 +3425,13 @@ function compactTurnSummaryEvidence(summary) {
   return evidence;
 }
 
+// Unread interruptions stay on disk for unheardWords, including their files and
+// uncertainty. Select before privacy projection, which drops the delivery flags.
+const agentSummaryRow = message => message && !message.unheard && ['user', 'assistant'].includes(message.role);
 function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
-    if (!message || message.nativeQuestionId && message.unheard || !['user', 'assistant'].includes(message.role)) continue;
+    if (!agentSummaryRow(message)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
@@ -3557,7 +3560,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
     // rule such as /patientCode retains its input-root meaning before wrapping.
     const sourceRows = [], slots = [];
     for (const message of session.messages || []) {
-      if (!message || !['user', 'assistant'].includes(message.role)) continue;
+      if (!agentSummaryRow(message)) continue;
       const content = [{ type: 'text', text: String(message.content || '') }], slot = { attachments: [] };
       if (message.role === 'user') for (const item of Array.isArray(message.attachments) ? message.attachments : []) {
         const value = item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '');   // 与 compactHistoryFromSession 同规:遮盖图不带原名和路径

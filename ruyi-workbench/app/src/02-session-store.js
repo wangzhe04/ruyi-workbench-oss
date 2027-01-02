@@ -2126,7 +2126,7 @@ function sessionOlderFile(now) {
   if (sessionRoundHighWater.has(id)) sessionRoundHighWater.set(id, last);
   if (gen) sessionRewindGenHighWater.set(id, gen); else sessionRewindGenHighWater.delete(id);
   if (sessionSeenHighWater.get(id) > last) if (seen >= 0) sessionSeenHighWater.set(id, seen); else sessionSeenHighWater.delete(id);
-  restoreSessionChoices(now);
+  restoreSessionChoices(now); tellRestoredChoices(now);
   notePlace(id, { restored: {}, archivedTurnSeq: now.archivedTurnSeq ?? null, missionId: now.missionId });   // for the copies that were read before this moment
   logEvent({ kind: 'session_older_file_taken', sessionId: id, turnSeq: last, rewindGen: gen });
 }
@@ -2151,6 +2151,13 @@ function restoreSessionChoices(head) {
   threadMemoryStored.set(id, cleanThreadMemory(head));
   applyThreadMemory(activeChildren.get(id)?.session);
   endThreadConsent(id);
+}
+function tellRestoredChoices(head) {
+  const sessionId = head.id;
+  // Even an absent choice replaces the previous one. This is not a new effort default.
+  tellThreadChoices(head);
+  RUYI_EVENTS.emit('thread.memory', { sessionId, rev: ThreadMemoryHooks.rev(head) });
+  RUYI_EVENTS.emit('thread.state', { sessionId, restored: true });
 }
 function sessionTakeFields(session, now, fields) { for (const field of fields) if (now[field] === undefined) delete session[field]; else session[field] = now[field]; }
 // 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
@@ -2391,10 +2398,10 @@ const SESSION_META_STALE_REPLAYS = 2;
 let choiceClock = 0, lastEffortAt = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
-  if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  if (patch && !['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  if (validThreadEffort(patch.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
+  if (validThreadEffort(patch?.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: normalizeSessionEngineRoute(session.engineRoute) || null, engineRouteScope: session.engineRouteScope === 'thread' ? 'thread' : null, desktopTools: sessionDesktopToolsOf(session), threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
 function withLiveChoices(session) {
   const id = session.id, watch = sessionWatchOverrides.get(id);

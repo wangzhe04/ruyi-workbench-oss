@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 215 | 6713 | 6960 | 1564 | 66 | 0 | 1 |
+| 215 | 6721 | 6970 | 1567 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -47,7 +47,7 @@
 | 29 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 30 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
 | 31 | `02i-progress-ledger.js` | foundation | 4 | 0 | 0 |
-| 32 | `02-session-store.js` | foundation | 600 | 129 | 22 |
+| 32 | `02-session-store.js` | foundation | 601 | 130 | 22 |
 | 33 | `03a-attachment-text.js` | foundation | 3 | 0 | 0 |
 | 34 | `03-bridge-guard.js` | foundation | 181 | 55 | 12 |
 | 35 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -139,7 +139,7 @@
 | 121 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
 | 122 | `09-workflow.js` | orchestration | 66 | 264 | 35 |
 | 123 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 124 | `10-context-governance.js` | orchestration | 312 | 177 | 32 |
+| 124 | `10-context-governance.js` | orchestration | 313 | 177 | 32 |
 | 125 | `10b-turn-end.js` | orchestration | 1 | 47 | 9 |
 | 126 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 127 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
@@ -164,20 +164,20 @@
 | 146 | `13c-overlay-routes.js` | transport | 16 | 16 | 4 |
 | 147 | `13d-core-domain-routes.js` | transport | 60 | 189 | 18 |
 | 148 | `13e-pretender-index.js` | transport | 59 | 45 | 9 |
-| 149 | `13i-steward-inbox.js` | transport | 97 | 45 | 13 |
+| 149 | `13i-steward-inbox.js` | transport | 98 | 45 | 13 |
 | 150 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
 | 151 | `13j-steward-tool-base.js` | transport | 146 | 75 | 19 |
 | 152 | `13aa-steward-delivery.js` | unclassified | 14 | 39 | 7 |
-| 153 | `13k-steward-threads.js` | transport | 61 | 189 | 25 |
+| 153 | `13k-steward-threads.js` | transport | 62 | 189 | 25 |
 | 154 | `13l-steward-ops.js` | transport | 71 | 199 | 27 |
 | 155 | `13g-steward.js` | transport | 38 | 102 | 17 |
 | 156 | `13m-steward-runner-base.js` | transport | 60 | 34 | 10 |
 | 157 | `13n-steward-arbiter.js` | transport | 51 | 25 | 6 |
-| 158 | `13o-steward-runner-prompt.js` | transport | 29 | 77 | 20 |
+| 158 | `13o-steward-runner-prompt.js` | transport | 30 | 79 | 21 |
 | 159 | `13p-steward-runner-actions.js` | transport | 60 | 83 | 17 |
 | 160 | `13p1-steward-checks.js` | unclassified | 31 | 28 | 13 |
-| 161 | `13q-steward-runner-turn.js` | transport | 91 | 141 | 26 |
-| 162 | `13h-steward-runner.js` | transport | 7 | 63 | 17 |
+| 161 | `13q-steward-runner-turn.js` | transport | 91 | 142 | 26 |
+| 162 | `13h-steward-runner.js` | transport | 7 | 64 | 17 |
 | 163 | `13br-thread-say.js` | unclassified | 5 | 30 | 8 |
 | 164 | `13bu-memory-folders.js` | unclassified | 38 | 69 | 10 |
 | 165 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
@@ -186,9 +186,9 @@
 | 168 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
 | 169 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 170 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
-| 171 | `13k1-thread-memory.js` | unclassified | 53 | 91 | 19 |
+| 171 | `13k1-thread-memory.js` | unclassified | 55 | 91 | 19 |
 | 172 | `13k2-thread-memory-sending.js` | unclassified | 35 | 47 | 13 |
-| 173 | `13k3-steward-inbox-rows.js` | unclassified | 3 | 24 | 7 |
+| 173 | `13k3-steward-inbox-rows.js` | unclassified | 4 | 29 | 9 |
 | 174 | `13r-event-stream.js` | transport | 30 | 26 | 10 |
 | 175 | `13s-scheduler.js` | transport | 98 | 68 | 13 |
 | 176 | `13t-steward-schedule.js` | transport | 43 | 87 | 14 |
@@ -272,7 +272,7 @@
 | `01z-work-data-root-authority.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `01z-work-data-root-authority.js` | `01v-work-data-manifest.js` | backward | `WorkDataManifest` |
 | `02-session-store.js` | `00-boot.js` | backward | `ActivityHooks`, `EventStreamHooks`, `MediaImageHooks`, `MemorySemanticHooks`, `MigrationHooks`, `RUYI_EVENTS`, `SESSION_SCHEMA`, `SKILL_ID_RE`, `SessionExecutionHooks`, `SessionFullTextHooks`, `ThreadWorkspace`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `ensureDirs`, `fs`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `zlib` |
-| `02-session-store.js` | `00e-thread-memory.js` | backward | `THREAD_MEMORY_FIELDS`, `cleanThreadMemory`, `putThreadMemory` |
+| `02-session-store.js` | `00e-thread-memory.js` | backward | `THREAD_MEMORY_FIELDS`, `ThreadMemoryHooks`, `cleanThreadMemory`, `putThreadMemory` |
 | `02-session-store.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `assertSessionIdForPath`, `atomicWriteJson`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `dropDamagedCopies`, `endProvisionalCliPaths`, `keepDamagedCopy`, `lastGoodConfig`, `mutateConfig`, `noteSessionsDirOwnWrite`, `readConfig`, `readFileTail`, `readForUpdate`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `sessionPath`, `sessionWriteChains`, `storageFailure` |
 | `02-session-store.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `02-session-store.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `agentCliRetiredError`, `isClaudeCodeRoute` |
@@ -1432,7 +1432,7 @@
 | `13h-steward-runner.js` | `13m-steward-runner-base.js` | backward | `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardResumeRunner`, `stewardRunnerRuntime`, `stewardStopRunner` |
 | `13h-steward-runner.js` | `13n-steward-arbiter.js` | backward | `stewardAcquireTurnSlot`, `stewardArbiterPrioritize`, `stewardArbiterRefresh`, `stewardArbiterSince`, `stewardArbiterState`, `stewardArbiterWait`, `stewardArbiterWorkTogether`, `stewardCancelQueuedTurn` |
 | `13h-steward-runner.js` | `13o-steward-runner-prompt.js` | backward | `buildStewardSystemPrompt`, `stewardContextBudget`, `stewardVisitNotesPrompt` |
-| `13h-steward-runner.js` | `13p-steward-runner-actions.js` | backward | `stewardShortenNotices`, `stewardTurnsInWindow` |
+| `13h-steward-runner.js` | `13p-steward-runner-actions.js` | backward | `stewardEventLine`, `stewardShortenNotices`, `stewardTurnsInWindow` |
 | `13h-steward-runner.js` | `13q-steward-runner-turn.js` | backward | `runStewardTurn`, `stewardApplyThreadTier`, `stewardCatchUpAfterStart`, `stewardEarlierTalk`, `stewardOnInboxBatch`, `stewardPersonActs`, `stewardRelayChannelFor`, `stewardRelayDeliver`, `stewardResetConversation`, `stewardRetrySoon`, `stewardRetryState`, `stewardRunAct`, `stewardTalkOpen`, `stewardTalksList`, `stewardVisit` |
 | `13h1-steward-away.js` | `00-boot.js` | backward | `forEachUsageRow`, `usageRangeLowerMs` |
 | `13h1-steward-away.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
@@ -1544,7 +1544,9 @@
 | `13k3-steward-inbox-rows.js` | `01-config.js` | backward | `readConfig`, `safeSessionId` |
 | `13k3-steward-inbox-rows.js` | `02-session-store.js` | backward | `loadSession`, `readInterventions`, `turnEffectsApplied`, `updateSessionMeta` |
 | `13k3-steward-inbox-rows.js` | `06i-steward-core.js` | backward | `STEWARD_DELIVERABLE_CHARS`, `STEWARD_QUICK_ANSWER_CHARS`, `STEWARD_QUICK_KIND`, `StewardHooks`, `stewardRightsLevel`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardWatchedThread` |
+| `13k3-steward-inbox-rows.js` | `13-http-router.js` | backward | `doctorLocaleCatalog` |
 | `13k3-steward-inbox-rows.js` | `13aa-steward-delivery.js` | backward | `stewardProducedFiles` |
+| `13k3-steward-inbox-rows.js` | `13i-steward-inbox.js` | backward | `stewardAppendInboxRows`, `stewardHoldRefusal`, `stewardLoadState`, `stewardRuntime` |
 | `13k3-steward-inbox-rows.js` | `13j-steward-tool-base.js` | backward | `stewardLastAssistantText`, `stewardQuickClosed`, `stewardRawKind`, `stewardReadSessionHead`, `stewardTurnAssistantText` |
 | `13k3-steward-inbox-rows.js` | `13k-steward-threads.js` | backward | `stewardExemptPendingSummary`, `stewardPendingExecutionSummary` |
 | `13l-steward-ops.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `forEachUsageRow`, `fsp`, `makeId`, `nowIso`, `path`, `text`, `usageDayKey`, `usageDayKeyMemo` |
@@ -1612,10 +1614,11 @@
 | `13o-steward-runner-prompt.js` | `08-agent-runs.js` | backward | `parseStructuredAgentOutput`, `stewardThreadLastRunIncomplete` |
 | `13o-steward-runner-prompt.js` | `12-tool-dispatch.js` | backward | `jsonSchemaObjectProblems` |
 | `13o-steward-runner-prompt.js` | `13e-pretender-index.js` | backward | `getPretenderProjectionIndex`, `overlayMissionCard` |
+| `13o-steward-runner-prompt.js` | `13i-steward-inbox.js` | backward | `stewardRuntime` |
 | `13o-steward-runner-prompt.js` | `13j-steward-tool-base.js` | backward | `stewardCanonWorkspacePath`, `stewardFoldWorkspacePath`, `stewardMemoryScopeLabel`, `stewardQuickThread`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSeatedByUser`, `stewardThreadPermissionMode` |
 | `13o-steward-runner-prompt.js` | `13k-steward-threads.js` | backward | `stewardKnownWorkspaces`, `stewardThreadDisplayTitle` |
 | `13o-steward-runner-prompt.js` | `13l-steward-ops.js` | backward | `stewardVisibleFallbacks` |
-| `13o-steward-runner-prompt.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_CONFIRM_VALUE_CHARS`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_DECIDE_LABELS`, `STEWARD_MEMORY_BLOCK_CHARS`, `STEWARD_MEMORY_VETOED_BLOCK_CHARS`, `STEWARD_MEMORY_VETOED_MAX`, `STEWARD_RUN_ACTION_LABELS`, `STEWARD_SAY_CEILING`, `STEWARD_TOOL_LABELS`, `STEWARD_WHY_MAX`, `stewardRunnerRuntime` |
+| `13o-steward-runner-prompt.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_CONFIRM_VALUE_CHARS`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_DECIDE_LABELS`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_MEMORY_BLOCK_CHARS`, `STEWARD_MEMORY_VETOED_BLOCK_CHARS`, `STEWARD_MEMORY_VETOED_MAX`, `STEWARD_RUN_ACTION_LABELS`, `STEWARD_SAY_CEILING`, `STEWARD_TOOL_LABELS`, `STEWARD_WHY_MAX`, `stewardRunnerRuntime` |
 | `13o-steward-runner-prompt.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterWait` |
 | `13o1-steward-agreements.js` | `00-boot.js` | backward | `apiFailure`, `fsp`, `json`, `localTurnTimeParts`, `makeId`, `nowIso`, `path`, `runKeyedChain` |
 | `13o1-steward-agreements.js` | `01-config.js` | backward | `DurableJsonStore`, `STORAGE_READ_TRANSIENT`, `keepDamagedCopy`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `sessionPath`, `storageFailure`, `tokenOk` |
@@ -1683,7 +1686,7 @@
 | `13q-steward-runner-turn.js` | `13d-core-domain-routes.js` | backward | `decideIntervention` |
 | `13q-steward-runner-turn.js` | `13e-pretender-index.js` | backward | `getPretenderProjectionIndex` |
 | `13q-steward-runner-turn.js` | `13g-steward.js` | backward | `STEWARD_DECISION_TOOLS` |
-| `13q-steward-runner-turn.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardInboxPendingState`, `stewardPendingKeyOf`, `stewardPendingStillOpen`, `stewardPresenceRows`, `stewardRuntime`, `stewardViewingSessionIds` |
+| `13q-steward-runner-turn.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardHoldRefusal`, `stewardInboxPendingState`, `stewardPendingKeyOf`, `stewardPendingStillOpen`, `stewardPresenceRows`, `stewardRuntime`, `stewardViewingSessionIds` |
 | `13q-steward-runner-turn.js` | `13i1-steward-visits.js` | backward | `stewardNextVisit`, `stewardOpenSeen`, `stewardPersonHere`, `stewardSaveSeen`, `stewardSeen`, `stewardSeenReady`, `stewardStandsStill`, `stewardVisitWouldBegin`, `stewardWorksAgain` |
 | `13q-steward-runner-turn.js` | `13j-steward-tool-base.js` | backward | `_stewardReadBudget`, `stewardFail`, `stewardReadSessionHead`, `stewardThreadsOutside`, `stewardTurnHeardNow`, `stewardTurnTaintedBy` |
 | `13q-steward-runner-turn.js` | `13k-steward-threads.js` | backward | `stewardErrorDetail`, `stewardLaunchingTurns`, `stewardMediatesPermissions`, `stewardPendingRecord` |

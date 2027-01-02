@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 215,
-    "providedSymbols": 6713,
-    "requiredSymbols": 6960,
-    "edges": 1564,
+    "providedSymbols": 6721,
+    "requiredSymbols": 6970,
+    "edges": 1567,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2631,6 +2631,7 @@
         "stopSessionForDeletion",
         "storesInFolder",
         "takeSessionHead",
+        "tellRestoredChoices",
         "tellThreadChoices",
         "threadMemoryOnDisk",
         "threadMoveChains",
@@ -2892,6 +2893,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "THREAD_MEMORY_FIELDS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
           "kinds": [
             "read"
           ]
@@ -19284,6 +19292,7 @@
         "ToolPreparedMedia",
         "agentConversationContextMeta",
         "agentNodeContextWindow",
+        "agentSummaryRow",
         "agentWakeAttempted",
         "agentWakeChain",
         "agentWakeJobKey",
@@ -32617,6 +32626,7 @@
         "stewardDir",
         "stewardEventDedupeKey",
         "stewardHeldTurnSessions",
+        "stewardHoldRefusal",
         "stewardInboxCounts",
         "stewardInboxCountsMemo",
         "stewardInboxJournal",
@@ -34127,6 +34137,7 @@
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
+        "stewardRefusedStart",
         "stewardRelatedRowForModel",
         "stewardRelayAutoAllowed",
         "stewardResolveAnswerBasis",
@@ -38290,6 +38301,7 @@
         "stewardOverviewBlock",
         "stewardParseReply",
         "stewardPersonaBlock",
+        "stewardRefusedStartLines",
         "stewardSalvageReply",
         "stewardSwitchText",
         "stewardThreadDigestRows",
@@ -38656,6 +38668,13 @@
           ]
         },
         {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardRuntime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardCanonWorkspacePath",
           "kinds": [
@@ -38770,6 +38789,13 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_DECIDE_LABELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_INBOX_EVENTS_PER_TURN",
           "kinds": [
             "read"
           ]
@@ -40270,6 +40296,13 @@
         },
         {
           "provider": "13i-steward-inbox.js",
+          "symbol": "stewardHoldRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
           "symbol": "stewardInboxPendingState",
           "kinds": [
             "call"
@@ -41150,6 +41183,13 @@
         {
           "provider": "13o-steward-runner-prompt.js",
           "symbol": "stewardVisitNotesPrompt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardEventLine",
           "kinds": [
             "read"
           ]
@@ -43534,11 +43574,13 @@
         "stewardMemoryNoLonger",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
+        "stewardOpeningGifts",
         "stewardPressedPlan",
         "stewardPressedStale",
         "stewardStoreSteps",
         "stewardThreadToBe",
         "stewardThreadToRemember",
+        "stewardUnrequestedMemories",
         "stewardVersionMark",
         "storeThreadMemories",
         "takeBackStewardMemory",
@@ -44583,6 +44625,7 @@
       "note": "What the steward's inbox adds to its rows (the delivery of a turn, the excerpt of a permission) and the closing of a quick question, moved unchanged from 13k; called through StewardHooks by 13i and 13q",
       "provides": [
         "stewardEnrichInboxRows",
+        "stewardQueuedRefusal",
         "stewardQuickClose",
         "stewardTurnOnlyLooked"
       ],
@@ -44700,10 +44743,45 @@
           ]
         },
         {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13aa-steward-delivery.js",
           "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardAppendInboxRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardHoldRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardLoadState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardRuntime",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -58043,6 +58121,7 @@
       "to": "00e-thread-memory.js",
       "symbols": [
         "THREAD_MEMORY_FIELDS",
+        "ThreadMemoryHooks",
         "cleanThreadMemory",
         "putThreadMemory"
       ],
@@ -70930,6 +71009,7 @@
       "from": "13h-steward-runner.js",
       "to": "13p-steward-runner-actions.js",
       "symbols": [
+        "stewardEventLine",
         "stewardShortenNotices",
         "stewardTurnsInWindow"
       ],
@@ -72218,9 +72298,28 @@
     },
     {
       "from": "13k3-steward-inbox-rows.js",
+      "to": "13-http-router.js",
+      "symbols": [
+        "doctorLocaleCatalog"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
       "to": "13aa-steward-delivery.js",
       "symbols": [
         "stewardProducedFiles"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "13i-steward-inbox.js",
+      "symbols": [
+        "stewardAppendInboxRows",
+        "stewardHoldRefusal",
+        "stewardLoadState",
+        "stewardRuntime"
       ],
       "direction": "backward"
     },
@@ -73020,6 +73119,14 @@
     },
     {
       "from": "13o-steward-runner-prompt.js",
+      "to": "13i-steward-inbox.js",
+      "symbols": [
+        "stewardRuntime"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o-steward-runner-prompt.js",
       "to": "13j-steward-tool-base.js",
       "symbols": [
         "stewardCanonWorkspacePath",
@@ -73060,6 +73167,7 @@
         "STEWARD_ACT_CONFIRM_VALUE_CHARS",
         "STEWARD_ACT_LABEL_MAX",
         "STEWARD_DECIDE_LABELS",
+        "STEWARD_INBOX_EVENTS_PER_TURN",
         "STEWARD_MEMORY_BLOCK_CHARS",
         "STEWARD_MEMORY_VETOED_BLOCK_CHARS",
         "STEWARD_MEMORY_VETOED_MAX",
@@ -73777,6 +73885,7 @@
       "to": "13i-steward-inbox.js",
       "symbols": [
         "stewardDir",
+        "stewardHoldRefusal",
         "stewardInboxPendingState",
         "stewardPendingKeyOf",
         "stewardPendingStillOpen",

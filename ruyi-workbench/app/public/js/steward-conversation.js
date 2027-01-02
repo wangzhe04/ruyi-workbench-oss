@@ -2640,7 +2640,7 @@ export function createStewardConversation({
     for (const receipt of receipts) {
       const action = (Array.isArray(actions) ? actions : []).filter(item => item && item.tool)[index++];
       if (settingsReceiptOf(action?.result)) { appendSettingsReceipt(row, action.result, { t, api }); continue; }
-      if (appendMemoryReceipt(row, action, { t, api })) continue;
+      if (appendMemoryReceipt(row, action, { t, api }) && action.tool === 'steward_thread_memory_set') continue;
       const line = el('p', 'steward-receipt', receipt.text);
       Object.assign(line.dataset, { receipt: 'action', receiptState: receipt.state });
       if (receipt.state === 'done' && action.result?.dispatch === 'accepted' && STEWARD_THREAD_OPENING_TOOLS.includes(action.tool)) line.dataset.dispatch = 'accepted';

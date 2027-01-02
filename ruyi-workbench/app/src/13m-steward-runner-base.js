@@ -325,7 +325,7 @@ async function stewardNoteHandled(events) {
   const handled = stewardHandled;
   const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);
   if (!seqs.length) return;
-  for (const seq of seqs) { handled.done.add(seq); stewardRuntime.unheard.delete(seq); }
+  for (const seq of seqs) { handled.done.add(seq); stewardRuntime.unheard.delete(seq); stewardRuntime.refusedStarts.delete(seq); }
   try { await stewardOpenHandled(); } catch { return; }    // 记录这一刻读不到:先记在内存里,读得到了一起写
   const waiting = stewardWaitingSeqs();
   for (const seq of waiting) handled.done.delete(seq);

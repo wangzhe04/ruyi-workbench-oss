@@ -28,6 +28,27 @@ const wider = { title: 'later', permissionMode: 'auto', desktopTools: true, stew
 const choices = one => Object.fromEntries([...Object.keys(wider), 'titleSource', 'threadBrief', 'memoriesExplicit', 'memoryPins', 'memoryExclusions'].map(key => [key, one[key]]));
 const meta = async (id, { threadEffort, ...patch }) => { const update = api.__eval('updateSessionMeta'); if (threadEffort !== undefined) await update(id, { threadEffort }); return update(id, patch); };
 const live = api.__eval('withLiveChoices'), memories = api.__eval('threadWithMemoriesNow');
+test('taking an older file tells open windows once even when all choices revert to defaults', async () => {
+  const id = await thread(1);
+  await api.changeSessionHead(id, row => { delete row.engineRoute; });
+  const old = copy(id);
+  await meta(id, wider); await round(id, 'later'); await putBack(id, old);
+  const events = [], off = api.__eval('RUYI_EVENTS').subscribe((name, body) => {
+    if (body?.sessionId === id && ['thread.choices', 'thread.memory', 'thread.state'].includes(name)) events.push([name, body]);
+  });
+  try {
+    const restored = await api.loadSession(id); await api.loadSession(id);
+    assert.deepEqual(events.map(([name]) => name).sort(), ['thread.choices', 'thread.memory', 'thread.state']);
+    const data = Object.fromEntries(events), row = data['thread.choices'];
+    assert.deepEqual([row.permissionMode, row.engineRoute, row.threadEffort, row.stewardWatch, row.desktopTools, row.engineRouteScope], [null, null, null, null, null, null]);
+    assert.ok(row.choicesAt > 0); assert.equal(data['thread.state'].restored, true);
+    assert.equal(data['thread.memory'].rev, api.__eval('threadMemoryRev')(restored));
+    const frames = api.__eval('eventStreamRing'), title = () => frames.find(frame => frame.data?.sessionId === id && frame.event === 'thread.state' && frame.data.restored);
+    for (let n = 0; n < 100 && !title(); n++) await new Promise(done => setTimeout(done, 10));
+    assert.equal(title()?.data.title, 'x');
+  } finally { off(); }
+});
+
 test('a restored head replaces every live choice, including absent fields, while another thread keeps its own', async () => {
   const other = await thread(1); await meta(other, wider);
   for (const older of [{ permissionMode: 'plan', desktopTools: false, stewardWatch: false, engineRoute: { ...wider.engineRoute, model: 'old' }, threadEffort: '' }, {}]) {

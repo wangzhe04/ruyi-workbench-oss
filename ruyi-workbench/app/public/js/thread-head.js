@@ -96,7 +96,7 @@ export function createThreadHead({
   // lastSaid: what was said last about a thread, by an answer or by the program (heard); also of one that is not on the page, which may come back to it while an answer is on its way.
   // A copy of the thread that was read before that and arrives a moment after it does not bring the old choices back. While a turn runs a change does not move updatedAt (02 keeps it until the turn is over), so equal counts as older; and only for as long as an answer can be on its way.
   // Answers and news carry the number of their change (choicesAt, 02): what comes late, from either side, does not undo what was done later in another window.
-  const CHOICES = ['permissionMode', 'engineRoute', 'stewardWatch', 'threadEffort'], LATE_MS = 15000;
+  const CHOICES = ['permissionMode', 'engineRoute', 'engineRouteScope', 'desktopTools', 'stewardWatch', 'threadEffort'], LATE_MS = 15000;
   const lastSaid = new Map(); let fed = null;
   const put = (session, from) => { for (const key of CHOICES) if (from[key] == null) delete session[key]; else session[key] = from[key]; return session; };
   const choicesOf = session => JSON.stringify(CHOICES.map(key => session?.[key] ?? null));

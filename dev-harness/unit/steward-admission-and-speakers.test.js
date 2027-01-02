@@ -57,6 +57,7 @@ for (const takeBack of [true, false]) test('admission after waiting honours ' + 
   assert.ok(waited, JSON.stringify(result));
   assert.deepEqual([result.ok, result.reason, starts, result.memories.given, now.memoryPins || [], now.messages, now.launchedBy, now.stewardLastTurn],
     [false, takeBack ? 'not_handed_over' : 'target_stopped', [], [], [], before.messages, before.launchedBy, before.stewardLastTurn]);
+  assert.ok(!(await s.__eval('stewardReadInboxRows')()).some(row => row.sessionId === id));
   if (!takeBack) {
     s.StewardHooks.acquireTurnSlot = real.acquireTurnSlot;
     const again = await relay();
@@ -91,12 +92,90 @@ for (const meanwhile of ['nothing', 'taken back', 'stopped', 'a lower level']) t
   } finally { place.resolve({ granted: meanwhile !== 'stopped', release() {} }); }
   const now = await settled();
   for (let n = 0; n < 200 && meanwhile !== 'nothing' && (await s.loadSession(id)).memoryPins?.length; n++) await new Promise(done => setTimeout(done, 10));
+  const rows = (await s.__eval('stewardReadInboxRows')()).filter(row => row.sessionId === id);
+  assert.equal(rows.length, meanwhile === 'nothing' ? 0 : 1);
+  if (rows.length) {
+    const [row] = rows, rt = s.__eval('stewardRunnerRuntime');
+    assert.equal(row.kind, 'done'); assert.equal(row.payload.aborted, true);
+    assert.match(row.payload.summary, /未启动|did not start/i);
+    assert.doesNotMatch(JSON.stringify(row), /quarterly/);
+    assert.equal(s.__eval('stewardSelfServePlan')(row), null);
+    const held = s.__eval('stewardRuntime').refusedStarts;
+    assert.ok(held.has(row.inboxSeq));
+    const stopped = rt.stopped; rt.stopped = false;
+    try {
+      held.clear();
+      s.__eval('stewardOnInboxBatch')([row, row]); // restart and a second look before the next ordinary turn
+      assert.deepEqual(rt.queue, []); assert.equal(held.size, 1);
+    } finally { rt.stopped = stopped; }
+    const prompt = async () => (await s.__eval('buildStewardSystemPrompt')({ id: 'steward', messages: [] }, await s.readConfig(), {})).volatile;
+    try {
+      rt.inflight = { kind: 'user' };
+      assert.equal((await prompt()).split(row.payload.summary).length, 2);
+      await s.__eval('stewardNoteHandled')([row]);
+      rt.inflight = { kind: 'user' };
+      assert.ok(!(await prompt()).includes(row.payload.summary));
+    } finally { rt.inflight = null; }
+  }
   if (meanwhile === 'nothing') { assert.deepEqual(starts, ['quarterly']); assert.equal((await s.loadSession(id)).memoryPins.length, 1); return; }
   assert.deepEqual([starts, (await s.loadSession(id)).memoryPins || [], now.messages, now.launchedBy, now.stewardLastTurn], [[], [], before.messages, before.launchedBy, before.stewardLastTurn]);
 });
 
 const his = { role: 'user', content: 'quarterly', meta: { origin: 'steward' } };
 const person = { role: 'user', content: 'annual', steered: true };
+test('external compact leaves unread words for delivery, including after a failed put-in', async () => {
+  const session = await s.loadSession(id);
+  session.turnSeq = 1;
+  session.messages = [{ role: 'user', content: 'already heard' }, { role: 'assistant', content: 'answer' },
+    { ...person, turnSeq: 1, unheard: true, attachments: [{ name: 'figures.csv' }] },
+    { ...his, turnSeq: 1, steered: true, unheard: 'maybe' }];
+  await s.__eval('saveSession')(session);
+  s.__eval('globalThis.__summary = providerSummaryCall; providerSummaryCall = async (_, rows) => ({ ok: true, summary: JSON.stringify(rows) })');
+  try {
+    const result = await s.__eval('runAgentExternalCompact')(id, { ...await s.readConfig(), compactProviderId: 'fake' });
+    assert.ok(result.ok, JSON.stringify(result));
+  } finally { s.__eval('providerSummaryCall = globalThis.__summary'); }
+  const saved = await s.loadSession(id);
+  assert.match(saved.agentRecoverySummary, /already heard/);
+  assert.doesNotMatch(saved.agentRecoverySummary, /annual|quarterly|figures.csv/);
+  const first = s.unheardWords(saved, false);
+  assert.deepEqual(first.rows.map(row => row.unheard), [true, 'maybe']);
+  assert.equal(s.unheardWords(saved, true).text, '');
+  const tell = s.__eval('tellWords');
+  await tell(saved, first); await tell(saved, first, false);
+  const retry = await s.loadSession(id), next = s.unheardWords(retry, false);
+  assert.deepEqual(next.rows.map(row => row.unheard), [true, 'maybe']);
+  for (const word of ['annual', 'quarterly']) assert.equal(next.text.split(word).length, 2);
+  assert.match(next.text, /可能/);
+  s.__eval('wordsWereRead')(next.rows, 2);
+  assert.match(JSON.stringify(s.compactHistoryFromSession(retry)), /annual/);
+  assert.equal(s.unheardWords(retry, false).text, '');
+});
+
+test('privacy projection also excludes an interruption before dropping its unread flag', async () => {
+  const session = await s.loadSession(id);
+  session.messages = [person, { ...person, content: 'unread', unheard: true }];
+  await s.__eval('saveSession')(session);
+  const config = { ...await s.readConfig(), privacyModeV1: 'basic', compactProviderId: 'fake' };
+  const gateway = s.__eval('PrivacyGateway'), hooks = s.__eval('PrivacyCore.configHooks');
+  const { sealLocal, openLocal } = hooks, fixture = require('../lib/privacy-test-fixture').fixture();
+  const setup = s.__eval(`(() => {
+    const read = readConfig, call = providerSummaryCall;
+    return { use: config => { readConfig = async () => config; providerSummaryCall = async (_, rows) => ({ ok: false, error: rows }); },
+      restore: () => { readConfig = read; providerSummaryCall = call; } };
+  })()`);
+  try {
+    hooks.sealLocal = (...args) => fixture.vault.sealLocal(...args);
+    hooks.openLocal = (...args) => fixture.vault.openLocal(...args);
+    setup.use(config); gateway.configure(config);
+    const { error: sent } = await s.__eval('runAgentExternalCompact')(id);
+    assert.deepEqual(sent.map(row => row.content), ['annual']);
+  } finally {
+    setup.restore(); Object.assign(hooks, { sealLocal, openLocal }); gateway.configure(await s.readConfig());
+  }
+  assert.equal(s.unheardWords(await s.loadSession(id), false).rows[0].content, 'unread');
+});
+
 test('cached summary identifies the steward in the final instruction and in the original task, preserving every old row', async () => {
   const session = await s.loadSession(id), rows = [person, his, person, his], before = structuredClone(rows);
   let sent;

@@ -151,7 +151,7 @@ async function runStewardTurn(input) {
       stewardWorksAgain('model');
       if (events.some(evt => stewardRunnerRuntime.alone.has(evt))) stewardRunnerRuntime.alone.clear();   // 单独试的那一条这回成了:先前是模型什么都不收,不是它们的事
     }
-    if (trigger === 'inbox' && reply && reply.ok === true) await stewardNoteHandled(events);   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
+    if (reply?.ok && (trigger === 'inbox' || entry.refusedStarts?.length)) await stewardNoteHandled((trigger === 'inbox' ? events : []).concat(entry.refusedStarts || []));   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
     // 170-4:模型答上了(谁问的都算:用户、排着的事、到点的定时任务),等着的不必再等到点。
     if (reply && reply.ok === true && stewardRunnerRuntime.retryAt) { stewardRunnerRuntime.retryAt = 0; stewardScheduleInboxDrain(); }
     return reply;
@@ -878,6 +878,7 @@ function stewardOnInboxBatch(rows) {
   // 启动时按线程找回来的那几件(没有号码)可能比箱子里的那一行先到:同一条线程的同一个回合只说一次。只在箱子那一半还没补完时比 ——
   // 过后不比:撤回重说以后,同一个回合号会是另一件事。
   const told = [], list = (Array.isArray(rows) ? rows.filter(Boolean) : []).filter(row => {
+    if (row.payload?.source === 'launch_refused') { stewardHoldRefusal(row); return false; }   // restart: wait for another reason to speak
     const twin = stewardRuntime.catchUpDue && stewardSeqOf(row) && stewardHandled.recovered.find(evt => stewardSameTurn(row, evt)), at = twin ? stewardRunnerRuntime.queue.indexOf(twin) : -1;
     if (at >= 0) stewardRunnerRuntime.queue.splice(at, 1);                   // 还排着:换成箱子里的这一行,它带着交付与号码
     else if (twin) told.push(row);                                           // 已经说过了

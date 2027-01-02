@@ -396,6 +396,11 @@ function stewardPersonaBlock(config, pack) {
 // 09 的提示词分叉入口(经 StewardHooks.buildSystemPrompt 调)。返回 {stable, volatile}:
 // stable 进 system(版本级常量,前缀缓存完整命中),volatile 进第一条 user 消息前缀(与普通会话
 // 的 turnVolatile 同一投放位置),易变内容后置。
+function stewardRefusedStartLines(entry) {
+  if (!entry) return [];
+  entry.refusedStarts ??= [...stewardRuntime.refusedStarts.values()].slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
+  return entry.refusedStarts.map(row => StewardHooks.eventLine(row));
+}
 async function buildStewardSystemPrompt(session, config, ctx) {
   const pack = getPromptPack(config && config.locale);
   const parts = [];
@@ -415,6 +420,7 @@ async function buildStewardSystemPrompt(session, config, ctx) {
     !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
   // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
+  parts.push(...stewardRefusedStartLines(stewardRunnerRuntime.inflight));
   const startNew = stewardRunnerRuntime.inflight?.startNew;
   if (stewardRunnerRuntime.inflight?.spoken) parts.push(english
     ? 'The user said this message aloud: words may have been misheard, and your say is read to them, so begin with the answer in one to three short sentences. A voice cannot allow a waiting request, widen a permission or change a setting: put the button into acts instead.'

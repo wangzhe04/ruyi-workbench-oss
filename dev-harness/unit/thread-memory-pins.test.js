@@ -548,6 +548,41 @@ const ask = async (pathname, body, headers = {}) => {
   app.RUNTIME.token = 't'; const sent = { method: body ? 'POST' : 'GET', url: pathname, headers: { host: '127.0.0.1:' + app.RUNTIME.port, 'x-wcw-token': 't', ...headers }, socket: { remoteAddress: '127.0.0.1' } }, req = body ? Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body))]), sent) : sent;
   let answer, status; await app.handleApi(req, { writeHead(code) { status = code; this.headersSent = true; }, end(text) { answer = JSON.parse(text); this.writableEnded = true; } }, pathname.split('?')[0]); return { ...answer, status };
 };
+test('a gift with a new thread or a relay can be taken back independently of the turn', async () => {
+  const cwd = folder(), settings = await app.__eval('readConfig')(), write = app.__eval('writeConfig');
+  for (const id of ['first', 'second', 'third', 'requested']) await save(cwd, id);
+  await write({ ...settings, defaultWorkspace: cwd, stewardRightsV1: 'free', permissionMode: 'bypass', stewardThreadBriefV1: false });
+  const hooks = app.__eval('StewardHooks'), asked = hooks.userAskedFor;
+  hooks.userAskedFor = async (_, quote, want) => ({ asked: want.give?.some(text => text.includes('requested')), answered: true });
+  app.__eval('globalThis.__launch = stewardLaunchTurn; stewardLaunchTurn = () => Object.assign(Promise.resolve({ran:true}), { registration: Promise.resolve({ rewindTargetTurnSeq: 1 }), began: () => true })');
+  try {
+    const call = (tool, args, ...ids) => app.__eval('toolCall')(tool, { ...args, memories: ids.map(id => ({ id })) },
+      { session: { id: 'steward', kind: 'steward', messages: [], turnSeq: ++round }, trigger: 'user' });
+    const fresh = 'steward_thread_new', relay = 'steward_thread_continue';
+    const open = await call(fresh, { brief: { userText: 'report' }, relatedSessionId: (await app.createSession({ cwd })).id }, 'first', 'second');
+    assert.equal(open.ok, true, JSON.stringify(open));
+    const sessionId = open.sessionId, input = { sessionId, message: 'next' }, sent = await call(relay, input, 'third', 'missing', 'requested');
+    assert.equal(sent.ok, true, JSON.stringify(sent));
+    const [card] = await app.__eval('stewardToldRows')([{ name: relay, input, result: sent }]);
+    const { appendMemoryReceipt } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/steward-settings-receipt.js')).href);
+    require('../lib/page-dom').install();
+    const draw = row => {
+      const host = document.createElement('div');
+      appendMemoryReceipt(host, row, { t: key => key, api: (url, options) => ask(url, JSON.parse(options.body)) });
+      return host.children.map(box => async () => { await box.children[1].onclick(); return box.children[2].textContent; });
+    };
+    const a = draw({ tool: fresh, result: open }), b = draw({ tool: fresh, result: open }), c = draw(card);
+    assert.deepEqual([open.undoRef.kind, sent.undoRef.kind, a.length, c.length], ['thread_new', 'turn', 2, 1]);
+    assert.equal(await a[0](), 'memoryReceipt.done');
+    assert.equal(await b[0](), 'memoryReceipt.absent');
+    await save(cwd, 'second', { description: 'edited' });
+    assert.equal(await a[1](), 'memoryReceipt.changed');
+    assert.deepEqual((await app.loadSession(sessionId)).memoryPins.map(row => row.id), ['second', 'third', 'requested']);
+    await app.__eval('deleteSession')(sessionId);
+    assert.equal(await c[0](), 'memoryReceipt.gone');
+  } finally { app.__eval('stewardLaunchTurn = globalThis.__launch'); hooks.userAskedFor = asked; await write(settings); }
+});
+
 test('a free gift on the decision page and the conversation card can be taken back once, by the person', async () => {
   const cwd = folder(), { id: sessionId } = await app.createSession({ title: 'Report', cwd });
   for (const id of ['first', 'second', 'third']) await save(cwd, id);

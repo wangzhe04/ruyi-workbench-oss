@@ -145,6 +145,9 @@ test('thread state updates the streaming title without replacing conversation me
   assert.equal(titleWrites, 1, 'unchanged title must not trigger the thread-head MutationObserver');
   listeners.get('thread.state')({ sessionId: 'sess_other', title: 'Other title' });
   assert.equal(node.textContent, 'Generated title');
+  listeners.get('thread.state')({ sessionId: 'sess_live', title: 'New session', restored: true });
+  assert.equal(node.textContent, 'session.untitled');
+  assert.equal(state.currentSession.messages, messages);
 });
 
 function watchHeadFixture(api, refreshRows) {

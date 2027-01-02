@@ -154,11 +154,13 @@ async function main() {
     const evidence = { turnSummary: { public: 'unchanged' }, toolCalls: [{ name: 'file_write', input: { padding: '', apiKey: privateKey } }] };
     evidence.toolCalls[0].input.padding = 'p'.repeat(11992 - JSON.stringify(evidence).indexOf(privateKey));
     const capSession = await compactFixture([{ role: 'user', content: JSON.stringify({ patientCode: fieldValue }) },
+      { role: 'user', content: 'pending-interruption', steered: true, unheard: 'maybe', attachments: [{ name: 'unread-table.csv' }] },
       { role: 'assistant', content: 'Synthetic complete source.', toolCalls: evidence.toolCalls, turnSummary: evidence.turnSummary }]);
     const rawCap = JSON.stringify(app.compactHistoryFromSession(capSession));
     t.ok(rawCap.includes(privateKey.slice(0, 8)) && !rawCap.includes(privateKey), 'S0 real display-session evidence truncates the synthetic key at the 12000 character boundary before protection');
     const capped = await runCompact(capSession);
     t.ok(capped.result.ok && capped.calls.length > 0 && !capped.wire.includes(privateKey.slice(0, 8)) && !capped.wire.includes(fieldValue) && /RUYI_PVT:INTERNAL:/.test(capped.wire), 'S1 actual external compact entry protects complete credentials and root field rules before evidence caps despite stale off caller config');
+    t.ok(!/pending-interruption|unread-table/.test(capped.wire), 'protected compaction leaves the unread interruption and its file for the next turn');
     t.ok(capped.unchanged, 'S2 successful compaction keeps the complete original user and assistant transcripts unchanged');
 
     const longSession = await compactFixture([{ role: 'user', content: Array.from({ length: 24 }, (_, index) => 'public' + index + ' '.repeat(17) + '界'.repeat(650) + ' ' + privateKey + '\n').join('') }]);
