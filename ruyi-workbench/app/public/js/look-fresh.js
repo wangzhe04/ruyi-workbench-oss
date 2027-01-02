@@ -30,7 +30,7 @@ export function lastFolders(config, sessions, current = '') {
   return current && !first.some(path => workspaceKey(path) === workspaceKey(current)) ? [String(current), ...first.slice(0, FOLDERS - 1)] : first;
 }
 
-let wide = false, last = null;   // wide: more than three are shown, and stay so while the page is open
+let asked = null, wide = false, last = null;   // wide: more than three are shown, and stay so while the page is open. asked: the button whose menu was opened; the menu gives the keyboard to nobody when it closes
 // Something has changed: the page is drawn again where it stands, and what had the keyboard keeps it. true = there is such a page.
 export function redrawFresh() {
   const old = globalThis.document?.querySelector('.look-fresh'); if (!old || !last) return false;
@@ -43,7 +43,7 @@ const keyOf = node => node && ['id', 'path', 'act'].map(name => node.dataset?.[n
 const focusOn = (page, at) => { if (at) [...page.querySelectorAll('button')].find(node => node.dataset[at[0]] === at[1])?.focus({ preventScroll: true }); };
 // state · open(id) · choose(path) → { ok } · other(button): any other folder · ready(): the ready-made tasks · first(): a node that comes first, or null
 export function freshPage(own) {
-  const stood = globalThis.document?.activeElement?.closest?.('.look-fresh') ? keyOf(document.activeElement) : null;   // the page before this one had the keyboard: this one keeps it
+  const stood = globalThis.document?.activeElement?.closest?.('.look-fresh') ? keyOf(document.activeElement) : asked;   // the page before this one had the keyboard: this one keeps it
   last = own; const { state, open, choose, ready } = own, first = own.first?.();
   const { sessions, config, currentSession } = state, here = currentSession?.id, current = currentSession?.cwd || config?.defaultWorkspace || '';
   const page = el('div', 'empty-state look-fresh'), rows = ownLast(sessions, here), places = (sessions || []).map(one => one.cwd), list = el('div', 'look-fresh-list'), foot = el('div', 'look-fresh-foot');
@@ -67,12 +67,12 @@ export function freshPage(own) {
     };
     folders.append(one);
   }
-  if (own.other) { const other = el('button', 'look-word', t('look.fresh.other')); other.type = 'button'; other.dataset.act = 'other'; other.setAttribute('aria-haspopup', 'true'); other.onclick = () => own.other(other); folders.append(other); }
+  if (own.other) { const other = el('button', 'look-word', t('look.fresh.other')); other.type = 'button'; other.dataset.act = 'other'; other.setAttribute('aria-haspopup', 'true'); other.onclick = () => { asked = ['act', 'other']; own.other(other); }; folders.append(other); }
   mark(current); if (paths.length > 1) page.append(folders);   // then the line below the box does not name it once more (look-talk.js)
 
   if (rows.length > FEW) { const more = el('button', 'look-word', t(wide ? 'look.fresh.fewer' : 'look.fresh.more')); more.type = 'button'; more.dataset.act = 'more'; more.setAttribute('aria-expanded', String(wide)); more.onclick = () => { wide = !wide; some(); more.textContent = t(wide ? 'look.fresh.fewer' : 'look.fresh.more'); more.setAttribute('aria-expanded', String(wide)); }; foot.append(more); }
   if (ready && state.playbooks?.length) { const tasks = el('button', 'look-word', t('skills.group.playbooks')); tasks.type = 'button'; tasks.dataset.act = 'tasks'; tasks.onclick = ready; foot.append(tasks); }
   if (foot.firstChild) page.append(foot);
-  if (stood) queueMicrotask(() => { if (page.isConnected && (document.activeElement === document.body || !document.activeElement?.isConnected)) focusOn(page, stood); });
+  if (stood) queueMicrotask(() => { if (page.isConnected && (document.activeElement === document.body || !document.activeElement?.isConnected)) { focusOn(page, stood); asked = null; } });
   return page;
 }

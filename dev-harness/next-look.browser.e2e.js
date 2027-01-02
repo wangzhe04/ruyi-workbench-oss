@@ -111,7 +111,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`);
     await fx.evaluate(`document.getElementById('railBoardBtn').click(), true`);
     const waits = await fx.waitForEval(`(() => { const li = document.querySelector('#railList li[data-session-id="${ids['首页']}"]'); return li?.querySelector('.is-asks-you') && { badge: li.querySelector('.is-asks-you').textContent, more: li.querySelector('.steward-board-wait').textContent }; })()`, 200);
-    ok(waits && waits.badge && !waits.more, 'C9 the board: the badge says that it asks, no second line says it again ' + JSON.stringify(waits));
+    ok(waits && waits.badge && !waits.more, 'C7b the board: the badge says that it asks, no second line says it again ' + JSON.stringify(waits));
     await fx.evaluate(`document.getElementById('railBoardBtn').click(), true`); await fx.waitForEval(`!document.querySelector('.app-frame.rail-board') || null`, 100);
     const stands = await fx.waitForEval(`document.querySelector('.look-asking .look-choice') || null`, 200); await sleep(750); await fx.evaluate(`document.querySelector('.look-asking .look-choice').click(), true`);   // js/ask-seats.js; next-look-asks.browser.e2e.js holds the rest
     ok(Boolean(stands) && await fx.waitForEval(`document.querySelector('.look-asking .look-choice') ? null : true`, 200), 'C8 the question can be answered from the page');

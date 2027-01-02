@@ -244,12 +244,13 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
 
 // Why it was done, in one sentence. Names and numbers of the workshop (the origin of an action, the number of an event, the id of a question) are in the
 // file of the log; the reason is told where the line is opened (decisionDetail).
-const BASIS_ORIGIN = Object.freeze({ 'steward-retry': 'retry', 'steward-resume': 'resume', 'steward-continue': 'continue', ui_stop: 'stop' });
+const BASIS_ORIGIN = Object.freeze({ 'steward-retry': 'settings.steward.decisions.basisOrigin.retry', 'steward-resume': 'settings.steward.decisions.basisOrigin.resume',
+  'steward-continue': 'settings.steward.decisions.basisOrigin.continue', ui_stop: 'settings.steward.decisions.basisOrigin.stop' });
 function basisText(row, t) {
   const basis = (row && row.basis) || {};
   const gaveUp = row?.tool === 'steward_continue_stopped';   // this line says that he does NOT go on: its origin would say the opposite
   const parts = [], origin = !gaveUp && Object.hasOwn(BASIS_ORIGIN, basis.origin) ? BASIS_ORIGIN[basis.origin] : '';
-  if (origin) parts.push(t('settings.steward.decisions.basisOrigin.' + origin));
+  if (origin) parts.push(t(origin));
   else if (basis.auto === true && !gaveUp) parts.push(t('settings.steward.decisions.basisAuto'));
   else if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox'));
   if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {

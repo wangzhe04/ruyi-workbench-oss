@@ -886,7 +886,7 @@ function memoryShortDate(value) {
 function renderMemoryToolbox() {
   const host = $('memoryToolboxList'), overview = $('memoryToolboxOverview');
   if (!host || !overview) return;
-  const query = memoryToolboxFold($('memoryToolboxSearch')?.value).trim(), none = Boolean(memoryListAsked) && !memoryRegistry.length && !query; host.closest('.memory-toolbox')?.classList.toggle('is-none', none);
+  const query = memoryToolboxFold($('memoryToolboxSearch')?.value).trim(), none = isNextLook() && Boolean(memoryListAsked) && !memoryRegistry.length && !query; host.closest('.memory-toolbox')?.classList.toggle('is-none', none);
   const stats = memoryCoreStats || { total: memoryRegistry.length };
   overview.innerHTML = '';
   const overviewTop = el('div', 'memory-overview-top');
@@ -919,7 +919,7 @@ function renderMemoryToolbox() {
   items.sort((a, b) => (statusOrder[a.coreStatus] ?? 4) - (statusOrder[b.coreStatus] ?? 4)
     || String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   host.innerHTML = '';
-  if (none && isNextLook()) { host.appendChild(noMemoryYet()); return; }
+  if (none) { host.appendChild(noMemoryYet()); return; }
   if (!items.length) {
     const empty = el('div', 'memory-empty');
     empty.append(el('span', 'memory-empty-mark', '◌'), el('strong', '', t('memory.toolbox.empty')), el('p', '', t(query ? 'memory.toolbox.searchEmptyHint' : 'memory.toolbox.emptyHint')));
@@ -1485,7 +1485,7 @@ async function openMemoryEditModal(m) {
         else if (event.key === 'Enter') { event.preventDefault(); pickSkill(skillIndex); }
       });
     }
-    const memoryAdd = $('memoryToolboxAddBtn'); document.addEventListener(LOOK_EVENT, renderMemoryToolbox); window.addEventListener('i18n:change', () => { if (memoryListAsked) renderMemoryToolbox(); });
+    const memoryAdd = $('memoryToolboxAddBtn'); const anew = () => { if (memoryListAsked) renderMemoryToolbox(); }; document.addEventListener(LOOK_EVENT, anew); window.addEventListener('i18n:change', anew);   // only what has been shown before
     if (memoryAdd) memoryAdd.onclick = () => openMemoryEditModal(null);
     const memoryRefresh = $('memoryToolboxRefreshBtn');
     if (memoryRefresh) memoryRefresh.onclick = () => openMemoryToolbox();

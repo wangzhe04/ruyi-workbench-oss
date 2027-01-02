@@ -51,7 +51,9 @@ test('another folder is chosen in a menu and the page is drawn anew: the keyboar
   const { freshPage } = await page.load('look-fresh.js'), state = { sessions: [], config: { recentWorkspaces: ['C:\\A', 'C:\\B'] }, currentSession: { id: 'now', cwd: 'C:\\A' } };
   const box = doc.createElement('div'), field = doc.createElement('input'), make = () => freshPage({ state, open() {}, choose() {}, other() {} }), other = () => box.querySelector('[data-act="other"]'); doc.body.append(box, field); box.append(make());
   other().focus(); box.replaceChildren(make()); await new Promise(done => setImmediate(done)); assert.equal(doc.activeElement, other());
-  const next = make(); field.focus(); box.replaceChildren(next); await new Promise(done => setImmediate(done)); assert.equal(doc.activeElement, field);
+  const redraw = async () => { box.replaceChildren(make()); await new Promise(done => setImmediate(done)); };
+  field.focus(); await redraw(); assert.equal(doc.activeElement, field);
+  other().click(); field.focus(); field.blur(); await redraw(); assert.equal(doc.activeElement, other(), 'the menu had the keyboard, and gave it to nobody'); other().blur(); await redraw(); assert.equal(doc.activeElement, doc.body, 'once');
   box.remove(); field.remove();
 });
 

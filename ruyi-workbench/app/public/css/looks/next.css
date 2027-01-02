@@ -1884,7 +1884,7 @@
 :root[data-look="next"] .rights-switches { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; }
 :root[data-look="next"] #settingsSecDesktop > :is(.look-desk-can, .look-desk-state) { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--ink-2); }
 :root[data-look="next"] #settingsSecDesktop > .look-desk-state { margin-bottom: 12px; }
-:root[data-look="next"] #settingsSecDesktop > .look-word { justify-self: start; align-self: flex-start; margin: 4px 0 0 -12px; }
+:root[data-look="next"] #settingsSecDesktop > .look-word { justify-self: start; align-self: flex-start; margin: 4px 0 0 -12px; color: var(--accent); }
 :root[data-look="next"] .look-desk-more { margin-top: 8px; }
 :root[data-look="next"] .look-desk-more > summary { line-height: 32px; font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; }
 :root[data-look="next"] .rights-switches > .prov-hint { margin: 0 0 4px; font-size: var(--fs-xs); color: var(--muted); }
