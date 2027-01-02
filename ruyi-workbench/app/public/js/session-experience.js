@@ -1167,7 +1167,7 @@ async function createThread(options, making) {
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 标题留空，首轮结束后自动命名。
-  const res = options.blank ? { session: null } : await startTask(cwd, body => api('/api/sessions', { method: 'POST', body: JSON.stringify(body) }));   // blank: the page of a new task, which has no thread yet (new-task.js)
+  const res = options.blank ? { session: null } : await startTask(cwd, body => api('/api/sessions', { method: 'POST', body: JSON.stringify(body) }), () => seq === sessionOpenSeq);   // blank: the page of a new task, which has no thread yet (new-task.js)
   if (!res || seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
   state.currentSession = res.session; state.newTask = options.blank === true; making.selected = true;

@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { popover } from './popover.js';
-import { choicesMade, ownPlace, taskChoices, choosing, NEW_TASK, taskStarting } from './new-task.js';
+import { choicesMade, chooseForTask, ownPlace, taskChoices, choosing, NEW_TASK } from './new-task.js';
 
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false,
   pickWorkspace = () => {}, newSession = async () => null, making = () => null, removeSession = async () => {}, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
@@ -47,8 +47,8 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   // Everything is about the thread it was pressed for; its answer is only shown if that thread is still open.
   async function act(action, view, node, id = here()) {
     if (!id) {
-      const owner = taskChoices();
-      if (!owner || taskStarting()) return null;
+      const owner = chooseForTask(); if (!owner) return null;
+      held = holds();
       const work = editing.then(() => editDraft(owner, action, view, node));
       editing = work.catch(() => null);
       choosing(NEW_TASK, work.then(answer => answer && !answer.refused?.length));
@@ -94,7 +94,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       report([[params.path, apiErrText(error)].filter(Boolean).join(' · ')]);
       return null;
     }
-    finally { if (node) node.disabled = false; }
+    finally { if (node) { node.disabled = false; if (held && document.activeElement === document.body && node.isConnected) node.focus(); } held = ''; }
   }
 
   // The thread was made for the folders, and there are none: it goes again, unless the person wrote or chose something for it meanwhile.

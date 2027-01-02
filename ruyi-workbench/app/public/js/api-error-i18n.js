@@ -103,7 +103,7 @@ const CODE_COPY = new Set([
   'intervention.run_stopping', 'intervention.run_state_changed', 'intervention.pool_item_unavailable', 'intervention.already_terminal', 'intervention.not_pending',
   'intervention.pool_off', 'intervention.turn_budget_exhausted', 'intervention.turn_budget_unavailable', 'intervention.execution_failed',
   // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。
-  'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable',
+  'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable', 'skills.not_here',
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.copy_uncommitted', 'thread.copy_no_commit', 'thread.copy_failed', 'thread.folder_failed', 'thread.folder_limited', 'thread.folder_limited_inside', 'thread.cannot_move',   // 3.4: another folder for a thread that waits (13bt)

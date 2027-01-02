@@ -150,6 +150,42 @@ test('on first start the native picker can finish after Enter without a thread, 
   assert.deepEqual([sent.cwd, sent.task?.draft], ['C:/one', 'batch']);
 });
 
+test('what was chosen for the first task of all goes with it, also when another window or the steward opens a thread meanwhile', async () => {
+  const { chooseForTask, startTask, taskChoices } = await page.load('new-task.js'), { createSecondFolder } = await page.load('second-folder.js'), { state } = await page.load('state.js'), config = state.config; page.fromIndex();
+  const first = () => Object.assign(state, { newTask: false, currentSession: null, openingThread: null, sessions: [], config: { newLook: true, defaultWorkspace: 'C:\\usual' } }), other = () => { state.sessions = [{ id: 'of-another-window' }]; }, sent = async () => { let body; await startTask('', async data => { body = data; return { session: {} }; }); return body.task; };
+  first(); chooseForTask({ permissionMode: 'plan' }); other(); assert.ok(taskChoices(), 'it is still the same page'); assert.equal((await sent())?.permissionMode, 'plan');
+  first(); let pick; page.api = async () => new Promise(done => { pick = done; }); const line = createSecondFolder({ host: page.add('div') }), adding = line.add(); await page.wait(); other();
+  pick({ ok: true, draft: 'picked', folders: [{ path: 'C:\\two', name: 'two', state: 'ok', edit: true }], added: ['C:\\two'] }); await adding; await page.wait(); assert.equal((await sent())?.draft, 'picked');
+  Object.assign(state, { config, newTask: false, sessions: [] });
+});
+
+test('the person goes to another thread while the first message is on its way: what was chosen stays with the words', async context => {
+  const { chooseForTask, taskChoices } = await page.load('new-task.js'), { state } = await page.load('state.js'), { createSessionExperienceDomain } = await page.load('session-experience.js'), wasApi = page.api, config = state.config; page.fromIndex(); document.documentElement.dataset.look = 'next';
+  context.after(() => { page.api = wasApi; delete document.documentElement.dataset.look; Object.assign(state, { currentSession: null, newTask: false, sessions: [], config }); });
+  Object.assign(state, { newTask: true, currentSession: null, openingThread: null, sessions: [{ id: 'A' }], config: { newLook: true, defaultWorkspace: 'C:\\usual' } });
+  let make; page.api = async (url, options) => (url === '/api/sessions' && options?.method === 'POST' ? new Promise(done => { make = () => done({ ok: true, session: { id: 'made', messages: [] } }); })
+    : /^\/api\/sessions\/A/.test(url) ? { ok: true, session: { id: 'A', messages: [], turnSeq: 0 } } : { ok: true, sessions: [{ id: 'A' }], grants: [] });
+  const domain = createSessionExperienceDomain({ renderStaticMessage: () => document.createElement('div') });
+  chooseForTask({ permissionMode: 'plan', cwd: 'C:\\other' }); const making = domain.newSession(); await page.wait(); await domain.openSession('A'); make(); assert.equal(await making, null); assert.equal(state.currentSession.id, 'A');
+  await domain.blankTask(); assert.deepEqual([taskChoices()?.permissionMode, taskChoices()?.cwd], ['plan', 'C:\\other']);
+  const again = domain.newSession(); await page.wait(); make(); assert.equal((await again).id, 'made'); await domain.blankTask(); assert.deepEqual(taskChoices(), {}, 'it has gone with the message: the next task begins anew');
+});
+
+test('a depth of thinking chosen in the new look does not stop the first message in the look of today', async () => {
+  const { chooseForTask, startTask } = await page.load('new-task.js'), { state } = await page.load('state.js'), config = state.config;
+  Object.assign(state, { newTask: true, currentSession: null, config: { newLook: true } }); chooseForTask({ threadEffort: 'high', permissionMode: 'plan' }); state.config = { newLook: false };
+  let body; await startTask('', async data => { body = data; return { session: {} }; }); assert.deepEqual(body.task, { permissionMode: 'plan' }); Object.assign(state, { config, newTask: false });
+});
+
+test('the keyboard stays in the line of the folders of a new task when one is taken away', async () => {
+  const { createSecondFolder } = await page.load('second-folder.js'), { chooseForTask } = await page.load('new-task.js'), { state } = await page.load('state.js'), config = state.config, wasApi = page.api; page.fromIndex();
+  Object.assign(state, { newTask: true, currentSession: null, openingThread: null, config: { newLook: true, defaultWorkspace: 'C:\\usual' } });
+  const view = name => ({ path: 'C:\\' + name, name, state: 'ok', edit: true }), host = page.add('div'), line = createSecondFolder({ host }); chooseForTask({ draft: 'a', folders: [view('one'), view('two')] }); await line.refresh();
+  page.api = async () => ({ ok: true, draft: 'b', folders: [view('two')] });
+  const [first] = host.querySelectorAll('.folder-remove'); first.focus(); first.click(); document.activeElement.blur?.(); await page.wait(); assert.equal(document.activeElement.dataset?.folderAction, 'remove:C:\\two');
+  page.api = wasApi; const { startTask } = await page.load('new-task.js'); await startTask('', async () => ({ session: {} })); Object.assign(state, { config, newTask: false });
+});
+
 test('a message is tried again with the chosen model once its turn is over, and not when anything was said since, be it in the same words', async () => {
   const { tryElsewhere } = await page.load('session-experience.js'), { state } = await page.load('state.js'), said = content => ({ role: 'user', content }); let sent = 0;
   const choose = async (then, meanwhile = () => {}) => { meanwhile(); const over = then(); await new Promise(go => setTimeout(go, 20)); state.streaming = false; await over; return sent; };

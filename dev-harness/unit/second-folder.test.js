@@ -491,6 +491,10 @@ test('the picker alone supplies paths, and only a fresh unchosen thread takes it
   assert.equal((await send(pending.draft, { permissionMode: 'bypass' })).status, 409);
   const away = path.join(root, 'away'); fs.renameSync(second, away);
   try { assert.equal((await send(pending.draft)).status, 409); } finally { fs.renameSync(away, second); }
+  for (const cwd of ['\\\\nas\\share\\work', path.join(root, 'nowhere')]) {   // the settings know folders in the network; a local one that is not there is said at once
+    const made = await task({ cwd, task: { permissionMode: 'plan' } }, '/api/sessions'); assert.equal(made.status, cwd.startsWith('\\') ? 200 : 409, cwd); if (made.session) assert.equal(made.session.cwd, cwd);
+  }
+  const other = await send(pending.draft, { skills: ['of-another-folder'] }); assert.deepEqual([other.status, other.error.code, other.error.params.names], [409, 'skills.not_here', 'of-another-folder'], 'said by its name, and nothing is made');
   const ready = await send(pending.draft);
   assert.equal(ready.status, 200); assert.equal(ready.session.cwd, first);
   assert.equal(ready.session.permissionMode, 'plan');

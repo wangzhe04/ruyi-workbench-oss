@@ -68,7 +68,7 @@ async function foldedWarnings() {
   try {
     presentMessage(row);
     await Promise.resolve();
-    const fold = main.querySelector('.look-refusals'), shown = () => [...main.querySelectorAll('.narrative-permission')].filter(node => node.getClientRects().length);
+    const fold = main.querySelector('.look-refusals'), shown = () => [...main.querySelectorAll('.narrative-permission')].filter(node => node.checkVisibility());   // what a closed fold holds has its boxes all the same
     if (shown().length || !fold?.innerText.includes(t('look.refusals', { n: 3 }))) return false;
     fold.querySelector('summary').click();
     if (shown().length !== 3) return false;

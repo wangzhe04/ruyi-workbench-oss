@@ -71,6 +71,7 @@ const q = JSON.stringify, OLD = '提成计算表', heard = [];
 
     /* ═════ D ═════ */
     const third = (await fx.request('POST', '/api/sessions', {})).json.session.id;
+    await fx.cdp.send('Page.reload'); await sleep(1500);   // nobody tells the page of an empty thread that was made elsewhere
     await until(`return window.state.sessions.some(one => one.id === '${third}')`); await press('#newSessionBtn');
     await until(`return window.state.currentSession?.id === '${third}'`); await press('#newSessionBtn');
     ok(await on(`return window.state.currentSession?.id === '${third}'`) && (await threads()).length === 4, 'D1 in an empty thread the press changes nothing');

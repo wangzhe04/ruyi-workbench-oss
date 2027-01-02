@@ -1137,3 +1137,9 @@ test('a message that waits for the model of its new thread is not sent to anothe
   fx.choose('B'); fx.nodes.promptInput.value = 'go on'; saved.resolve(true); await sent; await tick(); assert.deepEqual([fx.streams.length, fx.nodes.promptInput.value], [0, 'go on']);
   making = Promise.resolve({ id: 'N' }); fx.choose('N'); const again = fx.send('go on'); making = null; await tick(); await tick(); assert.equal(fx.streams[0]?.body.sessionId, 'N'); fx.streams[0].resolve({ channel: 'answer', said: '' }); await again;
 });
+
+test('a folder of the new task that cannot be opened is named, and the words stay', async () => {
+  const fx = fixture(); fx.choose(null); fx.creation = deferred();
+  const sent = fx.send('sum it up'); await tick(); fx.creation.reject({ ok: false, error: { code: 'second_folder.gone', message: 'gone', params: { path: 'C:\\two' } } }); await sent;
+  assert.match(fx.toasts.at(-1)[0], /^C:\\two · /); assert.equal(fx.nodes.promptInput.value, 'sum it up'); assert.equal(fx.streams.length, 0);
+});

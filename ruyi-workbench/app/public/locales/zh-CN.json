@@ -8222,6 +8222,7 @@
   "error.code.storageFileDamaged": "{{file}} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。",
   "error.code.storageDeleteFailed": "删不掉 {{file}}，可能有别的程序正开着它。请先关掉那个程序，再删一次。",
   "error.code.skillsListUnreadable": "技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。",
+  "error.code.skillsNotHere": "技能「{{names}}」在这个文件夹里用不了。取消它，或者换个文件夹，再发一次。",
   "settings.steward.schedule.form.needs.title": "请先写上这件事叫什么。",
   "settings.steward.schedule.form.needs.date": "请选是哪一天。",
   "settings.steward.schedule.form.needs.days": "请至少选一个星期几。",

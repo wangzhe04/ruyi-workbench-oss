@@ -15,21 +15,22 @@ export const draftId = () => state.currentSession?.id || (newTaskOpen() ? NEW_TA
 
 let pending = {}, starting = false;
 export const taskChoices = () => newTaskOpen() ? pending : null;
-export const taskStarting = () => starting;
-export function chooseForTask(patch) {
+export function chooseForTask(patch = {}) {
   if (!newTaskOpen() || starting) return null;
+  state.newTask = true;   // on a first start, too: a thread that the steward or another window opens now does not end this page, and what was chosen on it
   if (Object.hasOwn(patch, 'permissionMode')) { delete pending.confirm; delete pending.follows; }
   return Object.assign(pending, patch);
 }
 
-export async function startTask(cwd, post) {
+// here(): the page still waits for it. Has the person gone on to another thread, the words stay with the new task, and so does what was chosen for them.
+export async function startTask(cwd, post, here = () => true) {
   if (!newTaskOpen()) return post({ title: '', cwd });
   if (!await choicesSaved(NEW_TASK) || !newTaskOpen() || starting) return null;
   starting = true;
   try {
-    const { folders, cwd: picked, ...task } = pending;
+    const { folders, cwd: picked, ...task } = pending; if (!state.config?.newLook) delete task.threadEffort;   // the look of today knows none, and would refuse the message
     const result = await post({ title: '', cwd: picked || cwd, ...(Object.keys(pending).length ? { task } : {}) });
-    if (result?.session) pending = {};
+    if (result?.session && here()) pending = {};
     return result;
   } catch (error) {
     if (apiErrorInfo(error).params?.expired) {

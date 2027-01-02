@@ -113954,17 +113954,16 @@ async function openPageTask(res, { cwd, title, task }) {
   const invalid = await checkThreadChoices(task);
   if (invalid) return send(res, invalid);
   if (cwd && typeof cwd === 'string') {
-    try {
-      if (!path.isAbsolute(cwd) || /^[\\/]{2}/.test(cwd)) throw Error();
-      await privacyInspectLocalPath(cwd);
-    } catch { return send(res, apiFailure('second_folder.network', { path: cwd }, 'Choose a local folder', 409)); }
-    if (!await fsp.stat(cwd).then(stat => stat.isDirectory(), () => false))
+    // One in the network may be the folder of a thread (the settings know such folders, 03 remoteUncDenial). It is not looked for here: that would call its host.
+    const local = path.isAbsolute(cwd) && await privacyInspectLocalPath(cwd).then(() => true, () => false);
+    if (!path.isAbsolute(cwd) || local && !await fsp.stat(cwd).then(stat => stat.isDirectory(), () => false))
       return send(res, apiFailure('second_folder.gone', { path: cwd }, 'Choose a folder', 409));
   }
   const open = attach => openThread({ by: 'user', title, cwd, engineRoute: task.engineRoute, threadEffort: task.threadEffort, async shape(made) {
-    if (task.skills?.length) {
+    if (Array.isArray(task.skills) && task.skills.length) {
       made.skills = await requestedSessionSkills(made, task.skills);
-      if (made.skills.length !== task.skills.length) throw apiFailure('skills.list_unreadable', {}, 'Check the selected skills', 409);
+      const names = task.skills.filter(id => !made.skills.some(one => one.id === id)).join(', ');   // chosen for another folder, perhaps
+      if (names) throw apiFailure('skills.not_here', { names }, 'not available in this folder: ' + names, 409);
     }
     if (task.permissionMode) made.permissionMode = String(task.permissionMode);
     if (task.engineRoute) made.engineRouteScope = 'thread';
