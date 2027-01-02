@@ -622,12 +622,12 @@ export function stewardFoldedText(text) {
     const end = all.indexOf('\n', at), line = all.slice(at, end < 0 ? all.length : end).trimEnd(), inner = line.replace(/^(?: {0,3}>)+ ?/, ''), item = /^ *(?:[-*+]|\d+[.)])(?: |$)/.test(inner);
     if (!fence && line) list = item || list && /^ /.test(inner);
     // [1] what stands before it, [2] the fence, [3] behind it. Four spaces in are code already, except in a list.
-    const mark = /^([ >]*(?:(?:[-*+]|\d+[.)]) +)*)(`{3,}|~{3,})(.*)$/.exec(line), opens = mark && !fence && (list || !/ {4}$/.test(mark[1]));
+    const mark = /^([ >]*(?:(?:[-*+]|\d+[.)]) +)*)(`{3,}|~{3,})(.*)$/.exec(line), near = mark && (list || !/ {4}$/.test(mark[1])), opens = near && !fence;
     if (cut < 0 && (!fence && lines >= FOLDED_LINES && at >= FOLDED_CHARS || opens && lines >= FOLDED_LINES / 2 && at >= FOLDED_CHARS / 2)) cut = at;
     // Behind the cut only the addresses of links are of interest: one that is used above may be named at the very end, its address on the next line. Not those in an example.
     if (cut >= 0 && !fence && !opens) { const name = /^ {0,3}\[[^\]]+\]:(.*)$/.exec(line); if (name || named && line) links.push(line); named = Boolean(name) && !name[1].trim(); }
     if (opens) fence = mark;
-    else if (mark && fence && mark[2][0] === fence[2][0] && mark[2].length >= fence[2].length && !mark[3].trim() && /^[ >]*$/.test(mark[1]) && quotes(mark) === quotes(fence)) fence = null;
+    else if (near && fence && mark[2][0] === fence[2][0] && mark[2].length >= fence[2].length && !mark[3].trim() && /^[ >]*$/.test(mark[1]) && quotes(mark) === quotes(fence)) fence = null;
     if (line) lines += 1;
     at = end < 0 ? all.length : end + 1;
   }

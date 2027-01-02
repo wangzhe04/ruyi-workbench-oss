@@ -12,7 +12,7 @@ const { createRunner } = require('./lib/harness');
 
 const t = createRunner('LONG DAY BROWSER');
 const { ok } = t;
-const TURNS = 60, LONG = 'sess_longday', GONE = 'sess_goneday', said = value => JSON.stringify(value).slice(0, 500);
+const TURNS = 60, LINE = 40, LONG = 'sess_longday', GONE = 'sess_goneday', said = value => JSON.stringify(value).slice(0, 500);
 const answer = n => [`## Result ${n}`, `First words of ${n}.`, ...Array.from({ length: 14 }, (_, i) => `### Part ${i}\n\nA line with \`code ${i}\` and **weight**, and [a link][one].\n\n| a | b | c |\n|---|---|---|\n${'| 1 | two | three |\n'.repeat(6)}\n- one\n- two\n- three`),
   `Last words of ${n}.`, '[one]: https://example.invalid/one'].join('\n\n');
 
@@ -60,15 +60,15 @@ const COST = `(() => {
     const styled = async act => {
       pieces.length = 0; await fx.cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
       await (typeof act === 'function' ? act() : fx.evaluate(`(() => { ${act}; return true; })()`)); await sleep(500); const over = new Promise(go => fx.cdp.on('Tracing.tracingComplete', go)); await fx.cdp.send('Tracing.end'); await over;
-      return Math.max(0, ...pieces.filter(one => one.name === 'UpdateLayoutTree' && Number.isFinite(one.args?.elementCount)).map(one => one.args.elementCount));
+      const counts = pieces.filter(one => one.name === 'UpdateLayoutTree' && Number.isFinite(one.args?.elementCount)).map(one => one.args.elementCount); return counts.length ? Math.max(...counts) : NaN;   // nothing was measured: no number is small enough
     };
     await fx.setLens('classic'); await sleep(1500); const box = `const box = document.getElementById('promptInput')`, every = await fx.evaluate(`document.querySelectorAll('#appFrame *').length`), tall = await fx.evaluate(`document.querySelector('.composer-box').offsetHeight`);
     const grown = await styled(`${box}; box.focus(); box.value = 'one\\ntwo\\nthree\\nfour\\nfive'; box.dispatchEvent(new Event('input', { bubbles: true }))`), taller = await fx.evaluate(`document.querySelector('.composer-box').offsetHeight`);
     const folders = await styled(`document.getElementById('secondFolderLine').style.minHeight = '70px'`), told = await fx.evaluate(`({ side: getComputedStyle(document.querySelector('.app-shell .tool-pane')).getPropertyValue('--side-clear').trim(), cards: getComputedStyle(document.querySelector('.chat-pane .look-above')).getPropertyValue('--look-folders').trim(), list: getComputedStyle(document.querySelector('.look-rail')).getPropertyValue('--look-rail-clear').trim() })`);
     ok(taller > tall + 40 && grown < every / 10 && folders < every / 10 && parseFloat(told.side) > taller && told.cards === '78px' && told.list === '78px', `C1 the box and the line of the folders grow, and at most ${Math.max(grown, folders)} of ${every} elements are styled again for it ${said({ tall, taller, grown, folders, ...told })}`);
     const list = await fx.evaluate(`(() => { const rail = document.getElementById('railList'), r = rail.getBoundingClientRect(); for (let i = 0; i < 60; i++) rail.querySelector('ul').append(rail.querySelector('li').cloneNode(true)); return { x: r.left + 80, y: r.top + 200, all: rail.querySelectorAll('*').length }; })()`), mouse = (x, y) => fx.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
-    await mouse(900, 400); await sleep(300); const entered = await styled(() => mouse(list.x, list.y)), gone = await styled(() => mouse(900, 400));
-    ok(list.all > 600 && entered < list.all / 5 && gone < list.all / 5, `C2 the mouse comes to the list on the left and goes: ${entered} and ${gone} of its ${list.all} elements are styled again`);
+    await mouse(900, 400); await sleep(300); const entered = await styled(() => mouse(list.x, list.y)), over = () => fx.evaluate(`document.getElementById('railList').matches(':hover')`), there = await over(), gone = await styled(() => mouse(900, 400)), left = !await over();
+    ok(there && left && list.all > 600 && entered < list.all / 5 && gone < list.all / 5, `C2 the mouse comes to the list on the left and goes: ${entered} and ${gone} of its ${list.all} elements are styled again`);
     await fx.evaluate(`(() => { ${box}; box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('secondFolderLine').style.minHeight = ''; return true; })()`);
 
     /* ═════ B ═════ */
@@ -84,7 +84,7 @@ const COST = `(() => {
       const failed = await fx.waitForEval('window.failed || null', 200), shut = await fx.waitForEval(`document.documentElement.hasAttribute('data-beside') ? null : 1`, 200); await sleep(400);
       const left = await fx.evaluate(`({ hidden: [...document.getElementById('messages').children].filter(one => one.style.contentVisibility).length, opacity: document.getElementById('messages').style.opacity, open: window.state.currentSession?.id })`);
       await fx.setLens('classic'); await sleep(900); const now = await fx.evaluate(seen);
-      ok(asked && gone && failed && shut && left.open === LONG && !left.hidden && !left.opacity && was[0] && now[0] === was[0] && Math.abs(now[1] - was[1]) <= 40, `B the other thread cannot be read, ${name}: the earlier one stands where the person left it ${said({ was, now, failed, shut, ...left })}`);
+      ok(asked && gone && failed && shut && left.open === LONG && !left.hidden && !left.opacity && was[0] && now[0] === was[0] && Math.abs(now[1] - was[1]) <= LINE, `B the other thread cannot be read, ${name}: the earlier one stands where the person left it ${said({ was, now, failed, shut, ...left })}`);
     }
 
     ok(fx.exceptions.length === 0, 'no uncaught exception ' + said(fx.exceptions.slice(0, 3)));

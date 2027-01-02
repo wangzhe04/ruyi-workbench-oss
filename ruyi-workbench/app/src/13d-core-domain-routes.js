@@ -57,8 +57,8 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   return pretenderEtag('session', pretenderHash(parts));
 }
 // ?view=transcript&turnSeq=N: what one turn said and did (the steward shows the result of a thread). The head is the same, messages holds the rows of that turn only.
-const oneTurnAsked = (query, view, deltaKey) => (view === 'transcript' && !deltaKey && Number(query?.get('turnSeq')) > 0 ? ['turn', Number(query.get('turnSeq'))] : null);
-const messagesOfTurn = (session, [, turnSeq]) => ({ ...session, messages: (session.messages || []).filter(row => Number(row?.turnSeq) === turnSeq) });
+function oneTurnAsked(query, view, deltaKey) { return view === 'transcript' && !deltaKey && Number(query?.get('turnSeq')) > 0 ? ['turn', Number(query.get('turnSeq'))] : null; }
+function messagesOfTurn(session, [, turnSeq]) { return { ...session, messages: (session.messages || []).filter(row => Number(row?.turnSeq) === turnSeq) }; }
 // 会话信封上【只来自内存】的那几样(活回合标志 / liveTail / liveTurn / 递话通道):GET /api/sessions/:id 的 200 体与
 // 条件 GET 的 ETag 共用这一份取样 —— 判据只写一处,响应里放了什么,ETag 就带什么(sessionEnvelopeEtag 直接哈希它)。
 // 纯同步只读:不碰盘、不改 reg。取样逻辑与注释原样搬自路由体(只是从内联挪成函数,一个字没动)。

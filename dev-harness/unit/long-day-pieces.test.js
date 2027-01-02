@@ -25,6 +25,7 @@ test('a folded result: a block of code is there as a whole or not at all, and ne
     const got = folded(nested + after); assert.ok(got.includes(nested.trimEnd()) && got.length < (nested + after).length / 1.3, 'in a quotation, in a list, with the line ends of Windows: ' + nested.slice(0, 12));
   }
   const quoted = '```md\n> ```\n' + lines(60) + '\n```'; assert.ok(folded(quoted + after).includes(quoted), 'a fence in a quotation does not end one outside of it');
+  const deep = '```\n    ```\n' + lines(60) + '\n```'; assert.ok(folded(deep + after).includes(deep), 'nor does one that stands four spaces in');
   const indented = folded('    ```\n\n' + lines(400)); assert.ok(indented.length < 2000, 'four spaces in it is no fence, and nothing waits for its end');
   const open = '```\n' + lines(300); assert.equal(folded(open), open, 'one that is never closed');
 });
