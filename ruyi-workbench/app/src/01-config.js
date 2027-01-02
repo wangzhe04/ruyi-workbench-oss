@@ -4109,9 +4109,10 @@ function desktopMcpDetectionPending(config) {
   if (pending) void ensureDesktopMcpWarm(config);
   return pending;
 }
-// Only a view. Never save a provisional command or pass the reduced configuration to a turn.
+// Only a view. Never save a provisional command or pass the reduced configuration to a turn. When what was found is looked for again (every five
+// minutes), the last answer stands meanwhile, as in awaitDesktopMcpKnown.
 function desktopListing(config) {
-  if (!desktopMcpDetectionPending(config)) return { config };
+  if (!desktopMcpDetectionPending(config) || bootCliPathProbes && detectDesktopMcp()) return { config };
   return { config: { ...config, desktopMcp: null }, pending: { desktopMcp: { probing: true } } };
 }
 

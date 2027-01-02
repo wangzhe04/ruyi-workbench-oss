@@ -86,6 +86,18 @@ test('fresh lists and a desktop turn share one slow search', async t => {
   });
 });
 
+test('five minutes later the search runs again behind the lists, which go on with the component that was found', async () => {
+  const calls = probe.calls;
+  app.__eval(`(() => { for (const row of desktopPythonCache.values()) row.at -= DESKTOP_PYTHON_OK_CACHE_MS; fs.rmSync(desktopPythonDiskCachePath(), { force: true }); })()`);
+  probe.done = false;
+  const [roles, skills, servers] = await Promise.all(routes.map(get));
+  assert.equal(probe.done, false, 'nobody waited for it');
+  assert.ok(roles.mcpServers.some(c => c.id === desktop)); assert.ok(servers.connectors.some(c => c.id === desktop && c.commandOrUrl === process.execPath));
+  assert.deepEqual([roles, skills, servers].map(one => one.desktopMcp?.probing), [undefined, undefined, undefined], 'nothing is missing, so the page has nothing to follow');
+  for (const end = Date.now() + 10000; !probe.done && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual([probe.calls, probe.sync], [calls + 1, 0]);
+});
+
 test('the three views also work during CLI discovery and keep a manual desktop command', async () => {
   fs.mkdirSync(data, { recursive: true });
   const file = path.join(data, 'config.json'), calls = probe.calls;
