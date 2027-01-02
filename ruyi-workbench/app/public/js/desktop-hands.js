@@ -53,7 +53,7 @@ export function showDesktopHands(hands) {
     bar.classList.toggle('hidden', !stopped);
     const button = el('button', 'mini primary', t('desktopHands.resume'));
     button.type = 'button'; button.id = 'desktopHandsResume'; button.onclick = () => { void resume(button); };
-    bar.replaceChildren(...(stopped ? [el('div', 'start-notice-body start-notice-text', t(stopped.said ? 'desktopHands.said' : stopped.why === 'person' ? 'desktopHands.tookOver' : 'desktopHands.stopped')), button] : []));
+    bar.replaceChildren(...(stopped ? [el('div', 'start-notice-body start-notice-text', t(stopped.stopping ? 'desktopHands.stopping' : stopped.said ? 'desktopHands.said' : stopped.why === 'person' ? 'desktopHands.tookOver' : 'desktopHands.stopped')), button] : []));
   }
 }
 // Another program owns the chosen key. The label on the screen names the one that works; here it is said once.

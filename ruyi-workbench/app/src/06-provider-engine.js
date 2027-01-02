@@ -263,7 +263,7 @@ async function probeDesktopMcp(config) {
     const client = mcpClients.get(accEntry.id);
     if (!client || client.dead) return out;
     let diag;
-    try { diag = await client.callTool('diagnostics', {}); } catch { return out; }
+    try { diag = await client.callTool('diagnostics', {}); } catch { DesktopHandsHooks.learnSharing?.(accEntry, client, null); return out; }
     // diagnostics shape is best-effort — scan for boolean-ish availability of each optional module. Accept
     // several likely shapes: {optional:{ocr:true}}, {modules:{ocr:{available:true}}}, flat {ocr:true}, etc.
     const truthy = v => v === true || v === 'ok' || v === 'available' || (v && typeof v === 'object' && (v.available === true || v.ok === true));
@@ -275,7 +275,7 @@ async function probeDesktopMcp(config) {
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
     if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
-    if (diag?.version) DesktopHandsHooks.knowsSharing = typeof diag.stop_key?.sharing === 'boolean';   // 13by: before 4.0 it does not ask whose a window is
+    DesktopHandsHooks.learnSharing?.(accEntry, client, diag);
     return out;
   } catch { return out; }
 }

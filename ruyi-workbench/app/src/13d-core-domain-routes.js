@@ -2231,6 +2231,10 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const entry = pendingPermissions.get(requestId);
     if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
+    if (body.spoken === true) {
+      if (behavior === 'allow') return send(res, apiFailure('thread.choose_on_card', {}, '请在卡片上点按确认，语音不能批准操作。', 409));
+      await DesktopHandsHooks.spoken?.(entry.sessionId);
+    }
     const result = await decideIntervention({
       missionId: entry.sessionId,
       interventionId: requestId,
