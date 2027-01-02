@@ -5,9 +5,9 @@
 
 ## 打包
 
-    node dev-harness/real-machine/pack.cjs --version 3.5.0 --zip <如意 Slim ZIP> --zip <如意 Full ZIP> --zip <上一版 Full ZIP> --out <输出文件夹>
+    node dev-harness/real-machine/pack.cjs --version 4.0.0 --zip <如意 Slim ZIP> --zip <如意 Full ZIP> --zip <上一版 Full ZIP> --out <输出文件夹>
 
-得到 `RuyiCheck-3.5.0.zip`。`--zip` 给发出去的那几个如意 ZIP（文件名里有版本号和 full 或 slim）：包里记下它们的名字、校验值和里面每个文件的大小，解压出来的文件夹就和这份清单对，ZIP 留在 U 盘上也一样。如意重新打过包，验收包也要重打。默认带打包这台电脑的 `node.exe`，也可以用 `--node <node.exe>` 指定。
+得到 `RuyiCheck-4.0.0.zip`。`--zip` 给发出去的那几个如意 ZIP（文件名里有版本号和 full 或 slim）：包里记下它们的名字、校验值和里面每个文件的大小，解压出来的文件夹就和这份清单对，ZIP 留在 U 盘上也一样。如意重新打过包，验收包也要重打。默认带打包这台电脑的 `node.exe`，也可以用 `--node <node.exe>` 指定。
 录音样例由打包电脑的 Windows 中文声音朗读生成（默认约 5 分钟；`--sound-seconds 0` 不生成）。
 ZIP 和 `node.exe` 不提交进 git。
 

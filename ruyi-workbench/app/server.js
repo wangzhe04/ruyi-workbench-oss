@@ -27,7 +27,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.5.0';
+const VERSION = '4.0.0';
 // The preview is a distinct local install. Keep updater and file versions
 // tied to the release base while the UI identifies the running preview.
 const publicBuildInfo = { version: VERSION };
