@@ -410,7 +410,7 @@ function fireAndForget(fx, pathname, body) {
         'F5.0 等你拍板那条出现在左栏，带「它在问你」');
       await fx.resize(1280, 900);
       const waitText = () => ev(`(() => { const w = document.querySelector('${rowSel(ids.Q)} .steward-board-wait'); return w ? w.textContent : null; })()`);
-      ok((await waitText()) === ZH['stewardShell.wait.needsYou'].replace('{{n}}', '1'), `F5.1 中文界面：等待说明是「等你(1 条待决)」（实测「${await waitText()}」）`);
+      ok((await waitText()) === ZH['stewardShell.wait.needsYou'].replace('{{n}}', '1'), `F5.1 中文界面：等待说明是「等你决定 1 件事」（实测「${await waitText()}」）`);
       await setLocale('en-US');
       ok(Boolean(await waitFor(`(() => { const w = document.querySelector('${rowSel(ids.Q)} .steward-board-wait'); return w && w.textContent === ${JSON.stringify(EN['stewardShell.wait.needsYou'].replace('{{n}}', '1'))} ? 1 : null; })()`, 200)),
         `F5.2 切到英文：左栏行的等待说明是「${EN['stewardShell.wait.needsYou'].replace('{{n}}', '1')}」，一个中文字都没有（实测「${await waitText()}」）`);
@@ -452,7 +452,7 @@ function fireAndForget(fx, pathname, body) {
       ok(drawerWait === EN['stewardShell.wait.needsYou'].replace('{{n}}', '1') && !CJK.test(drawerWait), `F5.5 抽屉「在等什么」是英文「${drawerWait}」，没有中文`);
       await setLocale('zh-CN');
       ok(Boolean(await waitFor(`(() => { const d = document.getElementById('stewardDrawerActivityWaiting'); return d && d.textContent === ${JSON.stringify(ZH['stewardShell.wait.needsYou'].replace('{{n}}', '1'))} ? 1 : null; })()`, 300)),
-        'F5.6 切回中文，抽屉说回「等你(1 条待决)」');
+        'F5.6 切回中文，抽屉说回「等你决定 1 件事」');
       await fx.setLens('classic');
       // 收尾：问题弹层 Esc 是「收进右下角小窗」（不替用户答）；再把这条停在「等你」的回合停掉，后面几组不被它（弹层、在跑）挡着。
       for (let i = 0; i < 3 && await ev(`Boolean(document.querySelector('.modal-backdrop.ask-modal:not(.hidden)'))`); i++) { await fx.escape(); await sleep(300); }

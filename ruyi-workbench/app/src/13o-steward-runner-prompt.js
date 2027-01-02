@@ -217,7 +217,7 @@ async function stewardThreadDigestRows(config, keep = null) {
         action: activeChildren.has(sid) ? '回合进行中' : (lastRun ? `班组 ${lastRun.status || ''}` : ''),
         lastSay: head.summary || '',
         recentUserRequest: sessionMeta(head).recentUserRequest || null,
-        // 116h:人话取 waitReasonFor 的 label(pendingCount > 0 时逐字仍是「等你(N 条待决)」,
+        // 116h:人话取 waitReasonFor 的 label(pendingCount > 0 时逐字仍是「等你决定 N 件事」,
         // 与 116f 的原措辞一致;新增的是等锁/等预算/等并发位三种)。
         waitReason: wait ? wait.label : '',
         permissionMode: stewardThreadPermissionMode(head, config),

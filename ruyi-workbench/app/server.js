@@ -61623,7 +61623,7 @@ function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};
   const pending = Math.max(0, Number(t.pending) || 0);
-  if (pending > 0) return { reason: 'needs_you', label: `等你(${pending} 条待决)`, pending };
+  if (pending > 0) return { reason: 'needs_you', label: `等你决定 ${pending} 件事`, pending };
   const lock = (c.lock && typeof c.lock === 'object') ? c.lock : null;
   if (lock) {
     // blockedBy 只说事实(title 缺就是空,不拿 id 冒充标题);人话另算一个 who,标题缺了退回 id。
@@ -126421,7 +126421,7 @@ async function stewardThreadDigestRows(config, keep = null) {
         action: activeChildren.has(sid) ? '回合进行中' : (lastRun ? `班组 ${lastRun.status || ''}` : ''),
         lastSay: head.summary || '',
         recentUserRequest: sessionMeta(head).recentUserRequest || null,
-        // 116h:人话取 waitReasonFor 的 label(pendingCount > 0 时逐字仍是「等你(N 条待决)」,
+        // 116h:人话取 waitReasonFor 的 label(pendingCount > 0 时逐字仍是「等你决定 N 件事」,
         // 与 116f 的原措辞一致;新增的是等锁/等预算/等并发位三种)。
         waitReason: wait ? wait.label : '',
         permissionMode: stewardThreadPermissionMode(head, config),
@@ -133769,8 +133769,8 @@ async function stewardQuickClose(sessionId) {
 async function stewardQueuedRefusal(sessionId, reason) {
   const config = await readConfig();
   if (!config.stewardEnabledV1) return;
-  const key = reason === 'target_stopped' ? 'startStopped' : reason === 'changed_meanwhile' ? 'startChanged' : 'startRefused';
-  const summary = doctorLocaleCatalog(config.locale)['stewardInbox.' + key] || 'Queued turn did not start. Do not retry.';
+  const key = reason === 'target_stopped' ? 'stewardInbox.startStopped' : reason === 'changed_meanwhile' ? 'stewardInbox.startChanged' : 'stewardInbox.startRefused';
+  const summary = doctorLocaleCatalog(config.locale)[key] || 'Queued turn did not start. Do not retry.';
   await stewardLoadState();
   const inboxSeq = ++stewardRuntime.inboxSeq;
   const row = { inboxSeq, kind: 'done', sessionId, missionId: sessionId, runId: '', seq: 'refused-' + inboxSeq, at: nowIso(), count: 1,

@@ -65,14 +65,14 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
       const text = stewardWaitText(wait, tEn);
       assert.ok(text && !CJK.test(text), `${name}：英文界面出现中文或空：「${text}」`);
     }
-    assert.match(stewardWaitText(server.needsYou(), tEn), /3 pending/);
+    assert.match(stewardWaitText(server.needsYou(), tEn), /decision \(3\)/);
     assert.match(stewardWaitText(server.lock(), tEn), /周报-W36/, '线程标题是用户自己的字，原样带出（它不是界面文案）');
     assert.match(stewardWaitText(server.budgetTurns(), tEn), /120.*120/);
     assert.match(stewardWaitText(server.slotAhead(), tEn), /2 ahead/);
   });
   it('缺结构化字段（老服务端／手造行）退回 label；reason 不认识也退回 label；没有 translate 也退回 label', async () => {
     const { stewardWaitText } = await load('thread-facts.js');
-    assert.equal(stewardWaitText({ reason: 'needs_you', label: '等你(1 条待决)' }, tEn), '等你(1 条待决)');
+    assert.equal(stewardWaitText({ reason: 'needs_you', label: '等你决定 1 件事' }, tEn), '等你决定 1 件事');
     assert.equal(stewardWaitText({ reason: 'budget', label: '等预算：X' }, tEn), '等预算：X');
     assert.equal(stewardWaitText({ reason: 'lock', label: '等锁：Y' }, tEn), '等锁：Y');
     assert.equal(stewardWaitText({ reason: 'slot', label: '等并发位' }, tEn), '等并发位');
@@ -109,7 +109,7 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
   it('服务端 waitReasonFor 只加了字段：label 逐字不变，needs_you 带 pending，budget 带 axis/spent/limit', () => {
     assert.deepEqual(Object.keys(server.needsYou()).sort(), ['label', 'pending', 'reason']);
     assert.deepEqual(Object.keys(server.budgetTurns()).sort(), ['axis', 'label', 'limit', 'reason', 'spent']);
-    assert.equal(server.needsYou().label, '等你(3 条待决)');
+    assert.equal(server.needsYou().label, '等你决定 3 件事');
     assert.equal(server.slotNext().label, '等并发位：下一个就是它');
   });
 });
