@@ -680,6 +680,8 @@
 :root[data-look="next"] .look-fresh-when { text-align: right; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 :root[data-look="next"] .look-fresh-folders { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px -8px 0; }
 :root[data-look="next"] .look-fresh-folder { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; min-height: var(--tap-min); padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-sm); color: var(--ink-2); }
+:root[data-look="next"] .folder-row.is-above > .folder-work { display: none; }
+:root[data-look="next"] .folder-row.is-above > .folder-work + .folder-add { margin-left: -8px; }
 :root[data-look="next"] .look-fresh-folder[aria-pressed="true"] { background: var(--look-on); color: var(--ink); }
 :root[data-look="next"] .look-fresh :is(.look-fresh-place, .look-fresh-folder) .ic { flex: none; }
 :root[data-look="next"] .look-fresh-foot { display: flex; gap: 4px; margin: 8px -12px 0; }

@@ -1894,7 +1894,7 @@ function buildEmptyState() {
   // v1.0-S3 (A): 首跑引导变体 —— 会话空 && 无最近工作区时渲染，否则走常规空状态。
   // 引导走完了就不再说「第一步」：还没开过线程也直接给平常的起始页。
   if (isFirstRun() && !state.config?.onboarding?.completedAt) return buildFirstRunState();
-  if (isNextLook()) return freshPage({ state, first: buildEmptyCTA, choose: setWorkspace, ready: () => $('skillBtn')?.click(), open: id => openSession(id).catch(error => { toast(apiErrText(error), 'err'); void refreshSessions(); }) });
+  if (isNextLook()) return freshPage({ state, first: buildEmptyCTA, choose: setWorkspace, other: anchor => $('workspacePicker')?.onclick?.(anchor), ready: () => $('skillBtn')?.click(), open: id => openSession(id).catch(error => { toast(apiErrText(error), 'err'); void refreshSessions(); }) });
   const wrap = el('div', 'empty-state');
   wrap.append(buildRuyiLogo(), el('h2', '', t('emptyState.title')));
   // Engine line: "当前引擎：{engineLabel} · {model}" with a colored engine dot.

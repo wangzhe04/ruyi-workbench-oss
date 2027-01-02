@@ -40,6 +40,21 @@ test('a folder whose name another thread has as well says what it lies in, also 
   assert.equal(node.querySelector('.look-fresh-place span').textContent, 'north\\offer'); assert.equal(node.querySelector('[data-id="far"]'), null);
 });
 
+test('behind the last folders stands the way to any other one; it is no folder itself', async () => {
+  const { freshPage } = await page.load('look-fresh.js'), asked = [], state = { sessions: [], config: { recentWorkspaces: ['C:\\A', 'C:\\B'] }, currentSession: { id: 'now', cwd: 'C:\\A' } };
+  const node = freshPage({ state, open() {}, choose: async () => ({ ok: true }), other: button => asked.push(button) }), last = node.querySelector('.look-fresh-folders').lastChild;
+  assert.equal(last.dataset.act, 'other'); assert.equal(last.getAttribute('aria-pressed'), null); last.click(); assert.deepEqual(asked, [last]);
+  await node.querySelectorAll('.look-fresh-folder')[1].onclick(); assert.equal(last.getAttribute('aria-pressed'), null);
+});
+
+test('another folder is chosen in a menu and the page is drawn anew: the keyboard is back on the button, unless it went elsewhere', async () => {
+  const { freshPage } = await page.load('look-fresh.js'), state = { sessions: [], config: { recentWorkspaces: ['C:\\A', 'C:\\B'] }, currentSession: { id: 'now', cwd: 'C:\\A' } };
+  const box = doc.createElement('div'), field = doc.createElement('input'), make = () => freshPage({ state, open() {}, choose() {}, other() {} }), other = () => box.querySelector('[data-act="other"]'); doc.body.append(box, field); box.append(make());
+  other().focus(); box.replaceChildren(make()); await new Promise(done => setImmediate(done)); assert.equal(doc.activeElement, other());
+  const next = make(); field.focus(); box.replaceChildren(next); await new Promise(done => setImmediate(done)); assert.equal(doc.activeElement, field);
+  box.remove(); field.remove();
+});
+
 test('nothing done yet: the question alone', async () => {
   const { freshPage } = await page.load('look-fresh.js'), node = freshPage({ state: { sessions: [], config: { defaultWorkspace: 'C:\\A' } }, open() {}, choose() {} });
   assert.equal(node.children.length, 1); assert.equal(node.firstChild.tagName, 'H2');

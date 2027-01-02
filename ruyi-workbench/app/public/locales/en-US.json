@@ -9627,6 +9627,7 @@
   "models.new": "New tasks",
   "look.fresh.ask": "What needs doing?",
   "look.fresh.folders": "Recent folders",
+  "look.fresh.other": "Another folder",
   "look.fresh.more": "More",
   "look.fresh.fewer": "Less",
   "workspace.switch.newDefault": "New tasks will begin in {{directory}}",

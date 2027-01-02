@@ -9627,6 +9627,7 @@
   "models.new": "新任务用",
   "look.fresh.ask": "要做什么？",
   "look.fresh.folders": "最近的文件夹",
+  "look.fresh.other": "别的文件夹",
   "look.fresh.more": "更多",
   "look.fresh.fewer": "收起",
   "workspace.switch.newDefault": "新任务以后默认在 {{directory}}",
