@@ -546,6 +546,11 @@
 :root[data-look="next"] .look-seg button[aria-pressed="true"] { color: var(--look-full); font-weight: 700; }
 :root[data-look="next"] .look-seg button[aria-pressed="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; box-sizing: border-box; height: 5px; border: solid var(--accent); border-width: 2px 0 1px; }
 /* the levels of the model: one row, the one that works is filled in; seven of them may be wider than the menu */
+:root[data-look="next"] .look-say .steward-chip-menu > .steward-chip-search { width: calc(100% - 16px); min-height: 36px; margin: 4px 8px 8px; }
+:root[data-look="next"] .look-say .look-models > .steward-chip-option:focus-visible { outline-offset: -2px; }
+:root[data-look="next"] .look-say .look-models { gap: 0; max-height: min(340px, calc(100vh - 420px)); min-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+:root[data-look="next"] .look-say .look-models > .steward-chip-group { margin: 0; padding: 8px 12px 4px; font-size: var(--look-fs-note); font-weight: 400; line-height: 20px; color: var(--muted); }
+:root[data-look="next"] .look-say .look-models > .steward-chip-group:first-child { padding-top: 0; }
 :root[data-look="next"] .look-levels { gap: 0; margin: 12px 8px 0; padding: 3px; border-radius: var(--r-md); background: var(--panel-3); overflow-x: auto; scrollbar-width: none; }
 :root[data-look="next"] .look-levels button { min-width: max-content; height: 32px; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--look-fs-note); color: var(--ink-2); }
 :root[data-look="next"] .look-levels button:hover { background: var(--look-on); color: var(--look-full); }

@@ -9229,6 +9229,7 @@
   "look.model.usual": "your usual one",
   "look.model.here": "on this computer",
   "look.model.all": "More models and engines",
+  "look.model.more": "More options",
   "look.model.sentence": "{{model}} · {{think}}",
   "look.room.wide": "Plenty of room left in this thread",
   "look.room.unknown": "Space left in this thread is unknown",
