@@ -182,7 +182,7 @@ Letting the AI act only works if you can undo what it did:
 | **Multi-agent orchestration** | 8 templates, 10 roles, 5 quality gates, conditions and loops, resource leases, worktree isolation, a graphical editor and live canvas; team mode; background sub-agents | [§3](#3-multi-agent-orchestration) |
 | **The steward** | First what needs you and what failed; three levels of rights; backup services if you want them; persona and voice, memory with expiry and scope, over a hundred changeable settings, your click for settings after it read external content | [§4](#4-the-steward) |
 | **Scheduled tasks** | Once / daily / weekly / monthly / cron; remind only, run a turn or run a saved Playbook; honest handling of missed runs | [§5](#5-scheduled-tasks) |
-| **Desktop and Office** | Optional RCC v1.10.0: 110 tools, OCR + UIA text grounding so text-only models can drive the desktop; what can be done in the background leaves your mouse alone; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-rcc-optional) |
+| **Desktop and Office** | Optional RCC v1.11.0: 110 tools, OCR + UIA text grounding so text-only models can drive the desktop; what can be done in the background leaves your mouse alone; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-rcc-optional) |
 | **Talking** | Speak and it goes to the thread in front of you; say “stop” at any time. Or only dictate: text appears as you speak and each sentence is corrected when you pause | [§7](#7-talking-and-voice-input) |
 | **Skills / memory / Playbooks** | 20 built-in skills in a four-source library; draft-then-confirm workbench memory, with core memories and memories that share words with your message added to it, and at most one more found by meaning; 16 built-in Playbooks | [§8](#8-skills-memory-and-playbooks) |
 | **Migration center** | Imports global instructions, MCP servers and plugin skills from Claude Code, Codex and Kimi; migrates older Ruyi installs | [§9](#9-migration-center) |
@@ -333,7 +333,7 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 
 ### 6. Desktop and Office (RCC, optional)
 
-The Full package includes **Ruyi Computer Control (RCC) v1.10.0** (formerly ai-computer-control) with 110 tools. The source directory remains `mcp/ai-computer-control/`. Installing from source requires Python ≥ 3.12. Once installed, the workbench detects it and offers it to both engines.
+The Full package includes **Ruyi Computer Control (RCC) v1.11.0** (formerly ai-computer-control) with 110 tools. The source directory remains `mcp/ai-computer-control/`. Installing from source requires Python ≥ 3.12. Once installed, the workbench detects it and offers it to both engines.
 
 ![Settings for the stop key and for “Use windows, mouse and keyboard only when I hand them over”](docs/screenshots/v4/desktop-en.webp)
 

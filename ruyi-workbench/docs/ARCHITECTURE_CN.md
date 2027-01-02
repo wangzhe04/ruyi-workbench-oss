@@ -20,7 +20,7 @@ flowchart LR
   BRIDGE --> MCPself
   BRIDGE --> MCPext
   MCPself --> Tools["PowerShell / 文件 / 脚本 / 浏览器 / Office / 截图 / 审计工具"]
-  MCPext --> ACC["桌面控制（Ruyi Computer Control）v1.10.0，110 个工具，及其他外部 MCP"]
+  MCPext --> ACC["桌面控制（Ruyi Computer Control）v1.11.0，110 个工具，及其他外部 MCP"]
 ```
 
 > **界面**:上图 UI 节点标「原生 JS 三栏」为后端视角称谓；当前右侧工作区固定为 7 个页签 `文件|产物|改动|记忆|工作流|用量|记录`（界面文案以 locale 为准）。终端、桌面、MCP、搜索与读取保留为模型能力，不提供手动运行器；连接器运维在设置的「集成 / MCP」，诊断、存储、性能和原始日志集中到「体检」。界面延续青花主题、简易(默认)/专家双模(**新装默认 `uiMode simple`**)与新手起步引导。

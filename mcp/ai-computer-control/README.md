@@ -1,6 +1,6 @@
 # 桌面控制（Ruyi Computer Control）
 
-桌面控制基于 MCP (Model Context Protocol)，支持离线部署。见 [1.10.0 更新记录](CHANGELOG.md)。
+桌面控制基于 MCP (Model Context Protocol)，支持离线部署。见 [1.11.0 更新记录](CHANGELOG.md)。
 
 ## 功能概览
 
@@ -37,7 +37,7 @@
 | 持久记忆 (v1.9) | 4 | memory_save / memory_read / memory_list / memory_delete（独立存储，腐败隔离） |
 | 推理辅助 (v1.9) | 1 | sequential_thinking（链式思考记录，支持修订/分支） |
 
-**共计 110 个工具**（v1.10.0；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
+**共计 110 个工具**（v1.11.0；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
 
 装了虚幻引擎的电脑上另有两个：`unreal_look`（编辑器和正在试玩的游戏现在怎样）和 `unreal_do`（在里面做几步）。不动鼠标、键盘和前台窗口，
 编辑器可以在别的窗口后面。没装虚幻的电脑上没有这两个，也没有它们的说明。实测数字和做法见 [docs/unreal.md](docs/unreal.md)。

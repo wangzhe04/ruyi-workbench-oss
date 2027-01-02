@@ -56,7 +56,7 @@ from ai_computer_control.utils.errors import exc_text, hint_for
 from ai_computer_control.utils.hands import HANDS, Stopped
 from ai_computer_control.utils.sharing import SHARE
 
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 
 mcp = FastMCP(
     "Ruyi Computer Control",

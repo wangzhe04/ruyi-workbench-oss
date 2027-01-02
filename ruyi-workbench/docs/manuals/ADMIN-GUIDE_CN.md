@@ -400,7 +400,7 @@ foreach ($v in $vars) {
 - 切换时发 `failover` 事件 `{type:'failover', providerId, from, to, reason}` 并落审计日志。
 - **会话内粘住**：某端点成功后记为 sticky，下一轮优先试它；sticky 仅进程内内存、不持久化，进程退出即清。
 
-### 2.3 桌面控制 v1.10.0
+### 2.3 桌面控制 v1.11.0
 
 桌面控制（原名 ai-computer-control）沿用原有的服务 ID 和安装目录。工作台通过两种方式接入本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 110 个工具）。
 

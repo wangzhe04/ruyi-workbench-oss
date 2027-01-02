@@ -479,7 +479,7 @@ closed the rules no longer hold. With a component from before 4.0, or one that d
 Code threads either, and says that it has to be updated.
 
 RCC (formerly ai-computer-control) is optional. Its server ID and installation folder are unchanged. Install its required Python environment only where desktop/Office control is
-needed. RCC v1.10.0 exposes 110 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
+needed. RCC v1.11.0 exposes 110 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
 window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint / PDF reading and writing
 (including `write_pdf` with a Chinese-capable font chain) and more. It reaches the workbench two ways:
 
