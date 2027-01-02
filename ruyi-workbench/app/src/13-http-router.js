@@ -279,6 +279,7 @@ async function requestedSessionSkills(session, skills) {
   const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
   return sessionSkillRecords([...registry, ...held], skills);
 }
+ThreadHooks.requestedSkills = requestedSessionSkills;   // 13d makes a thread with them; by name that would close a ring
 async function setSessionSkillsCore(sessionId, skills) {
   const session = await loadSession(String(sessionId || '')).catch(() => null);
   if (!session) return { ok: false, error: 'session not found' };

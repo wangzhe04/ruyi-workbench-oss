@@ -262,7 +262,7 @@ async function openPageTask(res, { cwd, title, task }) {
   }
   const open = attach => openThread({ by: 'user', title, cwd, engineRoute: task.engineRoute, threadEffort: task.threadEffort, async shape(made) {
     if (Array.isArray(task.skills) && task.skills.length) {
-      made.skills = await requestedSessionSkills(made, task.skills);
+      made.skills = await ThreadHooks.requestedSkills(made, task.skills);
       const names = task.skills.filter(id => !made.skills.some(one => one.id === id)).join(', ');   // chosen for another folder, perhaps
       if (names) throw apiFailure('skills.not_here', { names }, 'not available in this folder: ' + names, 409);
     }

@@ -31841,13 +31841,6 @@
           ]
         },
         {
-          "provider": "13-http-router.js",
-          "symbol": "requestedSessionSkills",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "13e-pretender-index.js",
           "symbol": "emptyMissionUsage",
           "kinds": [

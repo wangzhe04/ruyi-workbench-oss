@@ -18870,7 +18870,8 @@ function threadWork(w) {
 // ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg). ThreadHooks.removeMany(req, res)  it deletes several at once.
 // ThreadHooks.look(ids)  what these threads do (13cg threadsNow): whoever deletes several asks it in the step that marks each as gone.
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
-// ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
+// ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca). ThreadHooks.claimFolders(key, open)  what was picked for a new task becomes the thread's.
+// ThreadHooks.requestedSkills(session, ids)  which of these skills the folder of the thread has (13).
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
@@ -109925,6 +109926,7 @@ async function requestedSessionSkills(session, skills) {
   const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
   return sessionSkillRecords([...registry, ...held], skills);
 }
+ThreadHooks.requestedSkills = requestedSessionSkills;   // 13d makes a thread with them; by name that would close a ring
 async function setSessionSkillsCore(sessionId, skills) {
   const session = await loadSession(String(sessionId || '')).catch(() => null);
   if (!session) return { ok: false, error: 'session not found' };
@@ -113961,7 +113963,7 @@ async function openPageTask(res, { cwd, title, task }) {
   }
   const open = attach => openThread({ by: 'user', title, cwd, engineRoute: task.engineRoute, threadEffort: task.threadEffort, async shape(made) {
     if (Array.isArray(task.skills) && task.skills.length) {
-      made.skills = await requestedSessionSkills(made, task.skills);
+      made.skills = await ThreadHooks.requestedSkills(made, task.skills);
       const names = task.skills.filter(id => !made.skills.some(one => one.id === id)).join(', ');   // chosen for another folder, perhaps
       if (names) throw apiFailure('skills.not_here', { names }, 'not available in this folder: ' + names, 409);
     }

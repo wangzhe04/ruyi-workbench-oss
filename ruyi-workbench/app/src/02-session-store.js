@@ -5600,7 +5600,8 @@ function threadWork(w) {
 // ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg). ThreadHooks.removeMany(req, res)  it deletes several at once.
 // ThreadHooks.look(ids)  what these threads do (13cg threadsNow): whoever deletes several asks it in the step that marks each as gone.
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
-// ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
+// ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca). ThreadHooks.claimFolders(key, open)  what was picked for a new task becomes the thread's.
+// ThreadHooks.requestedSkills(session, ids)  which of these skills the folder of the thread has (13).
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),

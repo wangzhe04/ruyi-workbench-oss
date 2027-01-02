@@ -5,8 +5,8 @@
   "summary": {
     "modules": 215,
     "providedSymbols": 6729,
-    "requiredSymbols": 6978,
-    "edges": 1568,
+    "requiredSymbols": 6977,
+    "edges": 1567,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -32142,13 +32142,6 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "applyReplanPatch",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
-          "symbol": "requestedSessionSkills",
           "kinds": [
             "call"
           ]
@@ -70573,14 +70566,6 @@
     },
     {
       "from": "13d-core-domain-routes.js",
-      "to": "13-http-router.js",
-      "symbols": [
-        "requestedSessionSkills"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13d-core-domain-routes.js",
       "to": "13e-pretender-index.js",
       "symbols": [
         "emptyMissionUsage",
@@ -75970,7 +75955,6 @@
     "13d-core-domain-routes.js->08-agent-runs.js",
     "13d-core-domain-routes.js->09-workflow.js",
     "13d-core-domain-routes.js->09b-replan-ledger.js",
-    "13d-core-domain-routes.js->13-http-router.js",
     "13d-core-domain-routes.js->13e-pretender-index.js",
     "13e-pretender-index.js->00-boot.js",
     "13e-pretender-index.js->01-config.js",
