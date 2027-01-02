@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 
-from stop_key_fakes import ALONE, LIMIT, SHARED, SHIFT, STOP, Board, FakeWindows, HANDS, Hands, check, downs, allow, fresh, hands, hold, note, press, run, scanner, standing, two_processes
+from stop_key_fakes import ALONE, LIMIT, SHARED, SHIFT, STOP, Board, FakeWindows, HANDS, Hands, check, downs, allow, fresh, hands, hold, note, press, release, run, scanner, standing, take, two_processes
 from ai_computer_control.tools import keyboard, uia
 
 
@@ -227,7 +227,7 @@ def test_another_folder():
 
 
 def refusing_disk(times, full=False):
-    """os.replace fails so many times: the file is in use. `full`: nothing else can be written either. Returns what puts it right."""
+    """os.replace fails so many times, and until then no file of that name can be made: somebody is in the way. `full`: nothing else can be written either. Returns what puts it right."""
     real, left = os.replace, [times]
 
     def replace(a, b):
@@ -237,14 +237,13 @@ def refusing_disk(times, full=False):
         return real(a, b)
 
     def write(path, mode="r", *args, **kwargs):
-        if left[0] > 0 and mode != "r":
+        if left[0] > 0 and (mode == "x" or full and mode != "r"):
             raise OSError(28, "no space left")
         return open(path, mode, *args, **kwargs)
 
     os.replace = replace
-    if full:
-        hands.open = write      # stands before the built-in one
-    return lambda: (left.__setitem__(0, 0), setattr(os, "replace", real), full and hands.__dict__.pop("open", None))
+    hands.open = write      # stands before the built-in one
+    return lambda: (left.__setitem__(0, 0), setattr(os, "replace", real), hands.__dict__.pop("open", None))
 
 
 def test_file_in_use():
@@ -703,6 +702,59 @@ def test_nobody_loses_a_stop():
     allow(HANDS._home)
 
 
+def test_allowed_does_not_come_back():
+    print("the workbench knew of the key from the file beside, and the person allows it before it stands in the file itself")
+    first, second, home = two_processes()
+    press(HANDS)
+    press(second)
+    HANDS._took_over()
+    standing(home)
+    press(second)
+    handle = take(note(home), ALONE)
+    first.press(*STOP)
+    row = standing(home, 1, "key", beside=True)
+    right = refusing_disk(10**6)
+    release(handle)
+    with open(os.path.join(home, "hands.json"), "w", encoding="utf-8") as f:
+        json.dump({"allowed": row["at"]}, f)
+    allow(home)
+    right()
+    time.sleep(0.6)
+    check(not os.path.exists(note(home)) and press(HANDS) is True, "it does not come back by a late writer, and Ruyi goes on")
+
+    first, second, home = two_processes()
+    press(HANDS)
+    press(second)
+    first.press(*STOP)
+    standing(home)
+    second._took_over()      # a takeover that comes too late, or was held up on its way to the disk
+    second._put("person", None)
+    check((standing(home) or {}).get("why") == "key", "a takeover never stands in the place of the key")
+    allow(home)
+
+
+def test_disk_hangs():
+    print("the disk hangs: a reading of the file does not come back")
+    first = fresh()
+    HANDS.key(SHIFT, 0, 0)
+    gate = threading.Event()
+    hands.open = lambda path, *args, **kwargs: (gate.wait(5), open(path, *args, **kwargs))[1]
+    stat, os.stat = os.stat, lambda *args, **kwargs: (gate.wait(5), stat(*args, **kwargs))[1]
+    try:
+        HANDS._acting += 1      # a tool is at work
+        time.sleep(0.4)
+        t = first.press(*STOP)
+        took = eventually(lambda: HANDS._stopped == "key" and not downs(first.events()), 3)
+        check(took is not None and took < SOON, f"the key is heard all the same, and Shift is let go ({(took or 9) * 1000:.0f} ms)")
+    finally:
+        HANDS._acting -= 1
+        gate.set()
+        os.stat = stat
+        del hands.open
+    check((standing(HANDS._home, 3) or {}).get("why") == "key", "and the stop is written when the disk answers again")
+    allow(HANDS._home)
+
+
 def test_label_while_the_others_do_not_know():
     print("nothing can be written, and the other processes share no memory with us: what the label says")
     said = lambda who: [text for text in who._windows.labels if text]  # noqa: E731
@@ -741,9 +793,9 @@ def test_settings_in_use():
         hold(os.path.join(home, "hands.json"), share, 0.5)      # later what it said holds
         return share, seconds, out, sent, again, who.settings()["key"], press(who)
     got = at_once(one, [(share, seconds) for share in (SHARED, ALONE) for seconds in SECONDS])
-    short = [row for row in got if row[0] == SHARED or row[1] < hands.FIRST_S / 2]
+    short = [row for row in got if row[0] == SHARED or row[1] < hands.RULES_S / 2]
     check(all(row[2] == ("pause", True) for row in short), f"it is waited for, and the key that the person chose works {[row[2] for row in short]}")
-    check(all(row[2] == "settings" and row[3] == 0 for row in got if row[0] == ALONE and row[1] > hands.FIRST_S * 2), "held for long: nothing is sent, and the answer says why")
+    check(all(row[2] == "settings" and row[3] == 0 for row in got if row[0] == ALONE and row[1] > hands.RULES_S * 2), "held for long: nothing is sent, and the answer says why")
     check(all(row[4] is True for row in got), "and the next step goes on when it is free")
     check(all(row[5] == "pause" and row[6] is True for row in got), "once it was read, nobody has to wait for it any more")
 
@@ -820,4 +872,4 @@ def test_no_shared_memory():
 if __name__ == "__main__":
     run(test_two_processes, test_said_between_two_looks, test_said_while_a_key_stays_down, test_allowed_again_for_the_others, test_allowed_again_at_once, test_another_folder, test_file_in_use, test_full_disk,
         test_taker_dies, test_first_action_before_the_file, test_paste_elsewhere, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory,
-        test_held_while_it_is_written, test_held_takeover, test_held_while_it_is_read, test_nobody_loses_a_stop, test_label_while_the_others_do_not_know, test_settings_in_use, test_real_processes)
+        test_held_while_it_is_written, test_held_takeover, test_held_while_it_is_read, test_nobody_loses_a_stop, test_allowed_does_not_come_back, test_disk_hangs, test_label_while_the_others_do_not_know, test_settings_in_use, test_real_processes)

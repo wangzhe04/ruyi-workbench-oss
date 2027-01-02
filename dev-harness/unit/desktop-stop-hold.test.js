@@ -216,6 +216,10 @@ test('the key is pressed after a takeover, and a scanner has the file of that in
     beside({ at: seconds() - 60 }); put({ why: 'person', kept: true }); hands.status(); turn(); says(click()); await sleep(1600);
     assert.deepEqual([hands.status().stopped.why, stops.length], ['person', 0]); await hands.resume();
     beside(); hands.status(); await sleep(1600); assert.deepEqual([hands.status().stopped, stops.length], [null, 0]);
+    // Allowed a moment ago, and the file beside could not be deleted: also while nobody can read the other one.
+    const at = seconds(); beside({ at }); fs.writeFileSync(CHOICE, JSON.stringify({ allowed: at })); put({ why: 'person', at: at - 1 }); unreadable = true; refusals = 1e9;
+    turn(); says(click()); await sleep(1600); assert.deepEqual([hands.status().stopped, stops.length], [null, 0], 'it does not stop anything again');
+    unreadable = false; refusals = 0; fs.rmSync(FILE, { force: true });
   } finally { fs.promises.rename = rename; fs.promises.readFile = readFile; fs.rmSync(BESIDE, { force: true }); }
 });
 

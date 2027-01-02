@@ -342,7 +342,7 @@ def test_forgotten():
         check(SHARE.desktop, "minutes later it still holds")
         sharing.ticks = lambda: real() + hands.HANDED_S + 5
         SHARE.glance()
-        SHARE._stamps = None
+        SHARE._rows = None, None, None
         SHARE.refresh()
         looked()
         check(not SHARE.desktop and keyboard.press_key("a").get("held_back") == "window", "ten minutes without a step, and it has ended by itself")

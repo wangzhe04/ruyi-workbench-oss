@@ -146,6 +146,10 @@ def take(path, share):
     return None if handle in (None, wintypes.HANDLE(-1).value) else handle
 
 
+def release(handle):
+    _K32.CloseHandle(handle)
+
+
 def hold(path, share, seconds):
     """Has this file in use for so long. Returns when that has begun."""
     until = time.perf_counter() + 2

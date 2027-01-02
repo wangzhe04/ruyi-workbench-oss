@@ -138830,11 +138830,9 @@ const DesktopHands = (() => {
     await keeping; if (another()) return;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: was.at } : row);
     if (another()) return;
+    await fsp.rm(besideFile(), { force: true, maxRetries: 2, retryDelay: 50 }).catch(() => { /* without the other one it says nothing */ });
     const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
-    if (!(there && note && !there.kept && Number(there.at) > note.at)) {
-      await fsp.rm(besideFile(), { force: true, maxRetries: 2, retryDelay: 50 }).catch(() => { /* without the other one it says nothing */ });
-      await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
-    }
+    if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     if (another()) { filed = 0; if (stopped.said) stopped = { ...stopped, stopping: true }; keep(); tell(); return; }
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
@@ -138865,7 +138863,9 @@ const DesktopHands = (() => {
     open += 1;
     const since = lifts, beside = await readAside(besideFile()), after = row ? Number(row.at) : note ? note.at : Date.now() / 1000 - 10;
     open -= 1;
-    if (beside?.why === 'key' && Number(beside.at) > after && lifts === since && !lifting && stopped?.why !== 'key' && isOver(beside) === false) pressed(beside);
+    if (beside?.why !== 'key' || !(Number(beside.at) > after)) return;
+    const choice = await readAside(choiceFile());      // one that was allowed already and could not be deleted says nothing any more
+    if (choice !== undefined && choice?.allowed !== Number(beside.at) && lifts === since && !lifting && stopped?.why !== 'key' && isOver(beside) === false) pressed(beside);
   }
   function polled(row, pending) {
     if (row === undefined) return;

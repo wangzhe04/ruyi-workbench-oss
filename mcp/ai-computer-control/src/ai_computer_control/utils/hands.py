@@ -34,7 +34,8 @@ when the process that wrote the file has ended, that is, when the person starts 
 The memory only tells of a press. What ends a stop is the file alone: it stood there and is gone. So a stop always gets into
 the file, however long that takes, and as each Ruyi can have a data directory of its own, into the file of each directory
 whose processes were stopped.
-Nobody waits for the disk to stop: the process with the key lets go first, and the others hear it from the memory. A virus
+Nobody waits for the disk to stop: the process with the key lets go first, the others hear it from the memory, and the thread
+that hears the key looks at no file. A virus
 scanner, an indexer or one of us can have a file in use for a moment, and Windows replaces none that is. So the writing is
 tried again every few milliseconds; without a file of this name it is simply made, which nobody can be in the way of; and when
 there is one, with a takeover in it, ``hands-stopped-key.json`` beside it tells the workbench that the key was pressed as well.
@@ -77,7 +78,7 @@ HALF_S = 0.4                # so long the person may hold Ctrl or Alt before it 
 HANDED_S = 600.0            # after so long without an input the desktop is no longer in Ruyi's hands, whatever the workbench has forgotten
 SOON_S = 5.0                # so long after a stop its file is tried again every few milliseconds
 TELL_S = 0.3                # a stop that the others may not know of for longer than this is said on the label
-FIRST_S = 1.0               # so long the settings are waited for when they are read for the first time and somebody has the file
+RULES_S = 1.0               # so long a file with the rules is waited for when it is new or has changed and somebody has it in use
 FILE_S = 2.0                # so long the others leave the file to the process that took the key: it first waits for the clipboard
 BACK_S = 1.5                # the longest wait until every process has put the person's clipboard back
 CHANGED_S = 5.0             # a process that says it has changed the clipboard is believed so long: it can have ended meanwhile
@@ -133,9 +134,9 @@ _ANSWER = {
 }
 
 
-_UNKNOWN = ("The settings of the desktop control (hands.json) cannot be read at this moment, so nobody knows which rules the person has chosen. Nothing was done. Try again "
-            "in a few seconds. If it stays like this, tell the person: the file is damaged, or another program keeps it in use.")
-UNREAD = {}                 # what _read gives for a file that is there and cannot be read. Compared with `is`
+_UNKNOWN = ("The rules for the desktop ({}) cannot be read at this moment, so nobody knows what the person has allowed. Nothing was done. Try again in a few seconds. "
+            "If it stays like this, tell the person: the file is damaged, or another program keeps it in use.")
+UNREAD, _NONE = {}, {}      # what _read gives for a file that is there and cannot be read, and what rules() gives without one. Compared with `is`
 
 
 class Stopped(BaseException):
@@ -296,13 +297,15 @@ class Hands:
         self._guessed = False                   # we were stopped by a file that could not be read: what stands in it shows later
         self._rest, self._parts = [], 0         # files of ours that somebody had in use when they were to be taken away, and how many we have begun
         self._beside = None                     # the press that stands beside the file (hands-stopped-key.json)
-        self._choice = None                     # hands.json as it could last be read
+        self._known = {}                        # the files with the rules as they were last read: name -> (its stamp, what stands in it)
+        self._looker = None                     # the thread that looks at the file while Ruyi acts
         self._press = None                      # Board.stops of the press that stopped us; None when the file told us, or the person took over
         self._took = False                      # this process took that press itself
         self._said = ("", 0.0)                  # the name of the key and the time, for the file
         self._writer = None                     # the thread that brings the stop into the file
         self._pause = False                     # let go when the person takes the mouse or the keyboard
         self._acting = self._acting_from = 0    # tools that send input now, and `sent` when the first of them began
+        self._acting_at = float("inf")          # ticks() when it began
         self._moves = []
         self._shown = None
         self._seen = None                       # Board.stops as we know it
@@ -373,18 +376,35 @@ class Hands:
         except Exception:  # noqa: BLE001
             return False
 
-    def choice(self):
-        """(what the person chose in the settings, {} without hands.json; whether it was read just now). What it said last holds while somebody has the file in use. At the
-        first look nothing is known yet: then it is waited for, and if that is in vain NotYours is raised. Nobody acts by rules that could not be read."""
-        end = time.monotonic() + FIRST_S
-        while (row := self._read("hands.json")) is UNREAD and self._choice is None:
+    def _stamp(self, name):
+        """What changes with the file. None: there is none. UNREAD: Windows does not say."""
+        try:
+            found = os.stat(self._path(name))
+            return found.st_mtime_ns, found.st_size, found.st_ino
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return UNREAD
+
+    def rules(self, name, wait=RULES_S):
+        """What stands in hands.json, hands-given.json or hands-back.json now, {} without such a file; the same object as long as the file is the same. Somebody can have it in
+        use: what was read before holds as long as it has not changed since. Otherwise it is waited for, and if that is in vain NotYours is raised: nobody acts by rules that
+        could not be read."""
+        end = time.monotonic() + wait
+        while True:
+            stamp, known = self._stamp(name), self._known.get(name)
+            if stamp is None:
+                self._known.pop(name, None)
+                return _NONE
+            if known and known[0] == stamp:
+                return known[1]
+            row = self._read(name) if stamp is not UNREAD else UNREAD
+            if row is not UNREAD and row is not None and self._stamp(name) == stamp:
+                self._known[name] = stamp, row
+                return row
             if time.monotonic() > end:
-                raise NotYours({"error": _UNKNOWN, "held_back": "settings"})
+                raise NotYours({"error": _UNKNOWN.format(name), "held_back": "settings"})
             time.sleep(0.02)
-        if row is UNREAD:
-            return self._choice, False
-        self._choice = row or {}
-        return self._choice, True
 
     def _note_row(self, wait=0.2):
         """The stop as it stands in the file, None without one. A file that somebody has in use, or that is just being deleted, is
@@ -393,7 +413,7 @@ class Hands:
         end = time.monotonic() + wait
         while (row := self._read("hands-stopped.json")) is UNREAD and time.monotonic() < end and self._seen in (None, self.board.stops):
             time.sleep(0.02)
-        if row is UNREAD and not os.path.exists(self._path("hands-stopped.json")):
+        if row is UNREAD and self._stamp("hands-stopped.json") is None:
             return None
         if row and not row.get("kept") and row.get("pid") and self._ended(row["pid"], row.get("created")):
             try:
@@ -406,7 +426,7 @@ class Hands:
     def settings(self):
         """{key: a name in KEYS or "off", pause, lang}. ACC_STOP_KEY goes before hands.json, which the workbench writes. It is read when
         the hands go on, so a change in the settings holds from the next time on."""
-        row = self.choice()[0]
+        row = self.rules("hands.json")
         key = str(os.environ.get("ACC_STOP_KEY") or row.get("stop_key") or DEFAULT_KEY).strip().lower()
         return {"key": key if key in KEYS or key == "off" else DEFAULT_KEY, "pause": row.get("pause_on_person") is True, "lang": row.get("lang"),
                 "talk": frozenset(key for key in (row.get("talk_key") if isinstance(row.get("talk_key"), list) else ()) if type(key) is int and 0 < key < 256)}
@@ -550,6 +570,8 @@ class Hands:
         """Somebody else has written it. For a press the board says so, also when the person has allowed it since."""
         if press is not None and self.board.filed(self.folder) == press:
             return True
+        if self._beside == self._said[1] and (self._read("hands.json") or {}).get("allowed") == self._beside:
+            return True      # the workbench knew of it from the file beside this one, and the person has allowed it
         row = self._note_row(0)
         if row is UNREAD:      # some stop is there, and a takeover says no more than that. The key does, and nobody can see whether it is in there
             return why == "person"
@@ -577,6 +599,8 @@ class Hands:
         text = json.dumps({"why": why, "key": key, "at": at, "pid": os.getpid(), "created": self.born or None})
         self._parts += 1
         part = f"{path}.{os.getpid()}.{self._parts}.tmp"      # a new name each time: a scanner may have the last one in use
+        if why == "person":      # any stop says at least as much: nothing is replaced, or a late takeover would stand in the place of the key
+            return self._make(path, text)
         try:
             with open(part, "w", encoding="utf-8") as f:
                 f.write(text)
@@ -584,6 +608,8 @@ class Hands:
         except OSError:
             self._rest.append(part)
             self._tidy(".tmp")
+            if press is not None and self.board.filed(self.folder) == press:
+                return True      # another process has written it meanwhile, and perhaps the person has allowed it
             if not self._make(path, text):
                 if why == "key" and self._beside != at and os.path.exists(path):
                     self._say_beside(text, at)
@@ -616,21 +642,13 @@ class Hands:
 
     @staticmethod
     def _make(path, text):
-        """Makes a file that is not there yet. False: there is one, or the disk does not take it. Only what was made here is taken away again: under this name can
-        stand, a moment later, the stop of another process."""
+        """Makes a file that is not there yet. False: there is one, or the disk does not take it. What was begun stays there: it is a stop too, and under this name can
+        stand, a moment later, the one of another process."""
         try:
-            f = open(path, "x", encoding="utf-8")
-        except OSError:
-            return False
-        try:
-            with f:
+            with open(path, "x", encoding="utf-8") as f:
                 f.write(text)
             return True
-        except OSError:      # begun, and then the disk was full
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        except OSError:
             return False
 
     @staticmethod
@@ -648,6 +666,7 @@ class Hands:
         # All this before the file: what was filed by now is in it, or has been allowed since.
         began, stood, stops, filed = self.stops, self._filed, self.board.stops, self.board.filed(self.folder)
         row = self._note_row()
+        there = row is not None or os.path.isdir(os.path.dirname(self._path("")))      # asked before the lock: letting go needs it, and the disk may hang
         with self._lock:
             if row is UNREAD:      # a stop, and nobody can see which. Who was stopped before keeps what he knows, and goes on writing it down
                 if not self._stopped:
@@ -664,7 +683,7 @@ class Hands:
                 self.let_go(why)
                 self._filed = self._filed or self._stopped == why
             elif self._stopped and self.stops == began and (stood or self._press is not None and filed == self._press):
-                if os.path.isdir(os.path.dirname(self._path(""))):      # a directory that cannot be reached allows nothing
+                if there:      # a directory that cannot be reached allows nothing
                     self._stopped, self._filed, self._guessed = None, False, False
 
     def _follow(self):
@@ -677,7 +696,8 @@ class Hands:
         call, at = _CALL.get(), board.stopped_at
         if not now:
             return
-        if not (call and call["at"] <= at):
+        # A call was under way at the press. The thread that hears the key knows that without the file: it has to let go, whatever the disk does.
+        if not (call["at"] <= at if call else self._acting and self._acting_at <= at):
             if board.filed(self.folder) == now:              # it stood in our file: the file tells the rest
                 if not os.path.exists(self._path("hands-stopped.json")):
                     return
@@ -776,13 +796,13 @@ class Hands:
     def _over(self):
         now = time.monotonic()
         if self._stopped:
-            return now - max(self._since, self._telling) > TOLD_S[self._stopped] and not self._untold()
+            return now - max(self._since, self._telling) > TOLD_S["person" if self._guessed else self._stopped] and not self._untold()
         handed = self._together() and self.share.desktop and self.sent > self._period
         return not self._busy and not self._held and not self._stuck and now - self._last > (HANDED_S if handed else AFTER_S)
 
     def _watch(self, chosen):
         lang = chosen["lang"] if chosen["lang"] in _TEXT else "zh" if self.windows.speaks_chinese() else "en"
-        self._chosen, self._pause, self._words, self._shown, retry, looked = chosen["key"], chosen["pause"], _TEXT[lang], None, 0.0, 0.0
+        self._chosen, self._pause, self._words, self._shown, retry = chosen["key"], chosen["pause"], _TEXT[lang], None, 0.0
         self._period, self._half, self._talk = self.sent, None, chosen["talk"]
         self.windows.talk = self._talk
         try:
@@ -811,10 +831,11 @@ class Hands:
                         self._moved(message)
                 self._half_pressed()
                 self._follow()
-                # A stop that the workbench has written, also while an editor is waited for, when nothing is sent, and while a key stays down between two calls.
-                if (self._acting > 0 or self._held) and time.monotonic() - looked > 0.1:
-                    looked = time.monotonic()
-                    self._look(True)
+                # A stop that the workbench has written, also while an editor is waited for, when nothing is sent, and while a key stays down between two calls. On a thread
+                # of its own: a disk can hang, and this one has to hear the key and to let go.
+                if (self._acting > 0 or self._held) and not self._looker:
+                    self._looker = threading.Thread(target=self._look_on, name="ruyi-hands-look", daemon=True)
+                    self._looker.start()
                 if self._over() and self._end():
                     return
         except Exception as e:  # noqa: BLE001 — without this thread there is no stop key; an event some seconds later tries again
@@ -823,6 +844,14 @@ class Hands:
                 self._broken = time.monotonic() + 10
                 self._leave()
                 self._taken.set()      # whoever waits for the key goes on
+
+    def _look_on(self):
+        try:
+            while self._watcher and (self._acting > 0 or self._held):
+                self._look(True)
+                time.sleep(0.1)
+        finally:
+            self._looker = None
 
     def _end(self):
         """begin() may put the hands on again at this very moment: it notes the time first and then looks at _taken."""
@@ -1130,7 +1159,7 @@ class Hands:
         self._busy += lasting
         acting = name in ACTS - _APART or name in ("batch_actions", "macro_run")
         if acting and not self._acting:
-            self._acting_from = self.sent
+            self._acting_from, self._acting_at = self.sent, ticks()
         self._acting += acting
         try:
             if name in ACTS:

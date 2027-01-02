@@ -147,9 +147,12 @@ def test_identity():
         import os
         with open(os.path.join(HANDS._home, "hands-given.json"), "w", encoding="utf-8") as f:
             f.write(broken)
-        SHARE._stamps, SHARE._unread = None, -100
-        SHARE.refresh()
-        check(not SHARE.desktop and not SHARE.gifts and SHARE.on, f"a file with {broken[:40]!r} in it hands nothing over")
+        n, out = len(fake.log), keyboard.press_key("a")
+        check(out.get("held_back") == ("window" if broken.startswith('{"') else "settings") and len(fake.log) == n, f"a file with {broken[:40]!r} in it hands nothing over ({out.get('held_back')})")
+    fake, _ = together(on=False)
+    with open(os.path.join(HANDS._home, "hands-given.json"), "w", encoding="utf-8") as f:
+        f.write("{")
+    check(keyboard.press_key("a").get("ok") is True, "and without the rule nobody asks for it")
 
 
 def test_taken_back():
@@ -374,6 +377,11 @@ def test_front_given_back():
         check(HANDS.windows.log == [] and SHARE.before is None, "without a key or a click, and nothing is left to put back")
 
 
+def taken(desk):
+    with open(os.path.join(HANDS._home, "hands-back.json"), "w", encoding="utf-8") as f:
+        json.dump({"windows": [{"handle": desk.word, "pid": 10, "at": time.time() + 1}]}, f)
+
+
 def test_rules_in_use():
     print("somebody has the files of the rules just when they are read for the first time")
     def first_step(name, share, seconds, **more):
@@ -384,8 +392,7 @@ def test_rules_in_use():
             give(**more[what])
         path = os.path.join(HANDS._home, name)
         if name == "hands-back.json":
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({"windows": [{"handle": desk.word, "pid": 10, "at": time.time() + 1}]}, f)
+            taken(desk)
         hold(path, share, seconds)
         began = time.monotonic()
         out = keyboard.press_key("a")
@@ -395,15 +402,39 @@ def test_rules_in_use():
     for share, how in ((SHARED, "readable"), (ALONE, "not readable")):
         for seconds in (0.05, 0.3, 3.0):
             out, took, sent, fake, _ = first_step("hands.json", share, seconds)
-            long = share == ALONE and seconds > hands.FIRST_S
-            check(out.get("held_back") == ("settings" if long else "window") and sent == 0 and took < hands.FIRST_S + 0.5,
+            long = share == ALONE and seconds > hands.RULES_S
+            check(out.get("held_back") == ("settings" if long else "window") and sent == 0 and took < hands.RULES_S + 0.5,
                   f"the settings, {how}, for {seconds} s: nothing is done without the rule ({out.get('held_back')}, after {took:.1f} s)")
             check(keyboard.press_key("a").get("held_back") == "window" and not fake.log, "and the rule holds from then on")
     out, _, sent, fake, desk = first_step("hands-back.json", ALONE, 0.5, given={"windows": [window(Desk(), 101)]})
-    check(out.get("held_back") == "window" and sent == 0, f"what the person has taken back cannot be read yet: nothing counts as handed over ({out.get('held_back')})")
-    check(keyboard.press_key("a").get("held_back") == "window" and not fake.log, "and when it can, that window is the person's")
+    check(out.get("held_back") == "window" and sent == 0, f"what the person has taken back is waited for, and that window is theirs ({out.get('held_back')})")
     out, _, _, fake, desk = first_step("hands-given.json", ALONE, 0.5, given={"desktop": True})
-    check(out.get("held_back") == "window" and keyboard.press_key("a").get("ok") is True, "what was handed over counts as soon as it can be read")
+    check(out.get("ok") is True, f"so is what was handed over, and then it counts ({out.get('held_back')})")
+
+    # Later on: what is there has been read before, or there was nothing yet.
+    HOLD = hands.RULES_S + 1
+    for what, before, change, name, then in (
+            ("the rule is switched on for the first time", lambda desk: os.remove(os.path.join(HANDS._home, "hands.json")), lambda desk: choose(sharing=True), "hands.json", "window"),
+            ("the person presents from now on", lambda desk: give(desktop=True), lambda desk: choose(sharing=True, presenting=True), "hands.json", "presenting"),
+            ("the person takes the desktop back", lambda desk: give(desktop=True), lambda desk: give(), "hands-given.json", "window"),
+            ("another process notes that a window was taken back", lambda desk: give(windows=[window(desk, desk.word)]), lambda desk: taken(desk), "hands-back.json", "window")):
+        fake, desk = together()
+        desk.types(ago=60)
+        before(desk)
+        first = keyboard.press_key("a")
+        change(desk)
+        hold(os.path.join(HANDS._home, name), ALONE, HOLD)
+        n, out = len(fake.log), keyboard.press_key("a")
+        time.sleep(HOLD - hands.RULES_S + 0.2)
+        check(first.get("ok") is True and out.get("held_back") == "settings" and len(fake.log) == n, f"{what}, and somebody has the file: nothing is done ({out.get('held_back')})")
+        check(keyboard.press_key("a").get("held_back") == then and len(fake.log) == n, "and it holds as soon as it can be read")
+    fake, desk = together()
+    give(desktop=True)
+    first = keyboard.press_key("a")
+    for name in ("hands.json", "hands-given.json"):
+        hold(os.path.join(HANDS._home, name), ALONE, 1.0)
+    began = time.monotonic()
+    check(first.get("ok") is True and keyboard.press_key("a").get("ok") is True and time.monotonic() - began < 0.5, "files that have not changed are not waited for, whoever has them")
 
 
 def test_two_in_one_window():
