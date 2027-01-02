@@ -48,3 +48,51 @@ test('one press on "earlier": all that is asked for when it is light, as much as
   assert.ok(step >= 12 && step < 60, String(step));
   let start = 500, presses = 0; while (start > 0) { const more = earlierStep(heavy, start, 120); assert.ok(more > 0); start -= more; presses += 1; } assert.ok(start === 0 && presses < 50, String(presses));
 });
+
+// His talk while the page stays open (steward-older.js; on the page: steward-older-rows.browser).
+const rowOf = (kind, more = {}) => ({ kind, classList: { contains: name => name === 'steward-msg-' + kind }, dataset: { createdAt: 'x', ...more } });
+const his = more => rowOf('ruyi', more), mine = more => rowOf('user', more);
+
+test('rows that leave the page: the oldest, a few at a time, and never the last sixty', async () => {
+  const { rowsToLeave, TALK_KEPT } = await load('steward-older.js'), all = () => true;
+  assert.equal(TALK_KEPT, 60);
+  const many = n => Array.from({ length: n }, () => his());
+  assert.deepEqual(rowsToLeave(many(72), all), [], 'twelve more are no reason to begin');
+  const rows = many(100), now = rowsToLeave(rows, all);
+  assert.deepEqual(now, rows.slice(0, 6));
+  assert.equal(rowsToLeave(many(61), all, true).length, 1, 'what has begun goes on to the end');
+  assert.deepEqual(rowsToLeave(many(60), all, true), []);
+  const waits = rows[2]; assert.ok(!rowsToLeave(rows, row => row !== waits).includes(waits), 'one that waits stays, those around it go');
+  assert.equal(rowsToLeave(rows, row => row !== waits).length, 6);
+  assert.deepEqual(rowsToLeave(rows, () => false), []);
+});
+
+test('rows that leave the page: what the person said goes with the answer to it', async () => {
+  const { rowsToLeave } = await load('steward-older.js'), tail = Array.from({ length: 60 }, () => his()), all = () => true;
+  const said = (n, more) => mine({ createdAt: '', sentAt: 'x', answeredAt: 't' + n, ...more });
+  const talk = Array.from({ length: 20 }, (_, n) => [said(n), his({ createdAt: 't' + n })]).flat(), gone = rowsToLeave([...talk, ...tail], all);
+  assert.deepEqual(gone, talk.slice(0, 6));
+  assert.deepEqual(rowsToLeave([his(), ...talk, ...tail], all).length, 7, 'six would leave an answer without its question');
+  const kept = talk[1]; assert.ok(!rowsToLeave([...talk, ...tail], row => row !== kept).includes(talk[0]), 'the answer waits: the question stays with it');
+  const stored = row => Boolean(row.dataset.createdAt || row.dataset.answeredAt), lost = said(0, { answeredAt: undefined }), refused = his({ createdAt: undefined });
+  const line = [said(100), said(101), lost, his({ createdAt: 't100' }), his({ createdAt: 't101' }), refused, ...talk, ...tail], after = rowsToLeave(line, stored);
+  assert.deepEqual(after, [line[0], line[1], line[3], line[4], talk[0], talk[1]], 'three sentences waited in line, the last of them never arrived: it stays, and so does what says so');
+  const held = line[4]; assert.ok(!rowsToLeave(line, row => stored(row) && row !== held).includes(line[1]), 'each goes with its own answer');
+  assert.deepEqual(rowsToLeave([his(), his(), his(), his(), ...line.slice(0, 2), line[3], line[4], ...talk, ...tail], stored).length, 8, 'both answers go in the same step as what they answer');
+  const last = [...Array.from({ length: 20 }, () => his()), mine()]; assert.ok(!rowsToLeave([...last, ...tail], all, true).includes(last.at(-1)), 'its answer is one of the sixty');
+});
+
+test('rows that come back: about thirty with one press, from the beginning of a round, until all are there', async () => {
+  const { pieceOfTalk } = await load('steward-older.js'), at = n => new Date(Date.UTC(2027, 0, 2, 8, 0, n)).toISOString();
+  const event = n => ({ role: 'user', meta: { origin: 'inbox' }, createdAt: at(n) }), says = (n, more = {}) => ({ role: 'assistant', steward: { say: 'x', ...more }, createdAt: at(n) });
+  const talk = Array.from({ length: 100 }, (_, i) => [event(i * 2), says(i * 2 + 1)]).flat();
+  const first = pieceOfTalk(talk, at(0), at(139)); assert.equal(first.piece.length, 60); assert.equal(first.piece[0].role, 'user'); assert.equal(first.piece.at(-1).createdAt, at(139)); assert.equal(first.till, at(79));
+  const second = pieceOfTalk(talk, at(0), first.till), third = pieceOfTalk(talk, at(0), second.till); assert.equal(second.till, at(19)); assert.equal(third.piece.length, 20); assert.equal(third.till, '', 'that was all');
+  assert.equal(pieceOfTalk(talk, at(100), at(139)).piece.length, 40, 'nothing from before this visit'); assert.deepEqual(pieceOfTalk([], at(0), at(5)), { piece: [], till: '' });
+  const quiet = Array.from({ length: 100 }, (_, i) => [event(i * 2), says(i * 2 + 1, { quiet: i % 2 ? 1 : 0 })]).flat(); assert.equal(pieceOfTalk(quiet, at(0), at(199)).piece.length, 120, 'rounds in which nothing happened do not count');
+});
+
+test('a thread whose earlier part was opened: a piece of it goes each time it is drawn at its end', async () => {
+  const { openedLess } = await load('turn-narrative.js');
+  assert.equal(openedLess(null, 500, 120), null); assert.equal(openedLess(0, 500, 120), 120); assert.equal(openedLess(379, 500, 120), 499); assert.equal(openedLess(380, 500, 120), null); assert.equal(openedLess(0, 0, 120), null);
+});

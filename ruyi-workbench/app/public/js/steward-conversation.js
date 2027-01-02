@@ -17,7 +17,8 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // 「SVG 路径只许住在 icons.js」——所以本文件一条 path 都不写，只按名字取件（steward-board /
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
-import { answeredBefore, awayReport, feedPlace, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
+import { createOlderTalk } from './steward-older.js';
+import { answeredBefore, awayReport, feedPlace, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { chosenSoFar, chosenUntil } from './beside.js';
 import { presentReturn, refreshReturn, returnInUse } from './look-return.js';
@@ -1462,7 +1463,7 @@ export function createStewardConversation({
 
   const place = feedPlace({ feedEl, t }), { toEnd, follow } = place;   // 人在对话流的哪儿、离开时停在哪、回来时底下有没有新的话（steward-away.js）
 
-  const { rowCame, rowPressed, sinceReturn, placeAmong } = rowsOfPage();
+  const { rowCame, rowPressed, sinceReturn, placeAmong, inHand } = rowsOfPage();
   let feedRowRevision = 0, around = [], rowPlace = null;   // around：重画时留在屏上的几行；rowPlace：下一行排在谁前面（平时都空着，排在最后）
   function appendRow(kind) {
     const feed = feedEl();
@@ -1845,7 +1846,7 @@ export function createStewardConversation({
       const settings = action !== 'retry';
       if (!settings && (!retry || dispatched)) continue;
       if (settings && typeof openStewardPanel !== 'function') continue;
-      const act = button('steward-act', t(action === 'retry' ? 'stewardShell.chat.retry' : action === 'fixKey' ? 'error.turn.fixKey' : 'error.turn.openProviders'), () => {
+      const act = button('steward-act' + (settings ? '' : ' is-retry'), t(action === 'retry' ? 'stewardShell.chat.retry' : action === 'fixKey' ? 'error.turn.fixKey' : 'error.turn.openProviders'), () => {
         if (settings) { openStewardPanel('providers', view.providerId); return; }
         if (resetBusy) return;
         actsRow.remove();
@@ -2487,7 +2488,7 @@ export function createStewardConversation({
     const stampedAt = String((reply && reply.createdAt) || '');
     if (stampedAt) {
       if (stampedAt > lastRenderedAt) lastRenderedAt = stampedAt;
-      row.dataset.createdAt = stampedAt;   // ③ 的另一半：这一行也带上身份，回放那条路才认得出它
+      row.dataset.createdAt = stampedAt; if (said) said.dataset.answeredAt = stampedAt;   // ③ 的另一半：这一行也带上身份，回放那条路才认得出它
     } else {
       // 老回执（升级前的服务端）或读不到落盘时刻：退到「对齐一发」—— 只推水位，不画任何东西。
       void alignWatermark();
@@ -3263,7 +3264,7 @@ export function createStewardConversation({
   // 这一次到访的页面：「你不在的时候」在最上面，这一次说过的话接在下面，最上头是看更早的。stays 说哪几行不拿走：记录里的话按时间排在它们之间。
   function layVisit(visit, messages, stays, keepReport = false, lastSeen = '') {
     const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && !(row.dataset.quiet && messages.some(m => m?.createdAt === row.dataset.createdAt)) && stays(row)), goes = row => !keep.has(row) && !(keepReport && row === digestRow);   // 巡检那行灰字一行顶记录里的好几条：记录里有的就整行重画，不留着再数一遍
-    visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');   // 画上了才算：没画成的，下一次一动再来
+    older.begins(visitStartedAt = String((visit.visit && visit.visit.startedAt) || ''));   // 画上了才算：没画成的，下一次一动再来
     lastSeen ||= place.back();
     const held = lain && lain === visitStartedAt ? place.now() : null;
     lain = visitStartedAt;
@@ -3276,12 +3277,12 @@ export function createStewardConversation({
     try {
       // 170-9：「你不在的时候」在这一次到访里一直在最上面，刷新、切一次视角都不丢；这一次说过的话接在它下面。
       if (!keepReport && (visit.away || visit.newVisit === true || (isNextLook() && pending.length))) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
-      rendered = renderHistorySince(speaking ? messages.filter(m => !(String(m?.createdAt || '') >= speaking)) : messages, visitStartedAt);
+      rendered = renderHistorySince(speaking ? messages.filter(m => !(String(m?.createdAt || '') >= speaking)) : messages, older.since());
     } finally { around = []; rowPlace = null; }
     if (!rendered && !kept.length) {
       if (nothing && !firstRunRow?.isConnected) renderFirstRun(); else if (!digestRow?.isConnected && !nothing) renderDigest(visit);
     }
-    if (visit.earlier) { const box = offerEarlier(); if (open) box?.querySelector('button')?.click(); }   // 刚按开过：新框直接展开，不让人再按一次
+    const box = older.offer(Boolean(visit.earlier)); if (open) box?.querySelector('button')?.click();   // 刚按开过：新框直接展开，不让人再按一次
     moveAvatarTo([...feed.querySelectorAll('.steward-msg-ruyi')].at(-1));
     restoreHandOffs();
     place.drawn([digestRow, firstRunRow].find(row => row?.isConnected), held);
@@ -3322,7 +3323,20 @@ export function createStewardConversation({
     }
   }
 
-  const offerEarlier = () => offerEarlierTalk(feedEl(), visitStartedAt, { api, t, renderMarkdownInto, reason: error => stewardReason(error, t) });
+  // What is far above the end of his talk leaves the page while it stays open, and comes back from the record (steward-older.js).
+  const older = createOlderTalk({ feedEl, place, offer: { api, t, renderMarkdownInto, reason: error => stewardReason(error, t) }, settle: resealThreads,
+    holds: row => [digestRow, firstRunRow, cardRow].includes(row) || inHand(row) || [...row.querySelectorAll('.steward-act:not(:disabled)')].some(btn => { const act = actButtons.get(btn); return act ? !act.stays && !act.dismiss : btn.matches('.is-retry'); }),
+    async read() {
+      const generation = conversationGeneration, got = await api('/api/sessions/steward?view=transcript');
+      return generation !== conversationGeneration || resetBusy ? null : got?.session?.messages || [];
+    },
+    draw(messages) {
+      const feed = feedEl(), had = new Set(feed.children);
+      around = [...had].filter(row => row !== digestRow);
+      try { renderHistorySince(messages, messages[0].createdAt); } finally { around = []; rowPlace = null; }
+      moveAvatarTo([...feed.querySelectorAll('.steward-msg-ruyi')].at(-1));
+      return [...feed.children].filter(row => !had.has(row));
+    } });
   // 170-7：页面一直开着，人走了又回来（一动就报到，每分钟最多一次；steward-away.js）。服务端已经是另一次到访 —— 离开得够久，或者你先开了口、
   // 先在别的窗口里来过 —— 这一页就接着说「你不在的时候」，屏上的话不动。旧话刚按设置归档了：只拿走你回来以前的，回来以后说的、按的都留着。
   async function cameBack() {
@@ -3434,7 +3448,7 @@ export function createStewardConversation({
       const result = await api('/api/steward/reset', { method: 'POST', body: '{}' });
       if (!result?.ok) throw new Error(JSON.stringify({ ok: false, error: result?.error }));   // 与 api() 抛的同形：码留着
       clearFeed();
-      lain = visitStartedAt = String(result.startedAt || '');
+      older.begins(lain = visitStartedAt = String(result.startedAt || ''));
       lastRenderedAt = visitStartedAt;
       entered = true;
       appendSteward(t('stewardShell.chat.newConversationDone'), ''); place.came('');
@@ -3455,7 +3469,7 @@ export function createStewardConversation({
       if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook());
       if (!engineGated) syncWelcomePreview();
     });
-    feedEl()?.addEventListener('scroll', place.scrolled, { passive: true }); keepEndInView(feedEl(), place.resized);
+    older.watch(); feedEl()?.addEventListener('scroll', place.scrolled, { passive: true }); keepEndInView(feedEl(), place.resized);
     feedEl()?.addEventListener('click', event => { if (event.target.closest?.('button')) rowPressed(event.target.closest('.steward-msg')); }, true);   // 哪一枚都算：回执里的「撤回」、交付卡上的也是
     const avatar = byId('stewardAvatar');
     if (avatar) {
