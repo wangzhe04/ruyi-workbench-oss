@@ -1,6 +1,8 @@
 """What the tests of the stop key share (smoke_stop_key.py, smoke_stop_key_together.py): replaced Windows functions, so that no event
 leaves this process, no hot key is taken and no window is shown; and the runner. Not a test itself."""
 
+import contextlib
+import ctypes
 import json
 import os
 import queue
@@ -8,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from ctypes import wintypes
 
 if sys.platform != "win32":
     print("SKIP: the stop key exists on Windows only")
@@ -130,6 +133,51 @@ class FakeWindows:
         return [row[1:] for row in self.log]
 
 
+# ── Somebody has a file in use: a real handle, as a virus scanner, an indexer or a program that reads has one ──
+_K32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_K32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+_K32.CreateFileW.restype, _K32.CloseHandle.argtypes = wintypes.HANDLE, [wintypes.HANDLE]
+SHARED, ALONE = 1, 0      # others may read it meanwhile, or nobody may; either way Windows lets nobody replace or delete it
+
+
+def take(path, share):
+    """Returns the handle, None when it cannot be had."""
+    handle = _K32.CreateFileW(path, 0x80000000, share, None, 3, 0x80, None)
+    return None if handle in (None, wintypes.HANDLE(-1).value) else handle
+
+
+def hold(path, share, seconds):
+    """Has this file in use for so long. Returns when that has begun."""
+    until = time.perf_counter() + 2
+    while (handle := take(path, share)) is None:
+        if time.perf_counter() > until:
+            raise OSError(f"cannot hold {path}: {ctypes.get_last_error()}")
+        time.sleep(0.001)
+    threading.Timer(seconds, _K32.CloseHandle, [handle]).start()
+
+
+@contextlib.contextmanager
+def scanner(folder, share, seconds, names="hands-stopped"):
+    """Takes every new file in this folder as soon as it sees it, and keeps each one for so long. Yields the list of those it had."""
+    seen, had, over = set(os.listdir(folder)), [], threading.Event()
+
+    def look():
+        while not over.is_set():
+            for name in set(os.listdir(folder)) - seen:
+                if name.startswith(names) and (handle := take(os.path.join(folder, name), share)):
+                    seen.add(name)
+                    had.append(name)
+                    threading.Timer(seconds, _K32.CloseHandle, [handle]).start()
+            time.sleep(0.0005)
+    thread = threading.Thread(target=look, daemon=True)
+    thread.start()
+    try:
+        yield had
+    finally:
+        over.set()
+        thread.join()
+
+
 STOP = (hands._CTRL_ALT, ESC)
 _boards = 0
 
@@ -171,6 +219,38 @@ def downs(events):
                 elif row[0] & down:
                     held[down] = 1
     return held
+
+
+def note(home):
+    return os.path.join(home, "hands-stopped.json")
+
+
+def standing(home, seconds=1.0, why=None, beside=False):
+    """The stop in the file of this folder, as soon as it is there (and says `why`); None when it does not come. A scanner of this computer can have the file for a moment.
+    `beside`: what stands beside it meanwhile counts too, as for the workbench."""
+    until = time.time() + seconds
+    while True:
+        for path in (note(home), os.path.join(home, "hands-stopped-key.json"))[:1 + beside]:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    row = json.load(f)
+                if why in (None, row["why"]):
+                    return row
+            except (OSError, ValueError):
+                pass
+        if time.time() > until:
+            return None
+        time.sleep(0.005)
+
+
+def allow(home):
+    """What the button of the page does."""
+    until = time.time() + 3
+    while os.path.exists(note(home)) and time.time() < until:
+        try:
+            os.remove(note(home))
+        except OSError:
+            time.sleep(0.005)
 
 
 def two_processes(used_before=False):

@@ -6,38 +6,14 @@ Run: python -X utf8 tests/smoke_stop_key_together.py [test_…]
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 
-from stop_key_fakes import LIMIT, SHIFT, STOP, Board, FakeWindows, HANDS, Hands, check, downs, fresh, hands, press, run, two_processes
+from stop_key_fakes import ALONE, LIMIT, SHARED, SHIFT, STOP, Board, FakeWindows, HANDS, Hands, check, downs, allow, fresh, hands, hold, note, press, run, scanner, standing, two_processes
 from ai_computer_control.tools import keyboard, uia
-
-
-def note(home):
-    return os.path.join(home, "hands-stopped.json")
-
-
-def standing(home, seconds=1.0):
-    """The stop in the file of this folder, as soon as it is there; None when it does not come."""
-    until = time.time() + seconds
-    while time.time() < until:
-        try:
-            with open(note(home), encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            time.sleep(0.005)
-    return None
-
-
-def allow(home):
-    """What the button of the page does."""
-    until = time.time() + 1
-    while os.path.exists(note(home)) and time.time() < until:
-        try:
-            os.remove(note(home))
-        except OSError:
-            time.sleep(0.005)
 
 
 def typing(who, seconds=3):
@@ -250,8 +226,8 @@ def test_another_folder():
     hands.FRESH_S = old
 
 
-def refusing_disk(times):
-    """os.replace fails so many times: the file is in use, or the disk is full. Returns what puts it right."""
+def refusing_disk(times, full=False):
+    """os.replace fails so many times: the file is in use. `full`: nothing else can be written either. Returns what puts it right."""
     real, left = os.replace, [times]
 
     def replace(a, b):
@@ -260,8 +236,15 @@ def refusing_disk(times):
             raise PermissionError(13, "in use")
         return real(a, b)
 
+    def write(path, mode="r", *args, **kwargs):
+        if left[0] > 0 and mode != "r":
+            raise OSError(28, "no space left")
+        return open(path, mode, *args, **kwargs)
+
     os.replace = replace
-    return lambda: (left.__setitem__(0, 0), setattr(os, "replace", real))
+    if full:
+        hands.open = write      # stands before the built-in one
+    return lambda: (left.__setitem__(0, 0), setattr(os, "replace", real), full and hands.__dict__.pop("open", None))
 
 
 def test_file_in_use():
@@ -287,7 +270,7 @@ def test_full_disk():
     first, second, home = two_processes()
     press(HANDS)
     press(second)
-    right = refusing_disk(10**6)
+    right = refusing_disk(10**6, full=True)
     try:
         first.press(*STOP)
         time.sleep(3.3)
@@ -522,6 +505,303 @@ def test_reading_the_file():
     check(seen and HANDS._stopped == "key", "a look that began before the file was written does not take it for allowed")
 
 
+# ------------------------------------------------------------------------------------------ somebody has the file in use (real handles)
+SECONDS = (0.05, 0.3, 1.0, 3.0)
+SOON = 0.5      # the others stop within this, whatever the disk does (LIMIT is for one crew alone; here several are tried at the same time)
+_crews = iter(range(10**6))
+
+
+def crew(count, memory=True):
+    """So many processes of this server, apart from HANDS, so that several crews can be tried at once: one folder, one keyboard, one board. Without `memory` each has a
+    board of its own, as when one of them has more rights than the others."""
+    home, keys = tempfile.mkdtemp(prefix="acc_smoke_crew_"), {}
+    board = Board(f"Local\\RuyiHandsCrew.{os.getpid()}.{next(_crews)}")
+    every = [Hands(FakeWindows(keyboard=keys), board if memory else Board(None), home) for _ in range(count)]
+    for number, one in enumerate(every):
+        one._me = os.getpid() + number
+    return every, home
+
+
+def at_once(work, rows):
+    """Tries these side by side. What one of them raises is raised here."""
+    out = [None] * len(rows)
+
+    def one(i):
+        try:
+            out[i] = work(*rows[i])
+        except Exception as e:  # noqa: BLE001
+            out[i] = e
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(len(rows))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    for row, got in zip(rows, out):
+        if isinstance(got, Exception):
+            raise RuntimeError(f"{row}: {got!r}") from got
+    return out
+
+
+def eventually(what, seconds):
+    """Since when it is so, None when it does not become so."""
+    began = time.perf_counter()
+    while time.perf_counter() - began < seconds:
+        if what():
+            return time.perf_counter() - began
+        time.sleep(0.002)
+    return None
+
+
+def left_over(home):
+    return [name for name in os.listdir(home) if name.startswith("hands-stopped") and name != "hands-stopped.json"]
+
+
+def rows_of(memory):
+    """Every time with both ways of having a file, in crews of two and of three."""
+    return [(2 + (i + j) % 2, memory, share, seconds) for i, seconds in enumerate(SECONDS) for j, share in enumerate((SHARED, ALONE))]
+
+
+def test_held_while_it_is_written():
+    def one(count, memory, share, seconds):
+        every, home = crew(count, memory)
+        for who in every:
+            press(who)
+        with scanner(home, share, seconds) as had:
+            threads = [typing(who, 9) for who in every]
+            time.sleep(0.3)
+            t = every[0]._windows.press(*STOP)
+            for thread, _ in threads:
+                thread.join(6)
+            late = [max(row[0] for row in who._windows.log) - t for who in every]
+            stopped = all(out["end"] == "stopped: key" for _, out in threads)
+            row = standing(home, seconds + 2)
+            eventually(lambda: had, 1)
+        time.sleep(seconds + 0.1)      # until then nobody can delete it either
+        tidy = eventually(lambda: not left_over(home), 3) is not None
+        allow(home)
+        return late, stopped, bool(row) and row["why"] == "key", tidy, bool(had), eventually(lambda: all(press(who) is True for who in every), 2) is not None
+    for memory in (True, False):
+        print(f"a scanner takes every new file at once, for 50 ms to 3 s, readable or not; two and three processes {'with' if memory else 'without'} shared memory")
+        got = at_once(one, rows_of(memory))
+        check(all(row[4] for row in got), "it has had files of ours")
+        check(all(row[1] for row in got) and max(row[0][0] for row in got) < SOON, f"where the key was pressed Ruyi stops at once ({max(row[0][0] for row in got) * 1000:.0f} ms at most)")
+        check(max(max(row[0][1:]) for row in got) < (SOON if memory else 2 * SOON), f"and so do the others ({max(max(row[0][1:]) for row in got) * 1000:.0f} ms at most)")
+        check(all(row[2] for row in got), "the stop stands in the file")
+        check(all(row[3] for row in got), "nothing is left over in the folder")
+        check(all(row[5] for row in got), "and all go on when it is allowed")
+
+
+def test_held_takeover():
+    def one(count, memory, share, seconds):
+        every, home = crew(count, memory)
+        for who in every:
+            press(who)
+        every[0]._took_over()
+        first = standing(home)
+        for who in every[1:]:
+            press(who)
+        hold(note(home), share, seconds)
+        t = time.perf_counter()
+        pressed = every[0]._windows.press(*STOP) is not None
+        own = eventually(lambda: every[0]._stopped == "key", 2)
+        others = eventually(lambda: all(who._stopped == "key" for who in every), 2) if memory else 0
+        beside = None
+        if seconds >= 0.3:      # the workbench hears of it while the file cannot be written
+            beside = eventually(lambda: any(name == "hands-stopped-key.json" for name in os.listdir(home)), seconds)
+            time.sleep(0.02)
+            with open(os.path.join(home, "hands-stopped-key.json"), encoding="utf-8") as f:
+                beside = beside if json.load(f)["why"] == "key" and time.perf_counter() - t < seconds else None
+        time.sleep(max(0, seconds - (time.perf_counter() - t)))
+        after = eventually(lambda: (standing(home, 0.01) or {}).get("why") == "key", 3)
+        tidy = eventually(lambda: not left_over(home), 3) is not None
+        refused = all(press(who) == "refused: key" for who in every)
+        allow(home)
+        return bool(first) and first["why"] == "person" and pressed, own, others, beside if seconds >= 0.3 else 0, after, tidy, refused, all(press(who) is True for who in every)
+    for memory in (True, False):
+        print(f"the person took the mouse, and then presses the stop key while somebody has that file; two and three processes {'with' if memory else 'without'} shared memory")
+        got = at_once(one, rows_of(memory))
+        worst = lambda at: max((9 if row[at] is None else row[at]) for row in got)  # noqa: E731
+        check(all(row[0] for row in got) and worst(1) < SOON and worst(2) < SOON, f"the key counts at once ({worst(1) * 1000:.0f} ms){f', in every process ({worst(2) * 1000:.0f} ms)' if memory else ''}")
+        check(worst(3) < SOON, f"the workbench can read it beside the file meanwhile ({worst(3) * 1000:.0f} ms)")
+        check(worst(4) < SOON, f"and in the file as soon as that is free, whatever it was held for ({worst(4) * 1000:.0f} ms later)")
+        check(all(row[5] for row in got) and all(row[6] for row in got), "nothing is left over, and all of them say that it was the key")
+        check(all(row[7] for row in got), "all go on when it is allowed")
+
+
+def test_held_while_it_is_read():
+    print("a stop stands in the file, and nobody can read it for a moment")
+    def one(share, seconds):
+        every, home = crew(2)
+        press(every[0])
+        every[0]._took_over()
+        standing(home)
+        hold(note(home), share, seconds)
+        new = Hands(FakeWindows(), Board(None), home)
+        at_first = press(new)
+        time.sleep(seconds + 0.1)
+        later = press(new)
+        allow(home)
+        goes_on = press(new)
+        with new.call("key_down"):
+            new.key(SHIFT, 0, 0)
+        with open(note(home), "w", encoding="utf-8") as f:      # the next stop, and a key is down
+            json.dump({"why": "person", "said": True, "key": "", "at": time.time(), "kept": True}, f)
+        return share, seconds, at_first, later, goes_on, eventually(lambda: not new.holds() and not downs(new._windows.events()), 1)
+    got = at_once(one, [(share, seconds) for share in (SHARED, ALONE) for seconds in SECONDS])
+    check(all(row[2].startswith("refused") for row in got if row[2] is not True) and not any(row[2] is True for row in got), "a process that begins just then does nothing")
+    check(all(row[3] == "refused: person" for row in got), "and says what it was as soon as it can be read")
+    check(all(row[4] is True for row in got), "allowed again, it goes on")
+    check(all(row[5] is not None for row in got), "and at the next stop it lets go of what it holds")
+
+    every, home = crew(1)
+    press(every[0])
+    with scanner(home, ALONE, 1.0):
+        thread, out = typing(every[0], 5)
+        time.sleep(0.2)
+        with open(note(home) + ".part", "w", encoding="utf-8") as f:
+            json.dump({"why": "person", "said": True, "key": "", "at": time.time(), "kept": True}, f)
+        while True:
+            try:
+                os.replace(note(home) + ".part", note(home))
+                break
+            except OSError:
+                time.sleep(0.01)
+        thread.join(4)
+        check(out["end"].startswith("stopped") and every[0]._guessed, "the workbench writes a stop that cannot be read yet: Ruyi stops")
+        check(every[0]._windows.press(*STOP) is not None and eventually(lambda: every[0]._took, 1) is not None, "the stop key still works then")
+    check(eventually(lambda: (standing(home, 0.01) or {}).get("why") == "key", 3) is not None, "and gets into the file")
+
+
+def test_nobody_loses_a_stop():
+    print("what stands in the file is taken away by nobody but the person")
+    home = tempfile.mkdtemp(prefix="acc_smoke_keep_")
+    with open(note(home), "w", encoding="utf-8") as f:
+        f.write("the stop of another process")
+    hands.open = lambda path, mode="r", *args, **kwargs: (_ for _ in ()).throw(PermissionError(13, "in use")) if "x" in mode else open(path, mode, *args, **kwargs)
+    try:
+        made = Hands._make(note(home), "mine")
+    finally:
+        del hands.open
+    check(made is False and os.path.exists(note(home)), "a file that could not be made, because another process is writing one just then, is left alone")
+
+    created = Hands._created
+    first = fresh()
+    press(HANDS)
+    first.press(*STOP)
+    standing(HANDS._home)
+    newer = Hands(FakeWindows(), Board(None), HANDS._home)
+    Hands._created = staticmethod(lambda pid: None)
+    try:
+        check(press(newer) == "refused: key" and os.path.exists(note(HANDS._home)), "Windows does not say when its writer began: the stop holds")
+    finally:
+        Hands._created = staticmethod(created)
+    with open(note(HANDS._home), encoding="utf-8") as f:
+        row = json.load(f)
+    with open(note(HANDS._home), "w", encoding="utf-8") as f:
+        json.dump({**row, "created": None}, f)
+    check(press(Hands(FakeWindows(), Board(None), HANDS._home)) == "refused: key", "nor does one end whose writer did not know it himself")
+    allow(HANDS._home)
+
+
+def test_label_while_the_others_do_not_know():
+    print("nothing can be written, and the other processes share no memory with us: what the label says")
+    said = lambda who: [text for text in who._windows.labels if text]  # noqa: E731
+    for memory in (False, True):
+        every, home = crew(1, memory)
+        press(every[0])
+        right = refusing_disk(10**6, full=True)
+        try:
+            every[0]._windows.press(*STOP)
+            time.sleep(3.2)
+            check((said(every[0])[-1] == "如意在这里停手了，正在通知另外几个如意" and every[0]._windows.labels[-1] is not None) if not memory else
+                  "如意在这里停手了，正在通知另外几个如意" not in said(every[0]), "that they are being told, as long as it lasts" if not memory else "with shared memory they have stopped, and nothing is said about them")
+        finally:
+            right()
+        check(standing(home, 2) is not None and eventually(lambda: said(every[0])[-1] == "如意停手了，不会再动鼠标和键盘", 2) is not None, "then the stop is written, and the label says that Ruyi has stopped")
+
+
+def test_settings_in_use():
+    print("somebody has hands.json when the hands go on for the first time")
+    def one(share, seconds):
+        home, fake = tempfile.mkdtemp(prefix="acc_smoke_first_"), FakeWindows()
+        with open(os.path.join(home, "hands.json"), "w", encoding="utf-8") as f:
+            json.dump({"stop_key": "pause", "pause_on_person": True}, f)
+        hold(os.path.join(home, "hands.json"), share, seconds)
+        who, out = Hands(fake, Board(None), home), None
+        try:
+            with who.call("press_key"):
+                who.key(0x41, 0, 0)
+                who.key(0x41, 0, 2)
+            out = who._key, who._pause
+        except hands.NotYours as e:
+            out = e.said["held_back"]
+        sent = len(fake.log)
+        time.sleep(seconds + 0.1)
+        again = press(who)
+        hold(os.path.join(home, "hands.json"), share, 0.5)      # later what it said holds
+        return share, seconds, out, sent, again, who.settings()["key"], press(who)
+    got = at_once(one, [(share, seconds) for share in (SHARED, ALONE) for seconds in SECONDS])
+    short = [row for row in got if row[0] == SHARED or row[1] < hands.FIRST_S / 2]
+    check(all(row[2] == ("pause", True) for row in short), f"it is waited for, and the key that the person chose works {[row[2] for row in short]}")
+    check(all(row[2] == "settings" and row[3] == 0 for row in got if row[0] == ALONE and row[1] > hands.FIRST_S * 2), "held for long: nothing is sent, and the answer says why")
+    check(all(row[4] is True for row in got), "and the next step goes on when it is free")
+    check(all(row[5] == "pause" and row[6] is True for row in got), "once it was read, nobody has to wait for it any more")
+
+
+CHILD = r"""
+import json, sys, threading, time
+sys.path.insert(0, sys.argv[1])
+import stop_key_fakes as fakes
+from stop_key_fakes import Board, FakeWindows, Hands, STOP, hands
+home, board = sys.argv[2], sys.argv[3]
+who = Hands(FakeWindows(), Board(board or None), home)
+say = lambda **row: print(json.dumps(row), flush=True)
+def typing():
+    try:
+        with who.call("type_text"):
+            while True:
+                who.key(0x41, 0, 0); who.key(0x41, 0, 2); who.sleep(0.01)
+    except hands.Stopped as e:
+        say(stopped=e.why, last=hands.ticks())
+    while fakes.press(who) is not True:
+        time.sleep(0.05)
+    say(goes_on=True)
+worker = threading.Thread(target=typing); worker.start(); time.sleep(0.3); say(ready=True)
+for line in sys.stdin:
+    if line.strip() == "stop":
+        say(pressed=hands.ticks() if who._windows.press(*STOP) else None)
+worker.join()
+"""
+
+
+def test_real_processes():
+    for count, memory in ((2, True), (3, True), (3, False)):
+        print(f"{count} real processes {'with' if memory else 'without'} shared memory, and a scanner that keeps every new file for a second")
+        home = tempfile.mkdtemp(prefix="acc_smoke_real_")
+        name = f"Local\\RuyiHandsReal.{os.getpid()}.{next(_crews)}" if memory else ""
+        every = [subprocess.Popen([sys.executable, "-X", "utf8", "-c", CHILD, os.path.dirname(os.path.abspath(__file__)), home, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, encoding="utf-8") for _ in range(count)]
+        said = [{} for _ in every]
+        readers = [threading.Thread(target=lambda one=one, row=row: [row.update(json.loads(line)) for line in one.stdout], daemon=True) for one, row in zip(every, said)]
+        for reader in readers:
+            reader.start()
+        try:
+            check(eventually(lambda: all("ready" in row for row in said), 60) is not None, "they type")
+            with scanner(home, ALONE, 1.0) as had:
+                every[0].stdin.write("stop\n")
+                every[0].stdin.flush()
+                done = eventually(lambda: all("stopped" in row for row in said), 5)
+                took = [(row["last"] - said[0]["pressed"]) * 1000 for row in said] if done is not None else None
+                check(took and max(took) < 1000 * (SOON if memory else 2 * SOON) and had, f"all have stopped {[round(ms) for ms in took or []]} ms after the press")
+                check((standing(home, 3) or {}).get("why") == "key", "and it stands in the file")
+            allow(home)
+            check(eventually(lambda: all("goes_on" in row for row in said), 5) is not None, "allowed again, all go on")
+        finally:
+            for one in every:
+                one.kill()
+                one.wait()
+
+
 def test_no_shared_memory():
     print("two processes that cannot share memory: the file carries the stop")
     keys, home = {}, tempfile.mkdtemp(prefix="acc_smoke_apart_")
@@ -539,4 +819,5 @@ def test_no_shared_memory():
 
 if __name__ == "__main__":
     run(test_two_processes, test_said_between_two_looks, test_said_while_a_key_stays_down, test_allowed_again_for_the_others, test_allowed_again_at_once, test_another_folder, test_file_in_use, test_full_disk,
-        test_taker_dies, test_first_action_before_the_file, test_paste_elsewhere, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory)
+        test_taker_dies, test_first_action_before_the_file, test_paste_elsewhere, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory,
+        test_held_while_it_is_written, test_held_takeover, test_held_while_it_is_read, test_nobody_loses_a_stop, test_label_while_the_others_do_not_know, test_settings_in_use, test_real_processes)

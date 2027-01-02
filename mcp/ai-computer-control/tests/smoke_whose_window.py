@@ -9,8 +9,8 @@ import os
 import time
 import types
 
-from stop_key_fakes import HANDS, check, run
-from sharing_fakes import SHARE, Gui, choose, give, program, sharing, together, window
+from stop_key_fakes import ALONE, HANDS, SHARED, check, hold, run
+from sharing_fakes import SHARE, Desk, Gui, choose, give, program, sharing, together, window
 from program_fakes import Control
 from smoke_changes import mouse_on
 from ai_computer_control.server import mcp
@@ -374,6 +374,38 @@ def test_front_given_back():
         check(HANDS.windows.log == [] and SHARE.before is None, "without a key or a click, and nothing is left to put back")
 
 
+def test_rules_in_use():
+    print("somebody has the files of the rules just when they are read for the first time")
+    def first_step(name, share, seconds, **more):
+        """A process that begins: the person works in the Word window, and the rule says that it is theirs."""
+        fake, desk = together()
+        desk.types(ago=60)
+        for what in more:
+            give(**more[what])
+        path = os.path.join(HANDS._home, name)
+        if name == "hands-back.json":
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"windows": [{"handle": desk.word, "pid": 10, "at": time.time() + 1}]}, f)
+        hold(path, share, seconds)
+        began = time.monotonic()
+        out = keyboard.press_key("a")
+        took = time.monotonic() - began
+        time.sleep(max(0, seconds - took) + 0.1)      # the other one has let go by then
+        return out, took, len(fake.log), fake, desk
+    for share, how in ((SHARED, "readable"), (ALONE, "not readable")):
+        for seconds in (0.05, 0.3, 3.0):
+            out, took, sent, fake, _ = first_step("hands.json", share, seconds)
+            long = share == ALONE and seconds > hands.FIRST_S
+            check(out.get("held_back") == ("settings" if long else "window") and sent == 0 and took < hands.FIRST_S + 0.5,
+                  f"the settings, {how}, for {seconds} s: nothing is done without the rule ({out.get('held_back')}, after {took:.1f} s)")
+            check(keyboard.press_key("a").get("held_back") == "window" and not fake.log, "and the rule holds from then on")
+    out, _, sent, fake, desk = first_step("hands-back.json", ALONE, 0.5, given={"windows": [window(Desk(), 101)]})
+    check(out.get("held_back") == "window" and sent == 0, f"what the person has taken back cannot be read yet: nothing counts as handed over ({out.get('held_back')})")
+    check(keyboard.press_key("a").get("held_back") == "window" and not fake.log, "and when it can, that window is the person's")
+    out, _, _, fake, desk = first_step("hands-given.json", ALONE, 0.5, given={"desktop": True})
+    check(out.get("held_back") == "window" and keyboard.press_key("a").get("ok") is True, "what was handed over counts as soon as it can be read")
+
+
 def test_two_in_one_window():
     print("never two in one window")
     fake, desk = together()
@@ -650,5 +682,5 @@ def test_small_windows():
 
 
 if __name__ == "__main__":
-    run(test_whose, test_watching, test_time_away, test_identity, test_taken_back, test_every_tool, test_row_and_mouse, test_windows_of_ruyi, test_launch, test_front_given_back,
+    run(test_whose, test_watching, test_time_away, test_identity, test_taken_back, test_every_tool, test_row_and_mouse, test_windows_of_ruyi, test_launch, test_front_given_back, test_rules_in_use,
         test_two_in_one_window, test_locked, test_hears_the_person, test_nothing_touched, test_not_by_itself, test_person_fetches, test_small_ones_stay, test_small_windows)

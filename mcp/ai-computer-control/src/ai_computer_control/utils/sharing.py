@@ -53,7 +53,7 @@ from contextvars import ContextVar
 from ctypes import wintypes as w
 
 from ai_computer_control.utils import front, screens
-from ai_computer_control.utils.hands import ACTS, HANDED_S, HANDS, NotYours, ticks
+from ai_computer_control.utils.hands import ACTS, HANDED_S, HANDS, UNREAD, NotYours, ticks
 
 USED_S = 300.0              # a window that the person has used so shortly ago is still theirs
 AWAY_S = 60.0               # without any input for so long, nobody may be at the computer, and the time of USED_S stands still
@@ -245,6 +245,7 @@ class Sharing:
         self._wanted, self._by = (False, False, False), None      # what the settings say, and which process has written them
         self._runs = float("-inf"), True        # whether that one still runs, and when that was asked
         self._row, self._unread = {}, None      # hands-given.json as it was last read, and since when it cannot be read
+        self._heard = False                     # whether it was ever known what the person has taken back (hands-back.json)
         self._stamps = None
         self.gifts = {}                         # window -> what stands about it in hands-given.json
         self.desktop = None                     # the time of day at which the whole desktop was handed over
@@ -285,7 +286,8 @@ class Sharing:
 
     # ── What the person has said ──────────────────────────────────────────────────────────────────────────────────────
     def refresh(self):
-        """Reads the files when they have changed. Called before each act, and from the thread that glances. False: nothing here has a say."""
+        """Reads the files when they have changed. Called before each act, and from the thread that glances. False: nothing here has a say. Raises NotYours when the
+        settings could not be read once yet: without them nobody knows that."""
         stamps = []
         for name in ("hands.json", "hands-given.json", "hands-back.json"):
             try:
@@ -295,21 +297,24 @@ class Sharing:
                 stamps.append(None)
         if stamps == self._stamps:
             return self._hold()
+        chosen, fresh = self.hands.choice()      # it may wait, so before the lock. Not fresh: somebody has the file, what it said last holds, and the next look asks again
         with self._lock:
-            chosen, given, self._stamps = self.hands._read("hands.json"), self.hands._read("hands-given.json"), stamps
-            if chosen != {}:      # {}: somebody has the file for a moment. What it said last holds, and the next look asks again
-                self._wanted = tuple(bool(chosen) and chosen.get(name) is True for name in ("sharing", "presenting", "sharing_watch"))
-                self._by = (int(chosen["by"]), _number(chosen.get("by_since"))) if chosen and _number(chosen.get("by")) else None
-                self._runs = float("-inf"), True
-            if given == {} and stamps[1]:
+            given, back, self._stamps = self.hands._read("hands-given.json"), self.hands._read("hands-back.json"), stamps
+            self._wanted = tuple(chosen.get(name) is True for name in ("sharing", "presenting", "sharing_watch"))
+            self._by = (int(chosen["by"]), _number(chosen.get("by_since"))) if _number(chosen.get("by")) else None
+            self._runs = float("-inf"), True
+            if given is UNREAD and stamps[1]:
                 self._unread = self._unread or ticks()
                 given = self._row if ticks() - self._unread < 2 else {}
             else:
                 self._unread = None
-            if self._unread or chosen == {}:
+            self._heard = self._heard or back is not UNREAD
+            if not self._heard:
+                given = {}      # nobody knows yet what the person has taken back since
+            if self._unread or not fresh or back is UNREAD:
                 self._stamps = None
             self._row = given or {}
-            self._understand(self.hands._read("hands-back.json"))
+            self._understand(back)
         self._hold()
         if (self.on or self.presenting or self.watching) and not self._thread:
             if ticks() - self._glanced > USED_S / 10:      # nobody has looked for a while: what was known then says nothing about now
@@ -946,7 +951,7 @@ class Sharing:
                     return
                 if self.on or self.watching:
                     self.glance()
-            except Exception as e:  # noqa: BLE001 — what is not known counts as the person's
+            except (NotYours, Exception) as e:  # noqa: BLE001 — what is not known counts as the person's
                 print(f"[Ruyi Computer Control] cannot see which window is in front: {type(e).__name__}: {e}", file=sys.stderr)
                 time.sleep(5)
 
