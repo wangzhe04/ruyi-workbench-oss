@@ -96,7 +96,7 @@ async function waitFor(read, note) {
     if (found) return found;
     await sleep(80);
   }
-  throw Error('Timed out: ' + note);
+  throw Error('Timed out: ' + (typeof note === 'function' ? note() : note));
 }
 async function start() {
   fs.mkdirSync(data); fs.mkdirSync(work);
@@ -166,13 +166,15 @@ async function ask(message, call, acts, actions) {
   return { reply, receipt: plan.receipt };
 }
 async function answered(id, text, model) {
+  const from = Date.now();
+  let row;
   const session = await waitFor(async () => {
-    const row = await request('/api/sessions/' + id);
+    row = await request('/api/sessions/' + id);
     if (row.relay || !row.session?.messages.some(m => m.role === 'assistant')) return false;
     const last = row.session.messages.filter(m => m.role === 'assistant').at(-1);
     assert.equal(last.content, text, JSON.stringify(last).slice(0,500));
     return row.session;
-  }, id + ' ' + text);
+  }, () => `${id} ${text} after ${Date.now() - from} ms; running: ${!!row.relay}; asked: ${turns().slice(-3).map(r => JSON.stringify(r.body.messages.at(-1)).slice(0, 300)).join(' | ')}`);
   assert.deepEqual(session.engineRoute, { engine: 'openai', providerId: 'worker', model });
   const last = turns().at(-1);
   assert.equal(last.url, '/anthropic/v1/messages');
