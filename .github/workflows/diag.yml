@@ -6,7 +6,7 @@ jobs:
   awake:
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2] }
+      matrix: { n: [1] }
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
