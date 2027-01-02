@@ -18,7 +18,9 @@
 
 **如意（Ruyi）** 是一个 clean-room 实现的 Windows 本地 AI 工作台。给它一个能用的模型：Anthropic Messages 或 OpenAI 兼容端点（云端 API、内网 vLLM、本机 Ollama / LM Studio 都行），或者本机装好的 Claude Code 命令行。它就能在你的电脑上**真正动手**：读写文件、跑脚本、操作 Office 和桌面、派一队子代理去调研；还有一位「管家」替你盯着所有在办的事。
 
-> **如意 Ruyi 4.0 · Windows x64**　[下载](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [升级说明与已知限制](docs/release-notes/v4.0.0.md) · [变更记录](CHANGELOG.md)
+> **如意 Ruyi 3.5 · Windows x64**　[下载稳定版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [升级说明与已知限制](docs/release-notes/v3.5.0.md) · [变更记录](CHANGELOG.md)
+>
+> **想先看 4.0？**　[下载预览版 1](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v4.0.0-preview.1) · [先读这一页](docs/release-notes/v4.0.0-preview.1.md)：放在 3.5 旁边，双击 `Start-Preview.cmd`，用自己的一份数据。本页写的已经是 4.0。
 
 > **工程实测：如意 + DeepSeek V4.1 Flash，在 SWE-bench Pro V2 HARD-51（51 题困难子集）通过 44/51（86.27%），整套模型 API 费用估算 ¥42.15。** 与官方 Astra + Codex 的 90.20% 相差 3.93 个百分点，与 Sonnet 5 + Claude Code 的 88.20% 相差 1.93 个百分点。[查看对比、协议与 51 题数据](docs/benchmarks/hard51-2026-10-15/README.md)。这是如意 3.0.0 运行构建的本地单次结果，3.0.1 随附发布。
 
@@ -570,7 +572,7 @@ node .\app\server.js serve --open        # 只监听 127.0.0.1（`--host` 绑非
 - **备份与恢复（3.2 起）**：「设置 → 通用 → 权限与安全 → 备份与恢复」把聊天、记忆、附件、设置和组件作品存成一个文件，写完逐个核对；恢复到新文件夹，不动现在的数据。不设口令就没有加密，模型密钥也在里面。项目文件夹不在备份里。见[用户手册第 11 章](ruyi-workbench/docs/manuals/USER-GUIDE_CN.md#11-备份与恢复)。
 - **增量 overlay 升级包**：只给同一版本打补丁，预检会按版本拒绝不匹配的包。见 [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md)。
 - **升级到 3.1**：退出旧版，备份数据目录（默认 `%USERPROFILE%\.ruyi-workbench`），用附件里的 SHA256SUMS 核对 ZIP，解压到新的短路径（如 `%USERPROFILE%\RuyiApp31`），双击 `Start-Workbench.cmd`。如需回退，先退出新版，另存升级后的数据，再恢复一份升级前的备份给旧程序用。不要让旧程序直接打开升级后的数据。
-- **4.0 的已知限制**：实时对话只用合成的声音测过，还没有人用真的话筒和音箱试过；桌面控制没有在真人用着的桌面、两块屏幕和放大过的屏幕上试过；停止键拦不回程序已经收到的点击或按键；撤销靠存档，超过 5 MB 的文件不存；命令和连接器不受线程的文件夹限制，「只看」拦不住它们；Office 预览可能只显示一部分；会话搜索的「可能相关」是按意思猜的，不一定含有答案；没有在全新安装的 Windows 和 NVIDIA 显卡上测过；HyperLink 的动作生成和语音识别依赖另行安装和授权的组件，第三方媒体服务可能收费。完整说明见[发行说明](docs/release-notes/v4.0.0.md)。
+- **4.0 的已知限制**：实时对话只用合成的声音测过，还没有人用真的话筒和音箱试过；桌面控制没有在真人用着的桌面、两块屏幕和放大过的屏幕上试过；停止键拦不回程序已经收到的点击或按键；撤销靠存档，超过 5 MB 的文件不存；命令和连接器不受线程的文件夹限制，「只看」拦不住它们；Office 预览可能只显示一部分；会话搜索的「可能相关」是按意思猜的，不一定含有答案；没有在全新安装的 Windows 和 NVIDIA 显卡上测过；HyperLink 的动作生成和语音识别依赖另行安装和授权的组件，第三方媒体服务可能收费。完整说明见[预览版的说明](docs/release-notes/v4.0.0-preview.1.md)。
 
 ### 数据目录与配置
 
@@ -703,7 +705,7 @@ node dev-harness/<改动相关>.e2e.js             # 单件：末行 ... E2E: AL
 | 界面多语言契约 | [多语言兼容方案](docs/i18n/README.md) | [Localization Guide](docs/i18n/README_EN.md) |
 | 发布线与路线图 | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) | — |
 | 3.1 补完与隐私路线（预览） | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | — |
-| 4.0 发行说明 | [4.0.0 发行说明](docs/release-notes/v4.0.0.md) | [4.0.0 release notes](docs/release-notes/v4.0.0_EN.md) |
+| 4.0 预览版说明 | [4.0.0 预览版 1](docs/release-notes/v4.0.0-preview.1.md) | [4.0.0 Preview 1](docs/release-notes/v4.0.0-preview.1_EN.md) |
 | 3.5 发行说明 | [3.5.0 发行说明](docs/release-notes/v3.5.0.md) | [3.5.0 release notes](docs/release-notes/v3.5.0_EN.md) |
 | 3.3 发行说明 | [3.3.0 发行说明](docs/release-notes/v3.3.0.md) | [3.3.0 release notes](docs/release-notes/v3.3.0_EN.md) |
 | 3.2 发行说明 | [3.2.1 发行说明](docs/release-notes/v3.2.1.md) | [3.2.1 release notes](docs/release-notes/v3.2.1_EN.md) |
