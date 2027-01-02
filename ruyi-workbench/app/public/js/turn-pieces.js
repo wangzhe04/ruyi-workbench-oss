@@ -46,6 +46,8 @@ function narrativeReasonText(note, t) {
   const key = turn ? `narrative.reason.turn.${turn[1]}`
     : raw === 'session ended' ? 'narrative.reason.sessionEnded'
     : raw === 'Ruyi turn cancelled' ? 'narrative.reason.turn.cancelled'
+    : raw === 'permission prompt timed out' ? 'narrative.reason.timedOut'
+    : raw === 'denied by user' ? 'narrative.reason.denied'
     : /^Kimi cancelled the /.test(raw) ? 'narrative.reason.kimiCancelled' : '';
   if (!key) return raw;
   const text = t(key);
@@ -63,7 +65,9 @@ export function createStateCards({ el, t, tCount, humanizeToolName, decidePermis
     const title = el('div', 'narrative-state-head');
     title.append(el('span', '', labels.length ? t('chat.questionSegmentLabeled', { label: t('chat.questionSegment'), questions: labels.join(' / ') }) : t('chat.questionSegment')), narrativeStatePill(segment.status));
     card.append(title);
-    const note = segment.answerSummary || givenTo(segment); if (note) card.append(el('div', 'narrative-state-note', note));
+    const given = segment.answerSummary, note = given || givenTo(segment), line = note && el('div', 'narrative-state-note' + (given ? ' is-answer' : ''), note); if (line) card.append(line);
+    // 「铜价按哪一天的收盘价算？: 9 月 30 日」 The program joins question and answer with a colon; the new look leaves it out after a question mark (look-answers.js answered).
+    if (given) line.said = questions.reduce((words, q) => { const asked = String(q && (namedQuestion(q) || q.prompt || q.label) || '').replace(/\s+/g, ' ').trim(); return /[？?]$/.test(asked) && words.split(asked + ': ').length === 2 ? words.replace(asked + ': ', () => asked + ' ') : words; }, given);
     return card;
   }
   function narrativeSemanticCard(segment, reading = false) {   // reading：只读的那一处（管家右栏「过程」）不画决定按钮，也不等它

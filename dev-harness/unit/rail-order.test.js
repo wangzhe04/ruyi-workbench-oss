@@ -1,6 +1,6 @@
 'use strict';
 // 4.0: the order of the list on the left (public/js/rail-order.js), without a page.
-//   1 by time: now, today, yesterday, this week, earlier; a task is one line; pinned on top
+//   1 by time: now, what is pinned, today, yesterday, this week, earlier; a task is one line
 //   2 each thread stands in one place, whatever the threads are
 //   3 what somebody has under his hand does not move; what he asks for comes to the end
 //   4 by folder; folders of the same name; who says his folder
@@ -33,10 +33,10 @@ test('a task with several threads is one line, where the one that was used last 
   assert.equal(worstOf(['', 'queue', 'run', 'fail']), 'fail'); assert.equal(worstOf(['run', 'wait', 'fail']), 'wait'); assert.equal(worstOf(['', '']), '');
 });
 
-test('what is pinned stands on top, a task with a pinned thread, too', async () => {
+test('what is pinned stands below a heading of its own, a task with a pinned thread, too', async () => {
   const { place } = await load();
-  assert.deepEqual(show(place([fact('a', 5), fact('p', 20 * DAY, { pinned: true }), fact('b', 9, { task: 'm', title: 'T' }), fact('c', 10, { task: 'm', title: 'T', pinned: true })], { now: NOW })), ['d:0: T[c b] p a']);
-  assert.deepEqual(show(place([fact('a', 1500), fact('p', 20 * DAY, { pinned: true })], { now: NOW })), ['d:1: p a']);
+  assert.deepEqual(show(place([fact('a', 5), fact('p', 20 * DAY, { pinned: true }), fact('b', 9, { task: 'm', title: 'T' }), fact('c', 10, { task: 'm', title: 'T', pinned: true })], { now: NOW })), ['pinned: T[c b] p', 'd:0: a']);
+  assert.deepEqual(show(place([fact('a', 1500), fact('p', 20 * DAY, { pinned: true })], { now: NOW })), ['pinned: p', 'd:1: a']);
 });
 
 test('old ones: forty stay in sight, the rest is a number; the thread one is in is always there, and nothing of this week is left out', async () => {

@@ -1,13 +1,13 @@
 'use strict';
 
-import { dropHiddenSearch, railIsNarrow, toast } from './util.js';
+import { CONFIG_CHANGED_EVENT, dropHiddenSearch, railIsNarrow, toast } from './util.js';
 import './mission-state.js';
 import { apiRaw } from './net.js';
 import { getLocale } from './i18n.js';
 import { runFaults, validProjectedRunHealth, validExecutionSnapshot, appendResourceReadHealth } from './run-health.js';
 // 注（走查 S-14）：elapsedLabel 自此本模块不再直接调用（左栏在跑行改说「3 分钟前」，不印 `2s` 缩写）；import 保留，
 // 因为 steward-board.static B3 逐字钉着「时长文案是 import 复用、不是复制」。
-import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionDisplayState, missionStateSettled, stewardAskText, stewardAskWhat, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
+import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionDisplayState, missionStateSettled, stewardAskText, stewardAskWhat, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle, waitIsTheAsk } from './thread-facts.js';
 // 117u-G2 B3 →（117u-G3 搬家）：「这一行的权限与模型跟全局一样吗」这条判据 G2 是写在本模块闭包里的，
 // G3 把它原样搬进 steward-chips.js 给【看板与线程详情栏】共用（抽屉不能反过来 import 看板，见那边的
 // 注释）。所以这里接过来的是 chipsWorthPrinting 本身，而不再是 resolveEngineRoute —— 本模块自此
@@ -165,6 +165,18 @@ export const RAIL_ASK_PREVIEW_CHARS = 22;
 function boardEmptyKey(cfg) {
   const ready = !(cfg && Array.isArray(cfg.providers)) || stewardEngineReady(cfg);
   return ready ? 'stewardShell.board.statusEmpty' : 'stewardShell.board.statusEmptyNoModel';
+}
+// The chip of the model names its service where the model alone does not say enough. Then the service does not stand beside it once more.
+function serviceOnce(chipHost) {
+  const named = chipHost.querySelector('.steward-board-service'), chip = chipHost.querySelector('.steward-chip[data-chip="model"]'); if (!named) return;
+  const twice = Boolean(chip) && chip.textContent.trim().endsWith(' · ' + named.textContent); if (named.hidden !== twice) named.hidden = twice;
+}
+// The first model is connected while the empty list stands there: it no longer asks for one.
+function followModel(doc, state, t) {
+  doc.addEventListener(CONFIG_CHANGED_EVENT, () => {
+    const words = t(boardEmptyKey(state?.config));
+    for (const say of doc.querySelectorAll('.steward-board-empty-say')) if (say.textContent !== words) say.textContent = words;
+  });
 }
 
 // 走查 U2：一件里全是用户自己新开、还没开口的空线程（thread-facts 的 threadIsBlank）→「新开的」，不进「排队」。
@@ -1017,8 +1029,8 @@ export function createStewardBoard({
   function railRowChips(row, chipHost) {
     const session = sessionForRow(row);
     // The board of the new look names whoever is known to answer, the default, too: else "the default" and "nobody knows" look alike.
-    return !quietRail.on() && feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
-      || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost));
+    const shown = !quietRail.on() && feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
+      || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost)); serviceOnce(chipHost); return shown;
   }
 
   // F5a：动作 = 图标 ＋ 原来那句人话（不做纯图标 —— 停止／回退这类动作不该让人靠猜）。
@@ -1203,7 +1215,7 @@ export function createStewardBoard({
     const route = sessionForRow(row).engineRoute, service = isNextLook() && serviceName(route);
     // New look. Nobody knows who answers: no model is named. The settings' own would be taken for the thread's.
     if (isNextLook() && !route) chipHost.querySelector('.steward-chip[data-chip="model"]')?.parentNode.remove();
-    else if (service) chipHost.appendChild(el('span', 'steward-board-meta steward-board-service', service));
+    else if (service) { chipHost.appendChild(el('span', 'steward-board-meta steward-board-service', service)); serviceOnce(chipHost); }
     if (chipsShown) item.appendChild(chipHost);
     if (options.chips) options.chips.set(sessionId, { host: chipHost, shown: chipsShown });
 
@@ -1214,7 +1226,7 @@ export function createStewardBoard({
     // 同一句话说过了，再印一遍就是病 3 那串等重灰字（空的时候由 :empty 收掉，不占位）。
     const wait = (row.wait && typeof row.wait === 'object') ? row.wait : null;
     // W2-F5：原样印 wait.label 在英文界面是服务端中文整句；改按 reason ＋ 结构化字段取本地化句（stewardWaitText，缺字段退回 label）。
-    const waitLine = el('p', 'steward-board-wait', queueText(wait));
+    const waitLine = el('p', 'steward-board-wait', isNextLook() && asksPill && waitIsTheAsk(wait) ? '' : queueText(wait));   // new look: the badge in the head says it already
     if (wait && Number.isFinite(Number(wait.ahead)) && Number(wait.ahead) > 0) waitLine.dataset.ahead = String(wait.ahead);
     tail.appendChild(waitLine);
     if (options.facts) tail.appendChild(options.facts);
@@ -2439,7 +2451,7 @@ export function createStewardBoard({
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom); document_.addEventListener('ruyi:rows-stale', () => void refreshBoard());   // thread-removal.js
-      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) { syncNow(); loadOlder(); } });
+      followModel(document_, state, t); for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) { syncNow(); loadOlder(); } });
       document_.addEventListener('visibilitychange', () => {
         if (quietRail.on() && !document_.hidden) renderRail(); else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();

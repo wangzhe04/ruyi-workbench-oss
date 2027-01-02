@@ -58889,7 +58889,7 @@ const STEWARD_STATE_LABELS = Object.freeze({
   running: '进行中',
   needs_you: '需要你',
   done: '已收工',
-  stopped: '已停工',
+  stopped: '停下了',
   // 116c 补齐:五态之外的显式逃生舱(mission-state.js 的第六个取值)。116a 只装了任务五态,
   // 到 deriveStewardThreadState 落地时才需要它 —— 缺了会让这类线程的人话标签退化成英文枚举值。
   // 116-3 P1-5:措辞从「速问」改成「速查中」。§8.1 第 7 条明令界面不出现「速问」这个系统标签;
@@ -108875,7 +108875,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_thread_status',
-    description: '读一条线程的当前状态:五态(交办中/进行中/需要你/已收工/已停工)、当前动作与最近一步、待决摘要(类型 + 一句话,执行类另带脱敏 execution.commandExcerpt 与 truncated)、displayTitle、权限档、引擎与模型、累计 token、最后一句助手原话(≤200 字)。何时用:用户问「那条线在干嘛/卡在哪/用了多少」,或你要判断能不能递话、该不该替他答复待决之前。何时别用:要看具体对话内容用 steward_thread_read;要看班组(Agent 工作流)节点进度用 steward_runs_status。线程不存在返回 {ok:false,error:"not_found"}。',
+    description: '读一条线程的当前状态:五态(交办中/进行中/需要你/已收工/停下了)、当前动作与最近一步、待决摘要(类型 + 一句话,执行类另带脱敏 execution.commandExcerpt 与 truncated)、displayTitle、权限档、引擎与模型、累计 token、最后一句助手原话(≤200 字)。何时用:用户问「那条线在干嘛/卡在哪/用了多少」,或你要判断能不能递话、该不该替他答复待决之前。何时别用:要看具体对话内容用 steward_thread_read;要看班组(Agent 工作流)节点进度用 steward_runs_status。线程不存在返回 {ok:false,error:"not_found"}。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId'],
       properties: { sessionId: { type: 'string', description: '线程(会话)id,来自 steward_threads_search / steward_inbox_read / 到访总览。' } },

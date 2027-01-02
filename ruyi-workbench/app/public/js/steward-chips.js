@@ -670,7 +670,7 @@ function bindChipKeys(menu) {
     if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
     const on = doc()?.activeElement;
     if (across && (!on?.dataset?.level || event.altKey || event.metaKey || event.ctrlKey)) return;
-    if (menu.dataset.kind === 'model' && key !== 'Enter' && menu.querySelector?.('.look-seg')) {
+    if (menu.dataset.kind === 'model' && key !== 'Enter' && !on?.dataset?.chipSearch && menu.querySelector?.('.look-seg')) {
       const buttons = [...menu.querySelectorAll(across ? '.look-seg button' : 'button')].filter(one => !one.disabled && !one.hidden);
       const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
       event.preventDefault();

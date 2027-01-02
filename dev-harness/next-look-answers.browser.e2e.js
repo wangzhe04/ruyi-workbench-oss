@@ -228,7 +228,7 @@ function measure() {
     ok(JSON.stringify(openings) === JSON.stringify([
       ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['Done, 1 step', true, ''],
       ['Stopped after 1 step', false, ''], ['1 step · Failed', false, ''],
-      ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['2 steps · 1 did not work', false, ''],
+      ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['2 steps · 1 did not work', false, '结果是：“已经修复完成。”'],
       ['Done, 1 step', true, '“All changes saved.” is incorrect.'], ['Done, 1 step', true, 'Click “Delete all?” only to erase the entire folder.'],
     ]), 'G quoted text, inline code, plans, questions and helper outcomes ' + JSON.stringify(openings));
     await enter('#messages .user .look-more');

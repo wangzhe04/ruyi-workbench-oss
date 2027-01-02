@@ -6,6 +6,7 @@ import { api, apiErrorInfo } from './net.js';
 import { followPendingListing } from './boot-failure.js';
 import { apiErrorSentence } from './api-error-i18n.js';   // 起草时没有模型可用的那两句
 import { $, el, escapeHtml, autoGrow, toast } from './util.js';
+import { LOOK_EVENT, isNextLook } from './look.js';
 import { icon } from './icons.js';
 import { t, tCount } from './i18n.js';
 import { agentCliMeta } from './agent-cli-registry.js';
@@ -89,6 +90,14 @@ function createSkillRegistryReader(currentWorkspace, store, redraw) {
     }
     return rows;
   };
+}
+
+// There is no memory at all (and the library did answer): the new look says what it is for and shows the way in, without counts of zero, a search and filters (css/looks/next.css, .is-none).
+function noMemoryYet() {
+  const empty = el('div', 'memory-empty'), write = el('button', 'mini', t('memory.toolbox.add'));
+  write.type = 'button'; write.onclick = () => $('memoryToolboxAddBtn')?.click();
+  empty.append(el('p', '', t('memory.toolbox.none')), write);
+  return empty;
 }
 
 export function createSkillsMemoryDomain({
@@ -877,6 +886,7 @@ function memoryShortDate(value) {
 function renderMemoryToolbox() {
   const host = $('memoryToolboxList'), overview = $('memoryToolboxOverview');
   if (!host || !overview) return;
+  const query = memoryToolboxFold($('memoryToolboxSearch')?.value).trim(), none = isNextLook() && Boolean(memoryListAsked) && !memoryRegistry.length && !query; host.closest('.memory-toolbox')?.classList.toggle('is-none', none);
   const stats = memoryCoreStats || { total: memoryRegistry.length };
   overview.innerHTML = '';
   const overviewTop = el('div', 'memory-overview-top');
@@ -892,7 +902,6 @@ function renderMemoryToolbox() {
   }
   overview.append(overviewTop);
 
-  const query = memoryToolboxFold($('memoryToolboxSearch')?.value).trim();
   let items = (memoryRegistry || []).filter(m => {
     if (memoryToolboxFilter === 'core' && !m.core) return false;
     if (memoryToolboxFilter === 'review' && !m.reviewDue && !m.expired) return false;
@@ -910,6 +919,7 @@ function renderMemoryToolbox() {
   items.sort((a, b) => (statusOrder[a.coreStatus] ?? 4) - (statusOrder[b.coreStatus] ?? 4)
     || String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   host.innerHTML = '';
+  if (none) { const empty = noMemoryYet(), typed = document.activeElement === $('memoryToolboxSearch'); host.appendChild(empty); if (typed) empty.querySelector('button').focus(); return; }
   if (!items.length) {
     const empty = el('div', 'memory-empty');
     empty.append(el('span', 'memory-empty-mark', '◌'), el('strong', '', t('memory.toolbox.empty')), el('p', '', t(query ? 'memory.toolbox.searchEmptyHint' : 'memory.toolbox.emptyHint')));
@@ -1475,7 +1485,7 @@ async function openMemoryEditModal(m) {
         else if (event.key === 'Enter') { event.preventDefault(); pickSkill(skillIndex); }
       });
     }
-    const memoryAdd = $('memoryToolboxAddBtn');
+    const memoryAdd = $('memoryToolboxAddBtn'); const anew = () => { if (memoryListAsked) renderMemoryToolbox(); }; document.addEventListener(LOOK_EVENT, anew); window.addEventListener('i18n:change', anew);   // only what has been shown before
     if (memoryAdd) memoryAdd.onclick = () => openMemoryEditModal(null);
     const memoryRefresh = $('memoryToolboxRefreshBtn');
     if (memoryRefresh) memoryRefresh.onclick = () => openMemoryToolbox();

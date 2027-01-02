@@ -249,6 +249,8 @@ export function missionDisplayState(aggregateState, threadDisplayStates) {
 // （pending／blockedBy／axis·spent·limit／ahead，服务端只加了字段、label 一个字没动）取本地化键；
 // 结构化字段缺（老服务端、手造行）或 reason 不认识 → 退回 label，宁可印中文也不编一句。
 // 纯函数、零 DOM：translate 由调用方递进来（看板／抽屉各自的 t），本文件仍然不 import 任何东西。
+// The badge in the head of a line (it asks, it waits for your word) says it already, and there is only this one thing.
+export const waitIsTheAsk = wait => wait?.reason === 'needs_you' && !(wait.pending > 1);
 export function stewardWaitText(wait, translate) {
   if (!wait || typeof wait !== 'object') return '';
   const label = String(wait.label || '');

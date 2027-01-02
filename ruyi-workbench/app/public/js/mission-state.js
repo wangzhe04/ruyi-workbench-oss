@@ -30,7 +30,7 @@
   // 或 deriveMissionState().label —— 那样会绕开 i18n，英文界面会看到中文。
   const LABELS = {
     dispatching: '交办中', running: '进行中', needs_you: '需要你',
-    done: '已收工', stopped: '已停工', quick_ask: '速问',
+    done: '已收工', stopped: '停下了', quick_ask: '速问',
   };
 
   function pendingTotal(p) {

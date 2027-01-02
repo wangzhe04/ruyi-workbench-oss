@@ -10,6 +10,7 @@ import { modelTable } from './model-table.js';
 import { rightsTable } from './steward-rights.js';
 import { findSettings, otherNames, rankOf } from './look-settings-search.js';
 import { moreDoors, openDoor, sizeNote } from './look-settings-doors.js';
+import { desktopSettings } from './look-settings-desktop.js';
 
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
@@ -269,7 +270,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     const after = [...results.children].map(node => node.textContent).join('\0');
     (after === before && results.children[active] || search).focus();
   }
-  const table = modelTable({ visit, state, save }), rights = rightsTable({ visit, state, save });
+  const table = modelTable({ visit, state, save }), rights = rightsTable({ visit, state, save }); desktopSettings(visit, state, go);
   const repaint = () => { named(); paint(); refreshResults(); table(); void rights(); };
   listen(modal, 'settings:panels', () => { panels(); body.scrollTop = 0; });   // another page begins at its title
   listen(document, CONFIG_CHANGED_EVENT, event => {

@@ -109,6 +109,10 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     const head = await fx.evaluate(`document.querySelector('.thread-head').innerText`);
     ok(review && review.bold && looked && looked.kind === 'review' && looked.word === zh['mission.state.review'] && head.includes(looked.word), `C7c finished, but not all of it is accepted: the line says so with the word of the page, also after one has looked, and beside the name above the talk stands the same (${JSON.stringify([review?.word, looked?.word])})`);
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`);
+    await fx.evaluate(`document.getElementById('railBoardBtn').click(), true`);
+    const waits = await fx.waitForEval(`(() => { const li = document.querySelector('#railList li[data-session-id="${ids['首页']}"]'); return li?.querySelector('.is-asks-you') && { badge: li.querySelector('.is-asks-you').textContent, more: li.querySelector('.steward-board-wait').textContent }; })()`, 200);
+    ok(waits && waits.badge && !waits.more, 'C7b the board: the badge says that it asks, no second line says it again ' + JSON.stringify(waits));
+    await fx.evaluate(`document.getElementById('railBoardBtn').click(), true`); await fx.waitForEval(`!document.querySelector('.app-frame.rail-board') || null`, 100);
     const stands = await fx.waitForEval(`document.querySelector('.look-asking .look-choice') || null`, 200); await sleep(750); await fx.evaluate(`document.querySelector('.look-asking .look-choice').click(), true`);   // js/ask-seats.js; next-look-asks.browser.e2e.js holds the rest
     ok(Boolean(stands) && await fx.waitForEval(`document.querySelector('.look-asking .look-choice') ? null : true`, 200), 'C8 the question can be answered from the page');
     ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && await fx.waitForEval(`document.querySelector('#railList [data-group="d:0"] li.is-kid[data-session-id="${ids['首页']}"]') ? true : null`, 200), 'C9 answered and seen: the line stands in its task again');

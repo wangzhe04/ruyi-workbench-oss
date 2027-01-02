@@ -10,10 +10,11 @@ import { momentOf, spanOf } from './look-time.js';
 import { icon } from './icons.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 import { createMoves } from './look-moves.js';
-import { formatElapsedMs, tellsPlan } from './turn-activity.js';
+import { tellsPlan } from './turn-activity.js';
 import { aboutStep, createStepList, planLine, quietPlans, whyFailed } from './look-steps.js';
 import { personAt } from './turn-folds.js';
 import { turnTouched } from './turn-narrative.js';
+import { byMention } from './look-results.js';
 import { focusInSight } from './turn-row.js';
 
 // Work only on the transcript. The drawer, search and read-only views use the same renderer.
@@ -26,9 +27,16 @@ const crewFailed = '.subagent-card[data-outcome="error"], .subagent-card[data-ou
 // Nested tools belong to the helper. Only its outcome is kept when the thread is reopened.
 const unfinished = [
   stopped, crewFailed, '.msg-error:not([data-outcome="repeated"] *), .error-card, .state-pending, .state-paused',
-  '.tc-statusbar.running, .tc-status.err:not(.subagent-card *)',
+  '.tc-statusbar.running',
   '.subagent-card:not(.sa-ok):not([data-outcome="repeated"])',
 ].join(', ');
+// A step that failed (a file that is not there, a search without a hit) is of every second turn. The answer that was written after it is an answer like any other.
+function brokeOff(main) {
+  if (main.querySelector(unfinished)) return true;
+  if (!main.querySelector('.tc-status.err')) return false;
+  const order = [...main.querySelectorAll('.bubble, .tc-status.err')], answer = order.indexOf(lastWords(main));
+  return order.slice(answer + 1).some(node => node.matches('.tc-status.err') && !node.closest('.subagent-card'));
+}
 let serial = 0;
 // The line over an answer stays at the top while one reads below it. Only there has it a lower edge: the answer runs under it.
 let edges = null;
@@ -90,8 +98,17 @@ const planOf = card => (card.matches('.tool-card') && tellsPlan(card.shown) && !
 export const standsAlone = card => Boolean(box && planOf(card));   // while the turn runs: the line of the progress is to be seen, and a fold counts the work (turn-folds.js)
 const partsOf = main => [...main.children].flatMap(node => (node.matches('.turn-narrative') ? [...node.children] : [node]));
 const goalsOf = nodes => nodes.findLast(node => node.goals)?.goals;
+// 「先看看文件夹里有什么。」 What was said on the way, before the next step, belongs to the steps: one line among them, and the answer begins with the answer. Only a short remark
+// without anything in it that one could look for (a list, a table, code, a link), only when the answer that came after all steps says more, and never in a turn that broke off.
+const REMARK = 160;
+function remarksOf(main) {
+  const nodes = flat(partsOf(main)), answer = lastWords(main), last = nodes.findLastIndex(node => node.matches('.tool-card')), long = answer?.textContent.trim().length || 0;
+  if (last < 0 || nodes.indexOf(answer) < last) return [];
+  return nodes.slice(0, last).filter(node => { const words = node.matches('.bubble') && !node.querySelector(':not(p, br, strong, em, span)') ? node.textContent.trim().length : 0; return words && words <= REMARK && words < long; });
+}
 function stepOf(node, key) {
   const step = { key, nodes: [node], state: 'quiet', cards: () => [node], open: node.open === true };
+  if (node.matches('.bubble')) return { ...step, verb: node.textContent.trim(), remark: true, cards: null, open: false };
   if (node.matches('.thinking')) {
     const body = node.querySelector('.think-body')?.textContent.trim() || '';
     return { ...step, verb: t('chat.thinkingProcess'), about: body.slice(0, 200).split('\n')[0], title: '' };
@@ -102,7 +119,7 @@ function stepOf(node, key) {
   const call = { ...node.shown, ...node.call }, word = node.querySelector('.tc-status.err')?.textContent, { path, file_path: file } = call.input || {};
   const cut = call.status === 'cancelled' || word === t('status.stopped') || Boolean(node.querySelector('.tc-statusbar.running'));
   return { ...step, call, plan: planOf(node), state: cut ? 'cancelled' : word === undefined ? 'done' : 'error', said: cut || word === t('status.error') ? '' : word,
-    verb: textOf('.tc-verb') || textOf('.tc-name') || t('tools.verb.unknown'), about: aboutStep(call.input) || textOf('.tc-arg'), title: path || file || node.querySelector('.tc-arg')?.title,
+    verb: textOf('.tc-verb') || textOf('.tc-name') || t('tools.verb.unknown'), about: aboutStep(call.input) || textOf('.tc-arg').replace(/^\.$/, ''), title: path || file || node.querySelector('.tc-arg')?.title,
     why: !cut && node.querySelector('.tc-statusbar.err') && call.result?.quality_gate !== 'fail' ? whyFailed(call.result) : '' };
 }
 
@@ -114,8 +131,9 @@ function processLine(main, moves, interrupted) {
     line.append(mark('run'), t('status.running'));
     return;
   }
+  const remarks = interrupted ? [] : remarksOf(main);
   const parts = partsOf(main)
-    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record') || node.goals && !node.querySelector('.state-error'));
+    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record') || node.goals && !node.querySelector('.state-error') || remarks.includes(node));
   if (!parts.length) return;
   const nodes = flat(parts), goals = goalsOf(nodes), n = nodes.filter(node => node.matches('.tool-card') && !planOf(node)).length;
   const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
@@ -206,6 +224,10 @@ export function quietLive(main) {
   if (!box || !main) return;
   const count = kind => main.getElementsByClassName(kind), card = count('narrative-mission')[0], goals = card?.goals, parts = partsOf(main), was = seen.get(main), all = count('tool-card'), ends = [card, all[0], all[all.length - 1]];   // a turn that is seen as snapshots loses its first steps
   const now = JSON.stringify([parts.length, all.length, count('err').length, count('running').length]);
+  for (const kind of ['tool-group', 'narrative-process-group']) for (const fold of count(kind)) {
+    const n = fold.lastElementChild.getElementsByClassName('tool-card').length, words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess'), head = fold.firstElementChild;
+    if (head.dataset.lookDone !== words) head.dataset.lookDone = words;
+  }
   if (was?.now === now && ends.every((node, i) => node === was.ends[i])) return;
   const told = parts.filter(part => part.goals && !part.querySelector('.state-error') || planOf(part) || part.matches('.tool-group') && flat([part]).every(planOf)), last = told.at(-1);
   seen.set(main, { now, ends, told: told.length });
@@ -305,7 +327,7 @@ function presentFiles(card, bar, moves, state = {}) {
   const { commands } = state;
   const head = card.querySelector('.turn-summary-head'), body = card.querySelector('.turn-summary-body');
   if (!body) return; // works alone
-  const rows = [...body.querySelectorAll('.turn-summary-file')];
+  const rows = byMention(lastWords(card.closest('.msg-main'))?.textContent, [...body.querySelectorAll('.turn-summary-file')], row => row.dataset.path);
   const made = [], changed = [];
   for (const row of rows) (['create', 'unknown'].includes(row.dataset.op) ? made : changed).push(row);
   const toggle = head.querySelector('.ts-toggle');
@@ -425,6 +447,12 @@ export function releaseMessage(row) {
   settle?.();
 }
 
+function answered(main, moves) {
+  for (const note of main.querySelectorAll('.narrative-question > .is-answer')) {
+    const raw = note.textContent;
+    if (note.said && note.said !== raw) { note.textContent = note.said; moves.later(() => { note.textContent = raw; }); }
+  }
+}
 export function presentMessage(row, interrupted = false, scroll) {
   if (!box || row?.parentElement !== box || dressed.has(row) || !row.matches('.message')) return;
   const main = row.querySelector(':scope > .msg-main');
@@ -435,8 +463,8 @@ export function presentMessage(row, interrupted = false, scroll) {
   dressed.set(row, moves.back);
   if (bar) actions(main, bar, moves);
   if (row.matches('.assistant')) {
-    interrupted ||= Boolean(row.dataset.live || main.querySelector(unfinished));
-    processLine(main, moves, interrupted);
+    interrupted ||= Boolean(row.dataset.live || brokeOff(main));
+    processLine(main, moves, interrupted); answered(main, moves);
     if (!interrupted) leadSentence(main, moves);
     const card = main.querySelector(':scope > .turn-summary');
     if (card) presentFiles(card, bar, moves, operations.get(card));
@@ -478,7 +506,8 @@ export function placeActivity(bar, main, snapshot, view) {
   if (snapshot.phase === 'calling_tool' && step) view.head = t('look.answer.step', { n: step }) + ' ' + view.action;
   bar.title = view.text;
   const clock = bar.querySelector('.ta-parts');
-  clock.dataset.elapsed = formatElapsedMs(snapshot.turnElapsedMs);
+  const seconds = Math.floor(Math.max(0, Number(snapshot.turnElapsedMs) || 0) / 1000);
+  clock.dataset.elapsed = seconds < 60 ? t('look.side.seconds', { seconds }) : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });   // as at the right (js/look-side.js)
 }
 
 export function openAnswer(messages, release) {
@@ -488,7 +517,7 @@ export function openAnswer(messages, release) {
   if (!row?.matches('.assistant:not(.live-turn):not([data-turn-of])')) return false;
   // Earlier prose and steers can precede the final answer. Leave space for the sticky line.
   const main = row.querySelector(':scope > .msg-main');
-  if (!main || main.querySelector(unfinished)) return false;
+  if (!main || brokeOff(main)) return false;
   const words = lastWords(main);
   const line = main?.querySelector('.look-progress');
   const top = box.scrollTop + (words || row).getBoundingClientRect().top - box.getBoundingClientRect().top
@@ -513,9 +542,9 @@ function failureOf(row) {
 const askedIn = row => row?.matches('.user') && row.drawn?.message && !row.drawn.message.steered ? JSON.stringify([row.drawn.message.content, (row.drawn.message.attachments || []).map(one => one?.id || one?.path || one?.name)]) : '';
 // A message that was tried again and failed in the same way stands there once, with its last failure, and how often it was tried.
 export function stackFailures(host) {
-  const rows = [...host.children].filter(row => row.matches('.message')), again = new Set(), tries = new Map(); let last = null;
+  const rows = [...host.children].filter(row => row.matches('.message')), again = new Set(), past = new Set(), tries = new Map(), latest = rows.findLastIndex(row => row.matches('.user')); let last = null;
   rows.forEach((row, i) => {
-    const failure = failureOf(row), asked = failure && askedIn(rows[i - 1]);
+    const failure = failureOf(row), asked = failure && askedIn(rows[i - 1]); if (failure && i < latest) past.add(row);
     if (!asked) { if (!row.matches('.user')) last = null; return; }
     const same = last && last.at === i - 2 && last.failure === failure && last.asked === asked;
     if (same) { again.add(rows[i - 3]); again.add(rows[i - 2]); }
@@ -523,6 +552,7 @@ export function stackFailures(host) {
   });
   for (const row of rows) {
     if (row.classList.contains('look-again') !== again.has(row)) row.classList.toggle('look-again');
+    if (row.classList.contains('look-past') !== past.has(row)) row.classList.toggle('look-past');   // the person has written something since: what went wrong still stands there, what to do about it no longer does
     const times = tries.get(row) || 0, words = times > 1 ? t('error.turn.tries', { n: times }) : ''; let node = row.querySelector('.look-tries');
     if (words && !node) { node = document.createElement('span'); node.className = 'look-tries'; row.querySelector('.error-card-head').append(node); }
     if (!words) node?.remove(); else if (node.textContent !== words) node.textContent = words;
@@ -551,8 +581,7 @@ function signAnswers(host) {
     const words = message && bar && !goesOn ? signOf(message, state.config) : ''; let node = main?.querySelector('.look-sign');
     if (!words) { node?.remove(); return; }
     if (!node) node = el('div', 'look-sign');
-    // Beside the two buttons of the answer; below them where they stand with the files.
-    const seat = bar.parentNode === main ? bar : main; if (node.parentNode !== seat || node.nextSibling) seat.append(node);
+    if (node.parentNode !== bar || node.nextSibling) bar.append(node);   // beside the two buttons of the answer, also where they stand below the files
     if (node.textContent !== words) { node.textContent = words; node.title = words; }
   });
 }
@@ -587,8 +616,8 @@ export function furnishAnswers(moves) {
   moves.later(() => {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
-    for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); for (const node of row.querySelectorAll('.look-tries, .look-sign')) node.remove(); }
-    for (const node of box.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
+    for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again', 'look-past'); for (const node of row.querySelectorAll('.look-tries, .look-sign')) node.remove(); }
+    for (const node of box.querySelectorAll('[data-look-plan], [data-look-done]')) { node.removeAttribute('data-look-plan'); node.removeAttribute('data-look-done'); }
     box = null; seen = new WeakMap(); edges?.disconnect(); edges = null;
   });
 }

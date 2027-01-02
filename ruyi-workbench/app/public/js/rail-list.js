@@ -92,7 +92,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
       return one;
     });
     if (part.kind === 'only') { set(entry.section, 'aria-label', t(WORDS[part.only])); return entry; }
-    write(entry.words, part.kind === 'day' ? t(DAYS[part.day]) : part.kind === 'folder' ? names.get(folderKey(part.folder)) || t('rail.noFolder') : t({ now: 'rail.now', folders: 'rail.folders', away: 'rail.archived' }[part.kind]));
+    write(entry.words, part.kind === 'day' ? t(DAYS[part.day]) : part.kind === 'folder' ? names.get(folderKey(part.folder)) || t('rail.noFolder') : t({ now: 'rail.now', pinned: 'rail.pinnedPart', folders: 'rail.folders', away: 'rail.archived' }[part.kind]));
     write(entry.count, part.kind === 'now' ? String(part.entries.length) : part.kind === 'away' ? String(away.count()) : ''); if (part.kind === 'folder') set(entry.words, 'title', part.folder || '');
     return entry;
   }
@@ -178,7 +178,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
       return dress(unit.nodes[0], row, selected, { kid, two: plan.two.has(id), gone: !of.has(id), task: group.rows.length > 1 || group.threadCount > 1 ? group.title : '' });
     };
     const jobs = new Map(); for (const fact of facts) if (fact.task) { const all = jobs.get(fact.task); if (all) all.push(fact); else jobs.set(fact.task, [fact]); }
-    const button = plan.parts.length && !only && !put ? orderButton() : null; const had = order && globalThis.document?.activeElement === order, seat = plan.parts.find(part => part.kind === 'day' || part.kind === 'folders') || plan.parts[0];
+    const button = plan.parts.length && !only && !put ? orderButton() : null; const had = order && globalThis.document?.activeElement === order, seat = plan.parts.find(part => part.kind === 'day' || part.kind === 'folders') || plan.parts.find(part => part.kind === 'pinned') || plan.parts[0];
     for (const part of plan.parts) {
       const entry = heading(map, { ...part, only }), nodes = [];
       for (const one of part.entries) {

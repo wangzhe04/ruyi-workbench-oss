@@ -256,17 +256,18 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const empty = menu('model').querySelector('input'); key('model', 'ArrowDown', empty); assert.equal(page.document.activeElement.dataset.modelFollow, '1', 'nothing typed: the first line below the field, not the engine above it');
 });
 
-test('the menu of the model: at most twelve things to press; everything else stands behind one line', async () => {
-  const own = await open(); assert.equal(own.say('model'), 'm1');
+test('the menu of the model: all models in one list, at most seven things to press beside it; everything else stands behind one line', async () => {
+  const own = await open({}, {}, { current: { messages: [{ role: 'assistant' }] }, room: () => 10 }); assert.equal(own.say('model'), 'm1');
   own.draw('model');
-  assert.ok(own.buttons() <= 12, `${own.buttons()} buttons`); assert.ok(own.text().length <= 130, `${own.text().length} characters`);
+  const list = own.menu.querySelector('.look-models'), beside = own.buttons() - list.querySelectorAll('button').length;
+  assert.ok(beside <= 7, `${beside} buttons beside the list that scrolls`); assert.ok(own.text().length - list.textContent.length <= 80, `${own.text().length - list.textContent.length} characters`);
   assert.ok(own.text().includes('LowHighMax') && own.text().includes(zh['look.model.usual']));
   own.press('High'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['patch', { threadEffort: 'high' }], ['again']]);
   own.draw('model'); own.press('m2'); assert.deepEqual(own.did.splice(0), [['pick', 'p', 'm2']]);
   own.draw('model'); own.press('整理一下'); assert.deepEqual(own.did.splice(0), [['close'], ['tidy']]);
   own.draw('model'); own.press('这个对话还很宽裕'); assert.deepEqual(own.did.splice(0), [['close'], ['room']]);
-  own.draw('model'); own.press('更多模型和引擎'); assert.deepEqual(own.did.splice(0), [['old', 'model']]);
-  const fresh = await open({}, {}, { current: { messages: [] } }); fresh.draw('model'); assert.ok(fresh.text().includes(zh['look.room.wide']), 'nothing said yet: roomy');
+  own.draw('model'); own.press('更多选项'); assert.deepEqual(own.did.splice(0), [['old', 'model']]);
+  const fresh = await open({}, {}, { current: { messages: [] } }); fresh.draw('model'); assert.ok(!fresh.text().includes(zh['look.room.wide']) && !fresh.text().includes(zh['look.room.tidy']), 'nothing said yet: nothing to tidy up, and no word about it');
   const moved = await open({}, {}, { current: { messages: [{ role: 'user' }, { role: 'assistant' }] } }); moved.draw('model'); assert.ok(moved.text().includes(zh['look.room.unknown']) && !moved.text().includes(zh['look.room.wide']), 'a talk whose use nobody knows, for instance after the model was changed: that is what it says');
   const busy = await open({}, {}, { runs: () => true }); busy.draw('model'); assert.ok(busy.text().includes(zh['look.model.scopeNext']) && !own.text().includes(zh['look.model.scopeNext']), 'while it runs: from the next turn');
   const full = await open({}, {}, { room: () => 71 }); full.draw('model'); assert.ok(full.text().includes(t('ctx.plain.used', { pct: 71 })));
@@ -312,7 +313,7 @@ test('the menu has the levels of this model by their own names, and says which o
   assert.equal(shortName('qwen3-235b-a22b-thinking-2507'), 'qwen3-235b-a22b…ing-2507'); assert.equal(shortName('DeepSeek V3'), 'DeepSeek V3');
 });
 
-test('only the service used recently joins the five suggestions for a shared model ID', async () => {
+test('with more models than one sees at a glance: what was used on top, every other one once below its service, and a field that searches both', async () => {
   const { createQuietChoices } = await page.load('quiet-choices.js');
   const providers = ['p', 'q'].map(id => ({ id, label: id.toUpperCase(), model: 'first' }));
   const choices = createQuietChoices({ state: { config: { ...FRESH, activeProvider: 'p', providers } }, t });
@@ -322,7 +323,11 @@ test('only the service used recently joins the five suggestions for a shared mod
   candidates.push({ id: 'shared', label: 'shared', group: 'q', groupLabel: 'Q' });
   const own = { session: () => ({ id: 's' }), options: () => candidates, usage: () => [{ engine: 'openai', provider: 'q', model: 'shared', turns: 1, lastAt: new Date().toISOString() }], focus() {} };
   choices.menu('model', menu, own);
-  assert.deepEqual(menu.querySelectorAll('[data-model-id="shared"]').map(row => row.dataset.providerId), ['q']);
+  const rows = () => menu.querySelectorAll('[data-model-id]').map(row => row.dataset.providerId + ':' + row.dataset.modelId), heads = () => menu.querySelectorAll('.steward-chip-group').map(node => node.textContent);
+  assert.deepEqual(rows(), ['p:first', 'q:shared', 'p:a', 'p:b', 'p:c', 'p:d', 'p:shared'], 'the one in use and the one used last, by the right service');
+  assert.deepEqual(heads(), [zh['stewardShell.chips.groupRecent'], 'P'], 'a service whose models all stand above has no heading');
+  const field = menu.querySelector('input'); field.value = 'Q sha'; field.oninput(); assert.deepEqual([rows(), heads()], [['q:shared'], ['Q']]);
+  field.value = 'nobody'; field.oninput(); assert.ok(menu.textContent.includes(zh['stewardShell.chips.noMatch'])); field.value = ''; field.oninput(); assert.equal(rows().length, 7);
 });
 
 test('the quiet sentence needs a service only for shared display names', async () => {
@@ -382,7 +387,8 @@ test('a service default stays linked and names containing a comma keep their cas
   const trigger = host.querySelector('[data-chip="model"]'), menu = host.querySelector('[data-kind="model"]');
   assert.ok(trigger.title.includes(label));
   assert.ok(trigger.textContent.includes('Model, XL') && !trigger.textContent.includes(' · '));
-  assert.equal(menu.querySelectorAll('[data-model-id]').length, 5);
+  assert.equal(menu.querySelectorAll('[data-model-id]').length, 100);
+  assert.equal(menu.querySelector('.look-models').querySelectorAll('[data-model-id]').length, 100, 'they scroll; the levels below stay in sight');
   const picked = menu.querySelector('[aria-checked="true"]');
   assert.equal(picked.dataset.modelId, 'm99');
   assert.equal(picked.querySelector('.look-aside').textContent, 'm99');

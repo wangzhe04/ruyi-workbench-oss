@@ -943,6 +943,19 @@ test('a file taken back in the open list or in another window leaves no trace in
   } finally { moves.back(); pane.remove(); }
 });
 
+test('the files of one answer stand in the order in which its words name them; the newest answer comes first', async () => {
+  const { byMention } = await page.load('look-results.js'), names = (words, files) => byMention(words, files.map(name => ({ path: 'C:/R/' + name }))).map(file => file.path.slice(5));
+  assert.deepEqual(names('The report is in `report.md`, the numbers in `all.csv`.', ['merged.csv', 'all.csv', 'report.md']), ['report.md', 'all.csv', 'merged.csv']);
+  assert.deepEqual(names('See new-all.csv.', ['all.csv', 'new-all.csv']), ['new-all.csv', 'all.csv'], 'a name inside a longer one is not meant');
+  assert.deepEqual(names('', ['b.txt', 'a.txt']), ['b.txt', 'a.txt'], 'nothing named: as they were written');
+  const session = { id: 's', cwd: 'C:/R', messages: [{ role: 'assistant', turnSeq: 1, content: 'Done: a.txt' }, { role: 'assistant', turnSeq: 2, content: 'The report is report.md.' }] };
+  const wrote = (name, turnSeq, entrySeq) => ({ path: 'C:/R/' + name, op: 'create', turnSeq, entrySeq, currentBytes: 3 });
+  const written = [wrote('a.txt', 1, 0), wrote('merged.csv', 2, 0), wrote('report.md', 2, 1)], order = ['report.md', 'merged.csv', 'a.txt'];
+  assert.deepEqual(sideFiles(session, [], written).map(row => row.path.slice(5)), order);
+  for (const msg of session.messages) { msg.turnSummary = { turnSeq: msg.turnSeq }; delete msg.turnSeq; }
+  assert.deepEqual(sideFiles(session, [], written).map(row => row.path.slice(5)), order, 'also where only the summary says which turn it was');
+});
+
 test('the old look has no Process to hold a finished task list: its strip stays over the talk', async () => {
   const { createSessionExperienceDomain } = await page.load('session-experience.js');
   const bar = page.add('div', 'stepBar'), sum = page.add('div', 'stepBarSummary', '', bar); page.add('ul', 'stepBarList', '', bar);

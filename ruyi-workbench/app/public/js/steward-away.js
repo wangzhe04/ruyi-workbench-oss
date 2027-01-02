@@ -1,6 +1,7 @@
 'use strict';
 
 import { getLocale } from './i18n.js';
+import { isNextLook } from './look.js';
 import { STEWARD_TOOL_LABEL_KEYS, button, byId, el, stewardReadableContent } from './steward-chips.js';
 import { stewardModelProblem } from './steward-retry-line.js';
 import { threadShownTitle } from './thread-facts.js';
@@ -213,10 +214,12 @@ export function rowsOfPage() {
 export function feedPlace({ feedEl, t }) {
   let atEnd = true, seen = 0;
   let greeted = false;           // they have come, the greeting is in front of them, and nothing has moved since
+  let report = false;            // the greeting says what waits. (The one of the very first visit only introduces him.)
   let left = null;               // where they were when they left. A hidden feed has no place, so it is noted at that moment and used up by the return
   let news = null, mark = '', sign = null;   // the first new row they have not seen; the time of the last one before it
   const rest = () => { const feed = feedEl(); return feed.scrollHeight - feed.scrollTop - feed.clientHeight; };
-  const below = row => row.getBoundingClientRect().top > feedEl().getBoundingClientRect().bottom - 24;
+  // The new look also says so while only a line or two of a longer row are in sight.
+  const below = row => { const { top, bottom } = row.getBoundingClientRect(), edge = feedEl().getBoundingClientRect().bottom; return top > edge - 24 || isNextLook() && top > edge - 64 && bottom > edge + 8; };
   // Under the greeting "at the end" means that all of it is in sight. That ends when the report grows after it was drawn (what waits is read a moment later), and nobody scrolls then.
   const measure = () => { if (greeted) atEnd = rest() < 40; }, grows = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
   function toEnd() {
@@ -238,7 +241,8 @@ export function feedPlace({ feedEl, t }) {
   }
   return {
     toEnd,
-    follow() { if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
+    // Under the greeting nobody has asked for what comes: if it does not fit below the report, the report stays and a word says that there is more (came).
+    follow() { if (greeted && report && isNextLook() && rest() > 0) { atEnd = false; return; } if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
     // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
     resized() { if (greeted) measure(); else toEnd(); },
     scrolled() {
@@ -271,7 +275,7 @@ export function feedPlace({ feedEl, t }) {
       else if (!greeting || [...feed.children].some(row => row.classList.contains('steward-msg-user') && row.dataset.sentAt)) return;   // no greeting, or they have begun to talk
       else if (feed.querySelector('.steward-msg') === greeting) feed.scrollTop = 0;   // above it stands only "earlier talk": that is in sight, too
       else greeting.scrollIntoView({ block: 'start' });
-      greeted = !held || held.place === 0; atEnd = rest() < 40; seen = feed.scrollTop;
+      greeted = !held || held.place === 0; report = Boolean(greeting) && !greeting.querySelector?.('.steward-examples'); atEnd = rest() < 40; seen = feed.scrollTop;
       grows?.disconnect(); if (greeted && greeting) grows?.observe(greeting);
     },
     // Something was added, or all of it was taken away ('' then). since: the time of the last row they had.

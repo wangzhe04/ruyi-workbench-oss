@@ -1300,7 +1300,7 @@ test('the greeting offers to open what waits for the person, then what stopped w
   try {
     const line = { threads: [{ sessionId: 'sess_B', title: 'Budget', state: 'stopped', rounds: 3, failed: 1, said: 'x' }] };
     const text = await greeted('stopped', '2026-12-25T09:00:00.000Z', line, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
-    assert.match(text, /Budget 做了 3 轮、1 轮没做成、现在已停工/); assert.doesNotMatch(text, /没有新事/);
+    assert.match(text, /Budget 做了 3 轮、1 轮没做成、现在停下了/); assert.doesNotMatch(text, /没有新事/);
     assert.ok(page.buttons().includes('打开「Budget」'), 'also when another one was done after it: ' + page.buttons());
     await greeted('stopped', '2026-12-25T07:00:00.000Z', {}, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
     assert.ok(page.buttons().includes('打开「Weekly」'), 'one that stopped before the last visit does not push itself forward');
@@ -1448,7 +1448,7 @@ test('the report names the reason why a task did not run, in both languages', as
 test('the report of a held thread that was cut off: not finished, and why nobody went on with it, in both languages', async context => {
   context.after(() => { words = zh; });
   const { awayReport } = await load('steward-away.js'), text = more => awayReport({ away: { ...AWAY, threads: [{ sessionId: 'sess_T', title: '报价', rounds: 1, failed: 0, said: '', ...more }] }, pending: [] }, { t, open() {} }).textContent;
-  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在已停工、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
+  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在停下了、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
   words = en; assert.match(text({ state: 'stopped', heldCut: true }), /not finished \(you said to leave it alone\)/);
 });
 
@@ -2213,6 +2213,21 @@ test('the pictures of the report come late, then the window gets narrower: the g
   grow(860);                           // a word of his own comes below: the sign at the lower edge tells of it
   place.follow();
   assert.equal(feed.scrollTop, 0);
+});
+
+test('something comes unasked under a greeting that was all in sight: the report stays when both do not fit', async context => {
+  const { feed, place, greeting, grow } = await feedOf(300), root = document.documentElement, look = root.getAttribute('data-look');
+  root.setAttribute('data-look', 'next'); context.after(() => { if (look === null) root.removeAttribute('data-look'); else root.setAttribute('data-look', look); });
+  place.drawn(greeting, null);
+  grow(390); place.follow();
+  assert.equal(feed.scrollTop, 0, 'it fits');
+  grow(410); place.follow();
+  assert.equal(feed.scrollTop, 0, 'a few pixels too high: still the greeting');
+  grow(900); place.follow();
+  assert.equal(feed.scrollTop, 0, 'what waits stays in sight');
+  place.toEnd();                       // they say something
+  grow(1000); place.follow();
+  assert.equal(feed.scrollTop, 600, 'and go along with the answer');
 });
 
 test('whoever is gone before the first visit is drawn finds the greeting in front', async () => {

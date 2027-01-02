@@ -242,14 +242,19 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
 }
 
 
+// Why it was done, in one sentence. Names and numbers of the workshop (the origin of an action, the number of an event, the id of a question) are in the
+// file of the log; the reason is told where the line is opened (decisionDetail).
+const BASIS_ORIGIN = Object.freeze({ 'steward-retry': 'settings.steward.decisions.basisOrigin.retry', 'steward-resume': 'settings.steward.decisions.basisOrigin.resume',
+  'steward-continue': 'settings.steward.decisions.basisOrigin.continue', ui_stop: 'settings.steward.decisions.basisOrigin.stop' });
+const reasonOf = row => { const words = String(row?.basis?.reason || ''); return /^[\w.:-]*$/.test(words) ? '' : words; };   // one bare word (user_stop) is a mark for programs, no reason
 function basisText(row, t) {
   const basis = (row && row.basis) || {};
-  const parts = [];
-  if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox', { seq: String(basis.inboxSeq) }));
-  if (basis.auto === true) parts.push(t('settings.steward.decisions.basisAuto'));
-  if (basis.origin) parts.push(String(basis.origin));
-  if (basis.reason) parts.push(String(basis.reason));
-  if (basis.interventionId) parts.push(String(basis.interventionId));
+  const gaveUp = row?.tool === 'steward_continue_stopped';   // this line says that he does NOT go on: its origin would say the opposite
+  const parts = [], origin = !gaveUp && Object.hasOwn(BASIS_ORIGIN, basis.origin) ? BASIS_ORIGIN[basis.origin] : '';
+  if (origin) parts.push(t(origin));
+  else if (basis.auto === true && !gaveUp) parts.push(t('settings.steward.decisions.basisAuto'));
+  else if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox'));
+  const reason = reasonOf(row); if (reason && !isNextLook()) parts.push(reason);   // today's table has no details beside an undo
   if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
     parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
   }
@@ -947,6 +952,7 @@ export function createStewardSettingsDomain({
       panel.appendChild(group);
     }
     if (!any) panel.appendChild(el('p', 'steward-memory-empty', t('settings.steward.memory.empty')));
+    panel.closest('.steward-settings-group')?.classList.toggle('is-none', !any);   // nothing to export, to clear or to explain (the new look)
   }
 
   async function loadMemory() {
@@ -1071,12 +1077,8 @@ export function createStewardSettingsDomain({
   }
 
   function decisionDetail(row) {
-    const undoRef = (row && row.undoRef) || {};
-    return t('settings.steward.decisions.detail', {
-      tool: String(row.tool || ''),
-      kind: String(undoRef.kind || t('settings.steward.decisions.noUndo')),
-      args: JSON.stringify(row.args || {}),
-    });
+    const detail = t('settings.steward.decisions.detail', { tool: String(row.tool || ''), args: JSON.stringify(row.args || {}) });
+    return [reasonOf(row), detail].filter(Boolean).join(' · ');
   }
 
   function visibleDecisions() {

@@ -96,6 +96,7 @@ const PAYLOAD_FILES = [
   'app/public/js/look-settings-lines.js',
   'app/public/js/look-settings-search.js',
   'app/public/js/look-settings-doors.js',
+  'app/public/js/look-settings-desktop.js',
   'app/public/js/ask-words.js',
   'app/public/js/ask-card.js',
   'app/public/js/ask-seats.js',

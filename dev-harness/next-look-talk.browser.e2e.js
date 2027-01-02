@@ -213,17 +213,19 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
           models: Array.from({ length: 100 }, (_, i) => ({ id: 'entry-' + i, label: name + i })) },
           { id: 'second', label: name + '-second', baseUrl: 'https://second.example', model: 'entry-0', models: [{ id: 'entry-0', label: name + '0' }] }];
         trigger.click();
-        const rows = [...menu.querySelectorAll('[data-model-id]')], short = fits() && rows.length === 5 &&
+        const rows = [...menu.querySelectorAll('[data-model-id]')], short = fits() && rows.length === 101 &&
           rows.every(row => row.title.includes(name) && row.querySelector('.look-option-name').clientWidth > 40);
+        const field = menu.querySelector('input'), list = menu.querySelector('.look-models'), levels = menu.querySelector('.look-levels'), scrolls = list.scrollHeight > list.clientHeight && (!levels || levels.getBoundingClientRect().bottom <= innerHeight) && document.activeElement === field;
+        field.value = 'entry-99'; field.dispatchEvent(new Event('input')); const once = [...list.querySelectorAll('[data-model-id]')].map(row => row.dataset.modelId).join() === 'entry-99';
         menu.querySelector('[data-chip-action="all"]').click();
         const input = menu.querySelector('input'), wide = fits() && document.activeElement === input;
         input.value = 'entry-99'; input.dispatchEvent(new Event('input'));
-        return { short, wide, found: fits() && Boolean(menu.querySelector('[data-model-id="entry-99"]')) && !menu.querySelector('[data-model-id="entry-98"]') };
+        return { short, scrolls, once, wide, found: fits() && Boolean(menu.querySelector('[data-model-id="entry-99"]')) && !menu.querySelector('[data-model-id="entry-98"]') };
       } finally {
         config.providers = before;
         if (!menu.hidden) trigger.click();
       }`);
-    ok(catalog.short && catalog.wide && catalog.found, `D7 English at 375 px, long names and a hundred models remain searchable (${JSON.stringify(catalog)})`);
+    ok(catalog.short && catalog.scrolls && catalog.once && catalog.wide && catalog.found, `D7 English at 375 px, long names and a hundred models remain searchable (${JSON.stringify(catalog)})`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

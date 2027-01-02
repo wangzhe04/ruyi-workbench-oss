@@ -51,7 +51,7 @@ test('The reason of a failure is one line, whatever shape the result has', async
 test('What a step was about is the file, else what it was told, else the folder', async () => {
   const { aboutStep } = await installPage().load('look-steps.js');
   for (const [input, words] of [[{ path: 'D:\\work\\a.csv', query: 'x' }, 'a.csv'], [{ file_path: '/home/me/b.txt' }, 'b.txt'], [{ command: '\ngit status\ngit diff' }, 'git status'], [{ pattern: 'TODO', root: 'D:\\work' }, 'TODO'],
-    [{ root: 'D:\\work\\sales' }, 'sales'], [{ items: [] }, ''], [undefined, '']]) assert.equal(aboutStep(input), words, JSON.stringify(input));
+    [{ root: 'D:\\work\\sales' }, 'sales'], [{ items: [] }, ''], [undefined, ''], [{ path: '.' }, ''], [{ root: '.' }, ''], [{ path: '.', pattern: 'TODO' }, 'TODO']]) assert.equal(aboutStep(input), words, JSON.stringify(input));
 });
 
 test('Rows stay open and keep the keyboard while the others come, change and go', async () => {

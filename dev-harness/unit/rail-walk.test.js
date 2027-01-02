@@ -48,6 +48,21 @@ test('a failure that came with an older part is not counted on top', async () =>
   assert.equal(rail.sums([row({ older: true, state: 'running' })]).run, 1, 'one that runs again counts wherever it came from');
 });
 
+test('before the person has touched the page the list stays at its top, where that is what waits; the thread that is open is not looked for again', async () => {
+  const { createReveal } = await load('rail-rows.js');
+  let scrolled = 0; const asked = [];
+  const pane = { addEventListener() {}, scrollHeight: 2000, clientHeight: 500, parentElement: null, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) };
+  const line = id => ({ dataset: { sessionId: id }, parentElement: pane, getClientRects: () => [1], getBoundingClientRect: () => ({ top: 900, bottom: 930 }), scrollIntoView: () => { scrolled++; } });
+  const host = { parentNode: pane, querySelectorAll: () => [line('old'), line('next')] }, reveal = createReveal({ now: () => 1e6, fresh: () => true });
+  reveal.show(host, 'far', { missing: id => asked.push(id) });
+  reveal.show(host, 'old', { missing: id => asked.push(id) });
+  assert.deepEqual([scrolled, asked], [0, ['far']], 'one that is not in the list yet is still asked for');
+  reveal.show(host, 'old', {});
+  assert.equal(scrolled, 0, 'the next drawing does not make the list jump');
+  reveal.show(host, 'next', {});
+  assert.equal(scrolled, 1, 'the next thread that is opened is shown');
+});
+
 test('a scroll bar that is being drawn is the hand of the person; a mouse that only passes is not', async () => {
   const { createReveal } = await load('rail-rows.js');
   const heard = {}, pane = { addEventListener: (kind, run) => { heard[kind] = run; }, scrollHeight: 2000, clientHeight: 500, parentElement: null, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) };

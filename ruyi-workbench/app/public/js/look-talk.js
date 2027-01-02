@@ -74,6 +74,9 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const folders = $('secondFolderLine'), high = measures(later, ['--look-folders'], [folders?.closest('.chat-pane'), doc.querySelector('.look-rail')]);
   const lines = folders && globalThis.ResizeObserver ? new ResizeObserver(() => high('--look-folders', (folders.offsetHeight && folders.offsetHeight + 8) + 'px')) : null;
   lines?.observe(folders); later(() => lines?.disconnect());
+  // A new task names its folder above, where it is chosen (look-fresh.js); here it would stand a second time.
+  const talkBox = $('messages'), namedAbove = () => folders.classList.toggle('is-above', [...talkBox.children].some(node => node.classList.contains('look-fresh') && node.querySelector('.look-fresh-folder')));
+  if (talkBox && folders) { const pages = new MutationObserver(namedAbove); pages.observe(talkBox, { childList: true }); namedAbove(); later(() => { pages.disconnect(); folders.classList.remove('is-above'); }); }
   const says = input.getAttribute('data-i18n-attr');
   later(() => { input.setAttribute('data-i18n-attr', says); applyTranslations(input); });
   let begun = false, running = false, order = () => {}, room = () => null;

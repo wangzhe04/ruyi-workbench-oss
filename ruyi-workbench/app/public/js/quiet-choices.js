@@ -15,7 +15,7 @@ import { effortForThread, effortName } from './thread-effort.js';
 // Every sentence about the rights was held against the program (07 nativeToolGate, 06i stewardExemptDelegationVerdict, 13l, 05 buildArgs); unit/quiet-choices.test.js asks the program again.
 export const LEVELS = Object.freeze(['plan', 'default', 'acceptEdits', 'auto', 'bypass']);
 const ASKED = Object.freeze(['auto', 'bypass']);      // nobody comes to these two without a question (01e PERMISSION_MODES_REQUIRING_CONFIRM)
-const ROWS = 5;                                       // so many models are in sight; the others stand behind one line
+const ROWS = 5;                                       // up to here it is a short list; with more models there is a field to search, and below these the others by service
 
 // Claude Code is started without a way to ask at 危险的才问 (05 buildArgs): there it judges by itself, and nothing comes to anybody to say yes to. Some sentences are others then.
 const itself = (session, config) => activeCliRoute(resolveEngineRoute(session, config));
@@ -111,6 +111,23 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     menu.append(all);
     if (refused) menu.append(el('p', 'look-note', t('look.think.refused', { level: effortName(row, refused) })));
   }
+  // More models than one sees at a glance: a field to search, what was used on top, all others by service, each of them once. Only the list scrolls; the levels below it stay in sight.
+  function searchable(all, top, rowOf) {
+    const field = el('input', 'steward-chip-search'), list = el('div', 'steward-chip-list look-models'), groups = new Map();
+    field.type = 'search'; field.dataset.chipSearch = 'model'; field.placeholder = t('stewardShell.chips.searchLabel'); field.setAttribute('aria-label', field.placeholder);
+    for (const one of all) { if (!groups.has(one.group)) groups.set(one.group, []); groups.get(one.group).push(one); }
+    const part = (words, rows, grouped) => { if (rows.length) list.append(el('p', 'steward-chip-group', words), ...rows.map(one => rowOf(one, grouped))); };
+    const draw = () => {
+      const words = field.value.trim().toLowerCase().split(/\s+/).filter(Boolean), hit = one => words.every(word => [one.label, one.id, one.groupLabel].join(' ').toLowerCase().includes(word));
+      clear(list);
+      if (!words.length) part(t('stewardShell.chips.groupRecent'), top, false);
+      for (const rows of groups.values()) part(rows[0].groupLabel || t('look.model.title'), rows.filter(one => (words.length ? hit(one) : !top.includes(one))), true);
+      if (!list.children.length) { const none = el('p', 'look-note', t('stewardShell.chips.noMatch')); none.setAttribute('role', 'status'); list.append(none); }
+      list.scrollTop = 0;
+    };
+    field.value = ''; field.oninput = draw; draw();
+    return [field, list];
+  }
   function modelMenu(menu, own) {
     const session = own.session(), route = answering(session);
     const purpose = own.purpose?.(); if (purpose) menu.setAttribute('aria-label', purpose.words); else menu.removeAttribute('aria-label'); menu.append(purpose ? el('h4', 'look-head', purpose.words) : heading('model'));
@@ -123,25 +140,28 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       if (!names.has(name)) names.set(name, []);
       names.get(name).push(one);
     }
-    for (const one of [...all.filter(current), ...all.filter(usual), ...last, ...all]) {
+    const many = all.length > ROWS;   // then only what was really used stands on top, the first of the list follow in their groups
+    for (const one of [...all.filter(current), ...all.filter(usual), ...last, ...(many ? [] : all)]) {
       seen.add(key(one)); if (seen.size === ROWS) break;
     }
     if (!candidates.length) menu.append(el('p', 'look-note', t('stewardShell.chips.noModels')));
-    for (const one of all) {
-      if (!seen.delete(key(one))) continue;
+    const rowOf = (one, grouped = false) => {
       const name = shortName(one.label, 30), same = names.get(name).filter(other => other !== one);
       let detail = '';
       if (same.some(other => other.group === one.group)) detail = same.some(other => other.group !== one.group) ? one.id + ' · ' + one.groupLabel : one.id;
       else if (same.length) detail = providerOf(one.group) ? shortServiceName(enabledServices(chatProviders(config())), providerOf(one.group), text => shortName(text, 18)) : one.groupLabel;
       const local = route.engine === 'openai' && here(providerOf(one.group));
-      const aside = detail ? shortName(detail, 18) : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
+      if (grouped && detail && detail !== one.id) detail = detail.startsWith(one.id + ' · ') ? one.id : '';   // the service is the heading
+      const aside = detail ? shortName(detail, 18) : grouped ? '' : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
       const row = option(name, { on: current(one), aside,
         run: () => current(one) && !purpose ? own.close() : own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
       row.title = [...new Set([one.label, one.id, one.groupLabel, detail].filter(Boolean))].join(' · ');
       row.setAttribute('aria-label', aside && !detail ? row.title + ' · ' + aside : row.title);
-      row.dataset.providerId = one.group; row.dataset.modelId = one.id; menu.append(row);
-    }
-    const more = option(t('look.model.all'), { run: () => {
+      row.dataset.providerId = one.group; row.dataset.modelId = one.id; return row;
+    };
+    const top = all.filter(one => seen.has(key(one)));
+    if (many) menu.append(...searchable(all, top, rowOf)); else menu.append(...top.map(one => rowOf(one)));
+    const more = option(t(many ? 'look.model.more' : 'look.model.all'), { run: () => {
       clear(menu); menu.classList.add('is-all'); if (purpose) menu.append(el('h4', 'look-head', purpose.words)); own.old('model', menu); own.place(menu);
       (menu.querySelector('input') || menu.querySelector('.steward-chip-option'))?.focus();
     } });
@@ -150,8 +170,8 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const used = room(), begun = (state?.currentSession?.messages || []).some(one => one?.role === 'assistant');
     const left = button('look-quiet', used === null && begun ? t('look.room.unknown') : used === null || used < 50 ? t('look.room.wide') : t('ctx.plain.used', { pct: used }), () => { own.close(); showRoom(); }); left.title = t('ctx.plain.hint');
     menu.append(more); appendLevels(menu, own);
-    menu.append(el('hr'), line(left, button('look-act', t('look.room.tidy'), () => { own.close(); tidy(); })));
-    own.focus(menu.querySelector('[aria-checked="true"]') || more);
+    if (begun || used !== null) menu.append(el('hr'), line(left, button('look-act', t('look.room.tidy'), () => { own.close(); tidy(); })));   // before anything was said there is nothing to tidy up
+    own.focus(menu.querySelector('.steward-chip-search') || menu.querySelector('[aria-checked="true"]') || more);
   }
 
   /* what it asks about */

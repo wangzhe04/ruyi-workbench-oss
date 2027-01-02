@@ -70,8 +70,12 @@ function furnish() {
   // What was put away from the list (rail-rows.js says how many, and shows them): the way the sample has it, behind 「更多」.
   add(make('button', 'ghost', { type: 'button', id: 'railArchivedBtn', role: 'menuitem', hidden: '' }), menu, $('threadBatchBtn'));
   let wide = frame.classList.contains('rail-board');
-  const width = new MutationObserver(() => { const now = frame.classList.contains('rail-board'); if (now !== wide) { wide = now; doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); } });
-  width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => width.disconnect());
+  // It takes its new width at once: while it grew, the lines of both sides were broken anew in every picture. (This runs before anything is painted.)
+  const settle = on => { frame.classList.toggle('is-turning', on); }, width = new MutationObserver(() => {
+    const now = frame.classList.contains('rail-board'); if (now === wide) return;
+    wide = now; settle(true); doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); requestAnimationFrame(() => requestAnimationFrame(() => settle(false)));
+  });
+  width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => { width.disconnect(); settle(false); });
 
   /* what stood in the top line */
   const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', 'look-steward-model', { hidden: '' }), make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);

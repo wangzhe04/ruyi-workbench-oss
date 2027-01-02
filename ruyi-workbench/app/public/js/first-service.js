@@ -8,7 +8,8 @@ import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from '.
 const unquote = value => value.trim().replace(/^(["'])(.*)\1$/s, '$2');
 const token = /^(?:(?:sk[-_]|gsk_|hf_|pplx-|r8_|gh[pousr]_|github_pat_|AIza[\w-]{29})[^\s"'<>]+|xai-[a-z\d]{20,}|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
 const modelName = /^[\p{L}\p{N}_.:/@+-]+$/u;
-const keyLike = value => value.split(/[\s/?=&#:"'<>]/).some(part => token.test(part) || /^eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(part));
+const BETWEEN = /[\s/?=&#:"'<>,;|，；、]/;
+const keyLike = value => value.split(BETWEEN).some(part => token.test(part) || /^eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(part));
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
 const labelOf = name => name.trim().toLowerCase().replace(/[\s_-]/g, '').replace(/^(openai|anthropic|deepseek)/, '');
 const labelGroups = {
@@ -25,6 +26,24 @@ function isModelTag(value) {
   if (colon <= 0 || colon === value.length - 1) return false;
   const name = value.slice(0, colon);
   return !knownLabels.has(labelOf(name)) && !headerLabel.test(name);
+}
+
+// 「https://… sk-…」「网址：… 密钥：…」 Address and key are often sent on one line. Such a line is taken apart where its words end, and each part is then read like a line of its own.
+// A label stays with what it names. What is not understood still asks for a look (review), and a word without a label is not put anywhere: on such a line nobody can tell what it is, and it may be a part of a key.
+function apart(line) {
+  const words = line.split(/\s+|[,;|，；、]\s*/).filter(Boolean), named = word => knownLabels.has(labelOf(word.replace(/[=：:]+$/, ''))) || headerLabel.test(word.replace(/[=：:]+$/, ''));
+  const together = words.some(word => /(?:^|[=：:"'])https?:\/\//i.test(word)) || words.every(word => token.test(word));
+  if (words.length < 2 || !together || /^[^=：:]+?\s*[=：:]\s*(?!\/\/)[^\s,;|，；、]+$/.test(line)) return [line];
+  const parts = [];
+  while (words.length) {
+    let part = words.shift();
+    if (/^(?:export|set)$/i.test(part) && words.length) part += ' ' + words.shift();
+    if (!named(part) && words.length && !/[=：:]/.test(part) && named(part + ' ' + words[0])) part += ' ' + words.shift();
+    if (named(part) && words.length) { if (!/[=：:]$/.test(part)) part += /^[=：:]/.test(words[0]) ? words.shift() : ':'; if (/[=：:]$/.test(part) && words.length) part += words.shift(); }
+    if (/(?:^|[=：:]\s*)(?:Bearer|Basic|Token)$/i.test(part) && words.length) part += ' ' + words.shift();
+    parts.push(part);
+  }
+  return parts;
 }
 
 function safeModel(p, id) {
@@ -91,6 +110,7 @@ export function readService(source) {
     if (typeof raw !== 'string' || !raw.trim()) return review();
     const value = unquote(raw);
     if (!value || /[\r\n$<>]|••••/.test(value)) return review();
+    if (key === 'apiKey' && value.split(BETWEEN).filter(part => token.test(part)).length > 1) { fields[key] = ''; return review(); }   // two keys in one: nobody can tell which
     if (Object.hasOwn(fields, key) && fields[key] !== value) { fields[key] = ''; return review(); }
     fields[key] = value;
   }
@@ -127,13 +147,13 @@ export function readService(source) {
   else if (text.startsWith('{')) {
     try { Object.entries(serviceJson(text)).forEach(entry => pair(...entry)); } catch { review(); }
   } else {
-    for (const line of text.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+    for (const [line, alone] of text.split(/\r?\n/).map(s => s.trim()).filter(Boolean).flatMap(one => { const parts = apart(one); return parts.map(part => [part, parts.length === 1]); })) {
       const value = unquote(line), match = line.match(/^(?:export\s+|set\s+)?([^=：:]+?)\s*[=：:]\s*(.+)$/i);
       if (/^https?:\/\//i.test(value)) put('baseUrl', value);
       else if (token.test(value)) put('apiKey', value);
       else if (/^Bearer\s+\S+$/i.test(value)) header('Authorization', value);
       else if (match && !isModelTag(value)) pair(match[1], unquote(match[2]));
-      else if (/[a-z]/i.test(value) && /[.\d-]/.test(value) && safeModel({}, value)) put('model', value);
+      else if (/[a-z]/i.test(value) && /[.\d-]/.test(value) && safeModel({}, value) && alone) put('model', value);
       else review();
     }
   }
