@@ -87,6 +87,8 @@ function fakeEngine(evaluate, character) {
     const mouse = (type, [x, y], more) => fx.cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });
     const checked = () => wait("/检查过了/.test(document.querySelector('.md-status')?.textContent||'')");
     const asked = kind => evaluate(`drag.asked.filter(a=>a.action===${q(kind)})`);
+    // The page asks one question at a time while the hand moves. The last one is about where the hand stands now: no other follows it.
+    const asksNoMore = async () => { for (let i = 0, n = -1, now; i < 50 && n !== (now = (await asked('move')).length); i++) { n = now; await sleep(400); } };
     // Presses, moves in steps and lets go. `held` runs before the button is let go.
     const pull = async (selector, dx, dy, { steps = 8, held, pause = 16, more, back = false } = {}) => {
       const from = await settled(selector);
@@ -154,7 +156,7 @@ function fakeEngine(evaluate, character) {
     // ---- pull a hand: the engine is asked along, the hand is where the pointer is ----------------------------------------------------
     const start = await settled('[data-part=right-hand]');
     let during = null;
-    await pull('[data-part=right-hand]', 90, -110, { steps: 40, held: async () => { await sleep(120); during = { at: await middle('[data-part=right-hand]'), moves: await asked('move'), words: await said(), band: await evaluate("(()=>{const r=document.querySelector('.md-reach'),t=document.querySelector('.ms-track').getBoundingClientRect(),b=r.getBoundingClientRect();return {hidden:r.hidden,from:(b.x-t.x)/t.width*59,to:(b.right-t.x)/t.width*59}})()"), picture: (await shot('drag-hand'), true) }; } });
+    await pull('[data-part=right-hand]', 90, -110, { steps: 40, held: async () => { await asksNoMore(); during = { at: await middle('[data-part=right-hand]'), moves: await asked('move'), words: await said(), band: await evaluate("(()=>{const r=document.querySelector('.md-reach'),t=document.querySelector('.ms-track').getBoundingClientRect(),b=r.getBoundingClientRect();return {hidden:r.hidden,from:(b.x-t.x)/t.width*59,to:(b.right-t.x)/t.width*59}})()"), picture: (await shot('drag-hand'), true) }; } });
     ok(Math.abs(during.at[0] - start[0] - 90) < 2 && Math.abs(during.at[1] - start[1] + 110) < 2, 'the handle is under the pointer ' + JSON.stringify([start, during.at]));
     const span = (during.moves.at(-1).at - during.moves[0].at) / 1000, pace = (during.moves.length - 1) / span;
     ok(during.moves.length >= 5, `the engine is asked along, not only at the end (${during.moves.length} times, ${pace.toFixed(1)} a second with a picture that no graphics card draws)`);
@@ -168,7 +170,8 @@ function fakeEngine(evaluate, character) {
     const words = await said();
     ok(/脚贴着地滑：原来 12 厘米，现在 12 厘米/.test(words) && /关节拧过头：原来最多 0 度，现在最多 0 度/.test(words), 'both numbers stand there, before and after');
     const last = (await asked('check')).at(-1);
-    ok(JSON.stringify(last.drags) === JSON.stringify((await asked('move')).at(-1).drags) && Math.abs((await middle('[data-part=right-hand]'))[1] - during.at[1]) < 2, 'the check asks for the same list, and nothing jumps');
+    const before = (await asked('move')).at(-1), now = await middle('[data-part=right-hand]'), same = JSON.stringify(last.drags) === JSON.stringify(before.drags) && Math.abs(now[1] - during.at[1]) < 2;
+    ok(same, 'the check asks for the same list, and nothing jumps' + (same ? '' : ' ' + JSON.stringify([last.drags, before.drags, now, during.at])));
     ok(await evaluate("[...document.querySelectorAll('.md-panel [hidden]')].length>0 && document.querySelector('.md-list').hidden"), 'one drag needs no list');
 
     // ---- nearer and farther -----------------------------------------------------------------------------------------------------------

@@ -32,6 +32,7 @@ import {
   messageDomKey,
   restoreScrollAnchor,
   turnIsStored, visibleSessionMessageEntries,
+  earlierStep,
   weightedMessageTailStart,
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
@@ -44,7 +45,7 @@ import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
-import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
+import { nothingChosen, openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
 import { isNextLook } from './look.js'; import { NEW_TASK, newTaskOpen, startTask } from './new-task.js';
 import { freshPage, redrawFresh } from './look-fresh.js';
@@ -1660,13 +1661,13 @@ function renderCurrentSession({ fromTop = false, resetWindow = false } = {}) {
   renderStepBar(session && session.todos); // v0.8-S3: show the task-list bar if this session has todos
   renderMissionBar(session && session.mission); // 第26波b: 会话切换时刷新账本进度条(无账本→隐藏)
   loadAutonomyGrants(); // 第27波: 会话切换时拉取活动授权书(无授权→隐藏抽屉)
-  const box = $('messages'), following = !fromTop && followsEnd();
+  const box = $('messages'), following = !fromTop && followsEnd(), unchosen = nothingChosen();
   const anchor = fromTop ? { scrollTop: 0 } : captureScrollAnchor(box, following);
   const previousLive = box.getAttribute('aria-live') || 'polite';
   box.setAttribute('aria-live', 'off'); // static reconciliation must not make a screen reader replay history
   box.setAttribute('aria-busy', 'true');
   const settleLog = () => {
-    presentTranscript(box);
+    presentTranscript(box, unchosen);
     box.setAttribute('aria-busy', 'false');
     queueMicrotask(() => box.setAttribute('aria-live', previousLive === 'off' ? 'polite' : previousLive));
   };
@@ -1740,11 +1741,11 @@ function renderCurrentSession({ fromTop = false, resetWindow = false } = {}) {
     Promise.resolve(restoreMemoryProposalCard(session.id)).catch(() => {});
   }
 }
-// v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals MSG_WINDOW_STEP more
+// v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals up to MSG_WINDOW_STEP more
 // (or all remaining, whichever is smaller) by moving the window cursor up and re-rendering, and shows them from their start.
 function buildLoadEarlierButton(start, history) {
   const wrap = el('div', 'load-earlier-wrap');
-  const step = Math.min(MSG_WINDOW_STEP, start);
+  const step = earlierStep(state.currentSession?.messages, start, MSG_WINDOW_STEP);
   const btn = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
   btn.type = 'button';
   // 回合在跑时也行：重画会留着正在说的那一张（activeRow）。先松开「跟着最新一条」，不然下一个字一到又被拉回底部。

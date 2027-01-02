@@ -8,7 +8,7 @@
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL } from './state.js';
 import { el } from './util.js';
 import { getLocale, t } from './i18n.js';
-import { messageDomKey, messageRenderSignature, sameWords, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
+import { earlierStep, messageDomKey, messageRenderSignature, sameWords, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
 import { carryOver, holdMarked, putChildren } from './turn-row.js';
 import { releaseMessage } from './look-answers.js';
 
@@ -77,7 +77,7 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
     return from === null ? tail : Math.min(from, tail);
   }
   function earlier(start, again) {
-    const step = Math.min(MSG_WINDOW_STEP, start), more = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
+    const step = earlierStep(current.messages, start, MSG_WINDOW_STEP), more = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
     more.type = 'button';
     more.onclick = () => { from = start - step; again(); };
     return more;

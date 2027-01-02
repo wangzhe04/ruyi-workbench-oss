@@ -4100,10 +4100,11 @@ function ensureDesktopMcpWarm(config) {
   return desktopMcpWarmInFlight;
 }
 // 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
-async function awaitDesktopMcpKnown(config) {
+// glance:只是翻看记录的人不等,「没有」也照用上一次的(第一次还没找完才等)。没装桌面组件的电脑上,修前记忆期一过,打开动作记录就要等完一趟。
+async function awaitDesktopMcpKnown(config, { glance = false } = {}) {
   if (!desktopMcpAutodetectWanted(config)) return;
   // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
-  if (bootCliPathProbes && detectDesktopMcp()) return;
+  if (bootCliPathProbes && (detectDesktopMcp() || glance && !desktopMcpCacheMissed)) return;
   await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()

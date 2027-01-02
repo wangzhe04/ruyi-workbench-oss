@@ -1055,9 +1055,11 @@ function desktopAuditEntriesFromResult(res) {
 async function readDesktopAudit(config, limit) {
   const result = { entries: [], available: false };
   try {
-    const bridged = await collectBridgedTools(config);
-    const accEntry = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control');
+    if (!config || config.bridgeExternalToolsToProvider === false) return result;
+    await awaitDesktopMcpKnown(config, { glance: true });
+    const entries = resolveExternalMcpServers(config), accEntry = entries.find(s => s.id === 'ai-computer-control');
     if (!accEntry) return result;                              // no desktop bridge configured
+    const bridged = await collectBridgedTools(config, false, entries);
     const prefix = sanitizeServerId(accEntry.id);
     if (!bridged.route[`${prefix}__audit_tail`]) return result; // bridge live but no audit_tail tool → skip
     const client = mcpClients.get(accEntry.id);

@@ -70,8 +70,10 @@ function lastWords(main) {
   return [...main.querySelectorAll(':scope > .bubble, :scope > .turn-narrative > .bubble')].at(-1);
 }
 
-// Words that somebody has chosen are left as they are. Every question to the selection lays the whole page out, so a pass over a whole thread asks once.
+// Words that somebody has chosen are left as they are. Every question to the selection lays the whole page out, so a pass over a whole thread asks once, and who draws the thread asks
+// before he changes it: afterwards that one question costs a layout of the whole new thread, which the next step throws away.
 let noneChosen = false;
+export const nothingChosen = () => document.getSelection?.()?.isCollapsed === true;
 function leadSentence(main, moves) {
   const answer = lastWords(main);
   const first = answer?.firstElementChild;
@@ -642,11 +644,11 @@ function signAnswers(host) {
   });
 }
 
-export function presentTranscript(messages) {
+export function presentTranscript(messages, unchosen = null) {
   if (!box || box !== messages) return;
   // A thread switch removes the live row before the activity renderer looks up its one shared bar.
   if (runningBar && !box.contains(runningBar)) placeActivity(runningBar, null, {});
-  noneChosen = document.getSelection?.()?.isCollapsed === true;
+  noneChosen = unchosen ?? nothingChosen();
   for (const row of box.children) {
     if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
   }

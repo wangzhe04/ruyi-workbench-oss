@@ -19,16 +19,18 @@ const OVER = '.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), 
 const seen = node => Boolean(node?.isConnected && node.checkVisibility?.({ visibilityProperty: true }));
 
 // The talk is narrower beside him than in the workbench. Who reads in the middle of it stays at the same words; at the end keepEndInView (js/util.js) does it.
+// What comes back holds where the person was last, in which thread.
 function keepPlace(talk, current) {
-  if (!talk || typeof ResizeObserver !== 'function') return;
-  let place = null, wide = 0, resting = 0;
-  talk.addEventListener('scroll', () => { clearTimeout(resting); resting = setTimeout(() => { place = { id: current(), anchor: captureScrollAnchor(talk) }; }, 120); }, { passive: true });
+  const last = { place: null }; if (!talk || typeof ResizeObserver !== 'function') return last;
+  let wide = 0, resting = 0;
+  talk.addEventListener('scroll', () => { clearTimeout(resting); resting = setTimeout(() => { if (talk.clientWidth) last.place = { id: current(), anchor: captureScrollAnchor(talk) }; }, 120); }, { passive: true });
   new ResizeObserver(() => {
     const now = talk.clientWidth, was = wide;
     if (!now || now === was) return;   // 0: out of sight
     wide = now;
-    if (was && isNextLook() && place?.id === current() && place.anchor && !place.anchor.atBottom) restoreScrollAnchor(talk, place.anchor);
+    const { place } = last; if (was && isNextLook() && place?.id === current() && place.anchor && !place.anchor.atBottom) restoreScrollAnchor(talk, place.anchor);
   }).observe(talk);
+  return last;
 }
 
 // attach: files for the message of a thread (app.js uploadFiles through the tray of the drawer). openSession: the workbench shows a thread.
@@ -39,10 +41,23 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   // late: one that took too long and was given up may still come.
   let opener = null, wanted = '', stood = '', under = '', turn = 0, person = false, late = false, drafts = null, closed = () => {}, moved = () => {};
   const open = () => String(state.currentSession?.id || ''), current = () => String(wanted || state.openingThread?.id || open());
-  const veil = on => { const talk = $('messages'); if (talk) talk.style.opacity = on ? '0' : ''; if (!on) doc.querySelector('.look-coming')?.remove(); };   // the thread that the workbench had before was not in sight: it does not flash up
+  // The thread that the workbench had before was not in sight: it does not flash up, and its rows are not laid out for the narrow column only to be thrown away.
+  // When it has to stay after all (the other one cannot be read) the person finds it where he left it.
+  const last = keepPlace(doc && $('messages'), current); let veiled = null;
+  const veil = on => {
+    const talk = $('messages'); if (!on) doc.querySelector('.look-coming')?.remove();
+    if (!talk || on === Boolean(veiled)) return;
+    talk.style.opacity = on ? '0' : '';
+    if (on) veiled = { place: last.place, rows: [...talk.children] };
+    const { place, rows } = veiled; for (const row of rows) row.style.contentVisibility = on ? 'hidden' : '';
+    if (on) return;
+    veiled = null; if (!rows.some(row => row.parentNode === talk) || place?.id !== open()) return;
+    last.place = place; restoreScrollAnchor(talk, place.anchor); talk.dispatchEvent(new Event('scroll'));   // whoever keeps the end in view has taken the folded rows for the end, and the column may be gone before the browser says that it moved
+  };
   const mark = on => {
+    if (!on) { wanted = ''; veil(false); }   // as long as it is in sight: what is out of sight cannot be scrolled
     if (doc.documentElement.hasAttribute(BESIDE_MARK) !== on) doc.documentElement.toggleAttribute(BESIDE_MARK, on);
-    if (!on) { wanted = ''; veil(false); if (isStewardMode()) shell?.classList.remove('tools-open'); }
+    if (!on) { if (isStewardMode()) shell?.classList.remove('tools-open'); }
   };
 
   // Somebody is at the thread: words typed since it came here, a file on its way, or the cursor in a field where something stands or was pressed a moment ago. Neither an old draft nor the
@@ -111,7 +126,6 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   };
   if (!doc || !shell) return drawer;
 
-  keepPlace($('messages'), current);
   const follow = () => { if (!wanted && !state.openingThread) moved(current()); };   // the workbench has gone over to another thread, or has none any more
   for (const name of ['ruyi:thread-shown', 'ruyi:thread-not-created']) doc.addEventListener(name, follow);
   doc.addEventListener('ruyi:thread-gone', () => { const was = isNextLook() && threadBeside(); follow(); if (was && !threadBeside() && (doc.activeElement === doc.body || !seen(doc.activeElement))) $('stewardComposerInput')?.focus({ preventScroll: true }); });
