@@ -32,7 +32,7 @@ const { ok } = t;
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-wf-inspector-', config: { useClaudeCode: true } });   // W1b: three engines for who uses Claude Code
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-wf-inspector-', config: { newLook: false, useClaudeCode: true } });   // W1b: three engines for who uses Claude Code
     // W6b 的夹具：同一个 id 各存一份个人与项目副本（合并库里项目副本遮住个人副本）。先于打开编辑器，编辑器打开时会重读库。
     const shadowWf = { id: 'wf-shadow', title: '遮挡探针', description: '', nodes: [{ id: 's1', task: '占位任务', role: 'rolle-weg' }] };
     // 存的时候项目里还有这个角色,之后它的文件不在了(或正被别的程序占着)。

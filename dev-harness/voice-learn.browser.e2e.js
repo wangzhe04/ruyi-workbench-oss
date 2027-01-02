@@ -46,7 +46,7 @@ const fill = (s, params) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => (params[k] == 
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-voice-learn-', width: 1400, height: 900,
       browserArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
-      config: {
+      config: { newLook: false,
         uiMode: 'pro',
         providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model',
           models: [{ id: 'fake-model', label: 'Fake' }, { id: 'whisper-1', label: 'whisper-1', caps: ['asr'] }] }],

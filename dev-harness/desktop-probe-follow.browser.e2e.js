@@ -33,7 +33,7 @@ const ok = (condition, label) => {
     fs.writeFileSync(path.join(acc, 'src', 'ai_computer_control', 'server.py'), '# synthetic stand-in (128f-3 browser e2e)\n');
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-probe-follow-', width: 1280, height: 860,
-      config: { uiMode: 'pro', desktopMcp: { enabled: true, command: '', args: [], cwd: '', autodetect: true } },
+      config: { newLook: false, uiMode: 'pro', desktopMcp: { enabled: true, command: '', args: [], cwd: '', autodetect: true } },
       serverEnv: { TMP: tmp, TEMP: tmp, AI_COMPUTER_CONTROL_HOME: acc, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY) },
     });
     const zh = await fx.evaluate(`(async () => (await fetch('/locales/zh-CN.json')).json())()`);

@@ -9,7 +9,7 @@ let fx; const ids = {};
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-decisions-ui-', ok, width: 1440,
-      config: { stewardMaxParallelThreads: 8, permissionMode: 'default' },
+      config: { newLook: false, stewardMaxParallelThreads: 8, permissionMode: 'default' },
       provider: ctx => {
         const text = ctx.messages.filter(m => m.role === 'user').map(m => String(m.content)).join('\n');
         if (ctx.answered) { ctx.text('已收到本条决定。'); ctx.stop(); }

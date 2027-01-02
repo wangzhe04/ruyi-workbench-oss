@@ -248,7 +248,7 @@ const workGo = path.join(root, 'work-go');
 const workQuiet = path.join(root, 'work-quiet');
 for (const dir of [home, workSeated, workOther, workSteward, workGo, workQuiet]) fs.mkdirSync(dir, { recursive: true });
 const shotDir = process.env.RUYI_SHOT_DIR && fs.existsSync(process.env.RUYI_SHOT_DIR) ? process.env.RUYI_SHOT_DIR : root;
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',

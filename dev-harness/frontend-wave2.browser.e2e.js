@@ -107,7 +107,7 @@ function fireAndForget(fx, pathname, body) {
     try { await fn(); } catch (error) { t.fail(`${name} 未预期异常：${error && error.stack || error}`); }
   };
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-frontend-wave2-', width: 1280, height: 900, provider: script,
       // 无头浏览器默认报 (hover: none)（走触屏那套常显规则）；本件量的是桌面的悬停行为，所以声明「有鼠标」。触屏那一支用 CDP 触控模拟单测。
       browserArgs: ['--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'],

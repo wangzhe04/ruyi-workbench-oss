@@ -11,7 +11,7 @@ const open = `(() => { document.getElementById('openSettingsBtn').click(); docum
 (async () => {
   try {
     fx = await startBrowserFixture({ ok: t.ok, prefix: 'ruyi-scheduled-playbooks-browser-',
-      config: { schedulerEnabledV1: true, stewardEnabledV1: false, permissionMode: 'acceptEdits' },
+      config: { newLook: false, schedulerEnabledV1: true, stewardEnabledV1: false, permissionMode: 'acceptEdits' },
       serverEnv: { WCW_TEST_NO_NET_ANCHORS: '1' },
       provider: ctx => {
         const message = String(ctx.messages.findLast(row => row.role === 'user')?.content || '');

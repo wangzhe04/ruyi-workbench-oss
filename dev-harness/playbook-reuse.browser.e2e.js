@@ -10,7 +10,7 @@ const selection = '[data-reuse=selection]', editor = '[data-reuse=editor]';
 const selectAccepted = `(() => {const row=[...document.querySelectorAll('.message.assistant')].find(x=>x.querySelector('.msg-content')?.textContent.includes('20.00')||x.textContent.includes('20.00'));const button=[...row.querySelectorAll('.msg-actions button')].find(x=>/存为|Save as/.test(x.textContent));button.click();return true;})()`;
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-playbook-reuse-ui-', ok, width: 1440, config: { permissionMode: 'acceptEdits', stewardPollMs: 120000 },
+    fx = await startBrowserFixture({ prefix: 'ruyi-playbook-reuse-ui-', ok, width: 1440, config: { newLook: false, permissionMode: 'acceptEdits', stewardPollMs: 120000 },
       provider: async ctx => {
         const last = ctx.messages.findLastIndex(m => m.role === 'user'), text = String(ctx.messages[last]?.content || ''), tools = ctx.messages.slice(last + 1).filter(m => m.role === 'tool');
         if (text.includes('产出一个 playbook 的 JSON')) {

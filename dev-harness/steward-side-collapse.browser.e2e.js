@@ -58,7 +58,7 @@ const SIDE = `(() => {
   let fx = null;
   const ids = {};
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-side-collapse-', width: 1440, height: 900,
       prepare: async f => {
         for (const [key, title] of [['a', TITLE_A], ['b', TITLE_B], ['c', TITLE_C]]) {

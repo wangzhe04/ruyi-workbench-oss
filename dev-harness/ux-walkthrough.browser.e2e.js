@@ -56,7 +56,7 @@ function provider(port) {
     model = await provider(port);
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-ux-walk-', width: 1280, height: 900,
-      config: { theme: 'light', permissionMode: 'auto', stewardProviderId: 'fake', stewardModel: 'fake-model',
+      config: { newLook: false, theme: 'light', permissionMode: 'auto', stewardProviderId: 'fake', stewardModel: 'fake-model',
         providers: [{ id: 'other', label: '别家', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + port + '/other', apiKey: 'other-fixture-key', model: 'other-model', models: [{ id: 'other-model', label: 'Other' }] }, { id: 'fake', label: 'DeepSeek', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + port, apiKey: 'browser-fixture-auth-only', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }] },
       prepare: async f => {
         for (const [key, title] of [['a', '甲线程'], ['b', '乙线程'], ['c', '丙线程']]) {

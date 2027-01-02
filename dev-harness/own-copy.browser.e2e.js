@@ -17,7 +17,7 @@ const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t
   let p = null;
   try {
     let repo;
-    p = await startTwoViews({ ok, prefix: 'ruyi-own-copy-', config: { permissionMode: 'auto' },
+    p = await startTwoViews({ ok, prefix: 'ruyi-own-copy-', config: { newLook: false, permissionMode: 'auto' },
       beforeServe(f, saved) {
         repo = path.join(f.root, 'folder-0');
         git(repo, 'init', '-q'); fs.writeFileSync(path.join(repo, 'plan.md'), 'committed'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'a');

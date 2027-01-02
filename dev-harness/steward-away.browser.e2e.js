@@ -56,7 +56,7 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
 
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-steward-away-', ok, config: { theme: 'light', stewardProviderId: 'fake', schedulerEnabledV1: true, desktopMcp: { enabled: false, autodetect: false } }, beforeServe: seed,
+    fx = await startBrowserFixture({ prefix: 'ruyi-steward-away-', ok, config: { newLook: false, theme: 'light', stewardProviderId: 'fake', schedulerEnabledV1: true, desktopMcp: { enabled: false, autodetect: false } }, beforeServe: seed,
       provider: ({ text, stop }) => { text(JSON.stringify({ say: 'Understood, it is stopped.', why: 'x', acts, actions: [] })); stop(); } });
     const zh = words('zh-CN'), en = words('en-US');
     await fx.setLens('steward');

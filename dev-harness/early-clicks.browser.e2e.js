@@ -12,7 +12,7 @@ const t = createRunner('EARLY CLICKS'), { ok } = t;
   let fx;
   try {
     const asked = [];
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-early-', width: 1400, height: 900, config: { stewardEnabledV1: true, stewardThreadBriefV1: false },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-early-', width: 1400, height: 900, config: { newLook: false, stewardEnabledV1: true, stewardThreadBriefV1: false },
       provider: ctx => { const last = ctx.messages.filter(m => m.role === 'user').at(-1); if (ctx.body.tools?.length) asked.push(JSON.stringify(last?.content || '')); ctx.text('Answer.'); ctx.stop(); } });
     const { cdp, evaluate: q, waitForEval: until } = fx;
     const threads = async () => (await request(fx.appPort, 'GET', '/api/sessions', null, fx.token)).json.sessions.map(row => row.id);

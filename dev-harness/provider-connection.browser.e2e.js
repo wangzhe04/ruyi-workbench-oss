@@ -16,7 +16,7 @@ const SHOTS = process.env.RUYI_SHOTS || '';
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-connection-' });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-connection-' });
     const before = fx.exceptions.length;
     const shot = async name => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); const png = await fx.screenshot(); fs.writeFileSync(path.join(SHOTS, name + '.png'), Buffer.isBuffer(png) ? png : Buffer.from(String(png?.data || png), 'base64')); } };
     await fx.evaluate(`(() => { document.getElementById('appGearBtn').click(); document.getElementById('openSettingsBtn').click(); return true; })()`);

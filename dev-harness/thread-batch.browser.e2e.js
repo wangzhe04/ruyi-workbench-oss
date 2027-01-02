@@ -6,7 +6,7 @@ async function main() {
   let fx;
   const ids = {};
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       prefix: 'ruyi-thread-batch-browser-',
       ...(process.env.RUYI_TEST_WORKBENCH_ROOT ? { workbenchRoot: process.env.RUYI_TEST_WORKBENCH_ROOT } : {}),
       async prepare(fixture) {

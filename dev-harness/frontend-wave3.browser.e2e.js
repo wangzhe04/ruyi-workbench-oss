@@ -98,7 +98,7 @@ const TOPBAR_PROBE = `(() => {
     try { await fn(); } catch (error) { t.fail(`${name} 未预期异常：${error && error.stack || error}`); }
   };
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-frontend-wave3-', width: 1280, height: 900, provider: script,
       // 无头浏览器默认报 (hover: none)（走触屏那套常显规则）；本件量桌面行为，声明「有鼠标」。
       browserArgs: ['--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'],

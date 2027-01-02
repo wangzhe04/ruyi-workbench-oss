@@ -23,7 +23,7 @@ const { ok } = t;
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-theme-default-', config: { theme: undefined } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-theme-default-', config: { newLook: false, theme: undefined } });
     const scheme = value => fx.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
     await scheme('light');
     await fx.evaluate(`(() => { try { localStorage.removeItem('wcw.theme'); } catch {} return true; })()`);

@@ -19,7 +19,7 @@ const { ok } = t;
   let fx = null;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-share-', width: 1280, height: 800, waitForTool: 'ai_computer_control__type_text', serverEnv: { WCW_DATA_DIR: ACC, FAKE_SHARING: '1' },
-      config: { theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
+      config: { newLook: false, theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
         desktopMcp: { enabled: true, command: process.execPath, args: [path.join(__dirname, 'lib/fake-desktop-component.js')], cwd: '', autodetect: false } },
       provider: ctx => { if (ctx.body.stream !== false && ctx.messages.at(-1)?.role !== 'tool') ctx.toolCall('ai_computer_control__type_text', {}); else { ctx.text('finished'); ctx.stop(); } } });
     const ev = expr => fx.evaluate(expr), bar = `(() => { const b = document.getElementById('desktopShareBar'); return b && !b.classList.contains('hidden') && b.offsetHeight > 0 ? b.textContent : null; })()`;

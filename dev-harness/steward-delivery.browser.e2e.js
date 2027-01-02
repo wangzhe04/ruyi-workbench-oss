@@ -9,7 +9,7 @@ const t = createRunner('STEWARD DELIVERY BROWSER'); const { ok } = t;
 let fx, sid, fileA, fileB, filePdf, book;
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-delivery-ui-', ok, width: 1440, config: { permissionMode: 'auto' },
+    fx = await startBrowserFixture({ prefix: 'ruyi-delivery-ui-', ok, width: 1440, config: { newLook: false, permissionMode: 'auto' },
       provider: ctx => { ctx.text('第二部分已修改,需要重新核验。'); ctx.stop(); },
       prepare: async fixture => {
         await fixture.request('POST', '/api/steward/visit', {});

@@ -54,7 +54,7 @@ const providerScript = async ctx => {
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-memory-scope-card-', width: 1280, height: 900,
-      config: { permissionMode: 'bypass', stewardEnabledV1: false, memoryRelevanceMaxV1: 5 },
+      config: { newLook: false, permissionMode: 'bypass', stewardEnabledV1: false, memoryRelevanceMaxV1: 5 },
       provider: providerScript,
     });
     const ev = expr => fx.evaluate(expr);
@@ -249,7 +249,7 @@ const providerScript = async ctx => {
     const cjk = value => typeof value === 'string' && /[一-鿿]/.test(value);
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-memory-scope-card-en-', width: 1280, height: 900,
-      config: { permissionMode: 'bypass', stewardEnabledV1: false, memoryRelevanceMaxV1: 5, locale: 'en-US' },
+      config: { newLook: false, permissionMode: 'bypass', stewardEnabledV1: false, memoryRelevanceMaxV1: 5, locale: 'en-US' },
       provider: providerScript,
     });
     const eev = expr => fx.evaluate(expr);

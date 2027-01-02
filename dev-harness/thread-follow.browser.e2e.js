@@ -22,7 +22,7 @@ const { ok } = runner;
   const gates = new Map(), gate = name => { if (!gates.has(name)) { let go; const open = new Promise(done => { go = done; }); gates.set(name, { open, go, reached: false }); } return gates.get(name); };
   const stopAt = async name => { const g = gate(name); g.reached = true; await g.open; };
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-thread-follow-', config: { permissionMode: 'auto' },
+    p = await startTwoViews({ ok, prefix: 'ruyi-thread-follow-', config: { newLook: false, permissionMode: 'auto' },
       // 「逐字-n」:说一句,读一个文件,再说三段;每一段停一下,由测试放行。
       async provider(c) {
         if (JSON.stringify(c.messages).includes('代理的活-12') && !JSON.stringify(c.messages).includes('派个代理')) { await stopAt('代理-12'); c.text('代理做完了。'); c.stop(); return true; }

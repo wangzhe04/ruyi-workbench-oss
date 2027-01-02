@@ -98,7 +98,7 @@ const SNAP = `(() => {
   const ids = {};
   let work = '';
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-shell-redesign-', width: 1440, height: 900,
       prepare: async f => {
         work = String(f.work || '');

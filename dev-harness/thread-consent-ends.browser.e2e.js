@@ -11,7 +11,7 @@ const t = createRunner('THREAD CONSENT ENDS BROWSER'), { ok } = t;
 (async () => {
   let fx = null, work = '', n = 0;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-consent-', config: { permissionMode: 'default', uiMode: 'simple' },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-consent-', config: { newLook: false, permissionMode: 'default', uiMode: 'simple' },
       provider: async ctx => { const said = ctx.messages.filter(m => m.role === 'user' && /记一笔/.test(JSON.stringify(m.content))).length; if ((ctx.body.tools || []).length && n < said) { ctx.toolCall('file_write', { path: path.join(work, `n${++n}.md`), content: '字' }, 'call_' + n); return; } ctx.text('写好了。'); ctx.stop(); },
       prepare: async f => { work = f.work; } });
     const ev = expression => fx.evaluate(expression), written = async i => { for (let k = 0; k < 150; k++) { if (fs.existsSync(path.join(fx.work, `n${i}.md`))) return true; await sleep(100); } return false; };
