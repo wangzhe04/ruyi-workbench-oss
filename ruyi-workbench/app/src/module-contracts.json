@@ -2394,6 +2394,7 @@
         "rememberSessionRows",
         "removeSessionFiles",
         "removeSessionToolImages",
+        "reopenNativeAnswer",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
@@ -19175,6 +19176,7 @@
         "summarySpeakerLabel",
         "summarySpeakerNote",
         "summarySpeakerText",
+        "summaryStewardTaskRule",
         "summaryStopSignal",
         "summaryStoppedResult",
         "summaryTaskEvidenceDirective",
@@ -33738,7 +33740,6 @@
         "stewardCreateThreadSession",
         "stewardDelegationSteps",
         "stewardDeriveThreadCwd",
-        "stewardEnrichInboxRows",
         "stewardErrorDetail",
         "stewardExemptPendingSummary",
         "stewardImplQuickAsk",
@@ -33765,7 +33766,6 @@
         "stewardNotHandedOver",
         "stewardPendingExecutionSummary",
         "stewardPendingRecord",
-        "stewardQuickClose",
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
@@ -33781,7 +33781,6 @@
         "stewardThreadStandsStill",
         "stewardTriggerOf",
         "stewardTurnChanged",
-        "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
         "stewardUserDirected",
@@ -33792,13 +33791,6 @@
         "threadRelationsIndex"
       ],
       "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "ActivityHooks",
-          "kinds": [
-            "read"
-          ]
-        },
         {
           "provider": "00-boot.js",
           "symbol": "dataRoot",
@@ -34046,13 +34038,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "turnEffectsApplied",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
           "kinds": [
             "call"
@@ -34256,13 +34241,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_DELIVERABLE_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_EXCERPT_CHARS",
           "kinds": [
             "read"
@@ -34271,13 +34249,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_INPUT_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_QUICK_ANSWER_CHARS",
           "kinds": [
             "read"
           ]
@@ -34621,13 +34592,6 @@
         {
           "provider": "13-http-router.js",
           "symbol": "sessionSkillRecords",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13aa-steward-delivery.js",
-          "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
           ]
@@ -35090,13 +35054,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardToolCallVerdict",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnAssistantText",
           "kinds": [
             "call"
           ]
@@ -37108,13 +37065,6 @@
         },
         {
           "provider": "13k-steward-threads.js",
-          "symbol": "stewardEnrichInboxRows",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
           "symbol": "stewardImplQuickAsk",
           "kinds": [
             "read"
@@ -37195,13 +37145,6 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardImplThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardQuickClose",
           "kinds": [
             "read"
           ]
@@ -44231,6 +44174,185 @@
         {
           "provider": "13k1-thread-memory.js",
           "symbol": "stewardEntriesForThread",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13k3-steward-inbox-rows.js",
+      "layer": "unclassified",
+      "provides": [
+        "stewardEnrichInboxRows",
+        "stewardQuickClose",
+        "stewardTurnOnlyLooked"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readInterventions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DELIVERABLE_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_QUICK_ANSWER_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_QUICK_KIND",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeBlock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardWatchedThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13aa-steward-delivery.js",
+          "symbol": "stewardProducedFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardQuickClosed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardExemptPendingSummary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardPendingExecutionSummary",
           "kinds": [
             "call"
           ]

@@ -615,7 +615,7 @@
     },
     {
       "file": "13k-steward-threads.js",
-      "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)"
+      "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search(零行为搬家自 13g;收件箱行增强在 13k3)"
     },
     {
       "file": "13l-steward-ops.js",
@@ -692,6 +692,10 @@
     {
       "file": "13k2-thread-memory-sending.js",
       "note": "4.0: what of its memories a thread may still have at the moment something is sent for it: receipts in the place of what a memory tool gave back, the text for a summary, the memories of a helper (called only through ThreadMemoryHooks)"
+    },
+    {
+      "file": "13k3-steward-inbox-rows.js",
+      "note": "What the steward's inbox adds to its rows (the delivery of a turn, the excerpt of a permission) and the closing of a quick question, moved unchanged from 13k; called through StewardHooks by 13i and 13q"
     },
     {
       "file": "13r-event-stream.js",

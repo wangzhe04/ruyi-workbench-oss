@@ -50,6 +50,8 @@ const put = async (id, text, more) => { const { body } = await app.steerSessionC
 // One turn: `starts` are the steps of each program that is started, `during(id)` runs while it works.
 async function turn(starts, during = async () => {}, { session, message = 'Write the report.', end, input } = {}) {
   process.env.PUT_IN_TURN = String(++turns); fs.rmSync(path.join(gate, 'waiting'), { force: true });
+  // A test that plays the same steps twice: what the turn before left at the gate is no signal of this one.
+  for (const step of starts.flat()) for (const name of [step.mark, step.mark && step.mark + '-seen', step.wait]) if (name) fs.rmSync(path.join(gate, name), { force: true });
   return engines.run('claude', { session, message, script: { starts }, end, input, atGate: during });
 }
 const next = (out, message = 'Go on.') => turn([well], undefined, { session: out.session, message });
@@ -80,12 +82,12 @@ const question = { row: { type: 'assistant', message: { id: 'q1', model: 'claude
 ] } } };
 const decision = async id => (await app.__eval('readInterventions')(id)).find(iv => iv.type === 'question');
 const card = out => out.session.messages.flatMap(m => m.segments || []).find(s => s.type === 'question');
-async function answerNative(rest) {
+async function answerNative(rest, by, asks = question) {
   let receipt, pending, saved;
-  const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, question, { mark: 'asked' }, { wait: 'go' }, { has: 2 }, ...rest]], async id => {
+  const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, asks, { mark: 'asked' }, { wait: 'go' }, { has: 2 }, ...rest]], async id => {
     await reached('asked', id);
     const { id: interventionId } = await decision(id);
-    const submit = () => app.__eval('decideIntervention')({ missionId: id, interventionId, source: 'legacy_question', contractRequest: false,
+    const submit = () => app.__eval('decideIntervention')({ missionId: id, interventionId, source: 'legacy_question', contractRequest: false, ...by,
       payload: { action: 'answer', normalizedAnswer: { ok: true, content: 'Which colour?: Blue', answers: [] } } });
     receipt = await submit(); assert.equal((await submit()).status, 409);
     pending = await decision(id); saved = await app.loadSession(id); later(5000);
@@ -122,12 +124,35 @@ test('native question: a request without a response is uncertain even on a clean
   const out = await answerNative([{ did: ['call1'] }, { asks: 1 }, { begins: 'm2' }, { result: 'Finished' }, { ends: 1 }]);
   assert.equal(card(out).status, 'unconfirmed'); assert.deepEqual(rows(out.session), [['Which colour?: Blue', 'maybe']]);
 });
+test('native question: a version that names neither its messages nor its requests: a good end confirms the answer, a crash does not', async () => {
+  const bare = { row: { ...question.row, message: { ...question.row.message, id: undefined } } }, goesOn = { row: { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Blue it is.' }] } } };
+  for (const [rest, end] of [[[{ result: 'Blue it is.' }, { ends: 1 }], 'answered'], [[{ dies: {} }], 'unconfirmed']]) {
+    const out = await answerNative([goesOn, ...rest], undefined, bare);
+    assert.equal(card(out).status, end); assert.deepEqual(rows(out.session), [['Which colour?: Blue', end === 'answered' ? undefined : 'maybe']]);
+  }
+});
 test('native question: a retry that dies during the request is not sent automatically a third time', async () => {
   const out = await answerNative([{ result: 'Finished' }, { ends: 1 }]);
   assert.deepEqual(rows(out.session), [['Which colour?: Blue', true]]);
   const retry = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { dies: {} }]], undefined, { session: out.session, message: 'Go on.' });
   assert.equal(times(prompt(), 'Which colour?: Blue'), 1); assert.deepEqual(rows(retry.session), [['Which colour?: Blue', 'maybe']]);
   await next(retry); assert.doesNotMatch(prompt(), /Which colour\?: Blue/);
+});
+test('native question: an answer of the steward is his word and no source for what the person is said to want', async () => {
+  for (const by of [{ source: 'steward_relay', who: 'steward' }, { source: 'steward', decidedBy: 'steward', who: 'steward' }, undefined]) {
+    const out = await answerNative([{ dies: { says: 'gone' } }], by), turnSeq = out.session.turnSeq;
+    const source = await app.__eval('stewardSourceUserTexts')({ sessionId: out.id, turnSeq });
+    assert.deepEqual(source, by ? ['Write the report.'] : ['Write the report.', 'Which colour?: Blue'], JSON.stringify(by));
+    await next(out); assert.equal(times(prompt(), 'Which colour?: Blue'), 1);
+  }
+});
+test('native question: the turn that read the answer is taken back, and the card does not go on saying that it was answered', async () => {
+  const again = await next(await answerNative([{ dies: { says: 'gone' } }]));
+  assert.equal(card(again).status, 'answered'); assert.equal(card(again).answerSummary, 'Which colour?: Blue');
+  assert.equal((await app.rewindSession(again.id, again.session.turnSeq, { rollbackFiles: false })).ok, true);
+  const back = { id: again.id, session: await app.loadSession(again.id) };
+  assert.deepEqual(rows(back.session), [['Which colour?: Blue', true]]); assert.equal(card(back).status, 'unconfirmed'); assert.equal(card(back).answerSummary, undefined);
+  const once = await next(back); assert.equal(times(prompt(), 'Which colour?: Blue'), 1); assert.equal(card(once).status, 'answered');
 });
 
 test('an inbox retry after the last model request cannot mistake the earlier reply for an answer', async () => {
@@ -222,6 +247,28 @@ test('Ruyi itself is gone while it works: on the disk nobody knows, and the next
   // The same for a message that the next turn brings along: it is not lost with that one either, and if that one never begins, nothing has changed.
   await app.mutateSession(out.id, saved => { saved.messages = onDisk; });
   const third = await turn([[{ has: 1 }, { dies: { says: 'gone' } }]], undefined, { session: await app.loadSession(out.id), message: 'Go on.' }); assert.deepEqual(rows(third.session), [['Use blue.', 'maybe']]);
+});
+
+test('a sentence with a file that was not read goes along with the next message, both of them, once', async () => {
+  const file = { id: 'figures', name: 'figures.csv' }, dir = path.join(app.__eval('paths').uploads, file.id); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, file.name), 'a,b');
+  for (const [steps, as, how] of [[[], true, UNREAD], [[{ did: ['t1'] }, { asks: 1 }, { begins: 'm2' }], 'maybe', MAYBE]]) {
+    const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { calls: ['m1', 't1'] }, { mark: 'here' }, { wait: 'on' }, { has: 2 }, ...steps, { dies: { says: 'gone' } }]], async id => { await reached('here', id); await put(id, 'Use these figures.', { attachments: [file] }); go('on'); });
+    const said = out.session.messages.find(row => row.steered); assert.deepEqual([said.content, said.unheard, said.attachments.map(one => one.name)], ['Use these figures.', as, ['figures.csv']]);
+    const second = await next(out); assert.equal(times(prompt(), how + 'Use these figures.'), 1); assert.match(prompt(), /Use these figures\.[^]*figures\.csv[^]*Go on\./);
+    assert.deepEqual(rows(second.session), [['Use these figures.', undefined]]); await next(second); assert.equal(times(prompt(), UNREAD) + times(prompt(), MAYBE), 0);
+  }
+});
+
+test('the same sentence said twice on purpose counts twice: what was read once and not the second time goes along once more; neither read, both do', async () => {
+  const twice = async steps => turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { calls: ['m1', 't1'] }, { mark: 'first' }, { wait: 'on' }, { has: 2 }, ...steps, { mark: 'second' }, { wait: 'off' }, { has: 3 }, { dies: { says: 'gone' } }]], async id => {
+    await reached('first', id); await put(id, 'One more.'); later(5000); go('on'); await reached('second', id); later(5000); await put(id, 'One more.'); go('off');
+  });
+  const read = [{ did: ['t1'] }, { asks: 1 }, { begins: 'm2' }, { text: ['m2', 'One more, done.'] }, { asks: 1 }, { begins: 'm3' }, { calls: ['m3', 't3'] }];
+  for (const [steps, left] of [[read, [undefined, true]], [[], [true, true]]]) {
+    const out = await twice(steps); assert.equal(gets().length, 2); assert.deepEqual(rows(out.session), left.map(as => ['One more.', as]));
+    const second = await next(out); assert.equal(times(prompt(), UNREAD + 'One more.'), left.filter(Boolean).length); assert.deepEqual(rows(second.session), [['One more.', undefined], ['One more.', undefined]]);
+    await next(second); assert.equal(times(prompt(), UNREAD), 0);
+  }
 });
 
 test('a read only folder: what is put in before the check has answered was never written. If nothing comes of the turn it stands as not delivered; a program that is started again gets it after the message', async () => {

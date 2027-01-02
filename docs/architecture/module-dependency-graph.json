@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 214,
-    "providedSymbols": 6706,
-    "requiredSymbols": 6939,
-    "edges": 1558,
+    "modules": 215,
+    "providedSymbols": 6708,
+    "requiredSymbols": 6955,
+    "edges": 1564,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2470,6 +2470,7 @@
         "rememberSessionRows",
         "removeSessionFiles",
         "removeSessionToolImages",
+        "reopenNativeAnswer",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
@@ -19435,6 +19436,7 @@
         "summarySpeakerLabel",
         "summarySpeakerNote",
         "summarySpeakerText",
+        "summaryStewardTaskRule",
         "summaryStopSignal",
         "summaryStoppedResult",
         "summaryTaskEvidenceDirective",
@@ -34042,7 +34044,7 @@
       "file": "13k-steward-threads.js",
       "order": 153,
       "layer": "transport",
-      "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
+      "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search(零行为搬家自 13g;收件箱行增强在 13k3)",
       "provides": [
         "STEWARD_LAUNCH_META",
         "STEWARD_MEDIATED_PERMISSION_WAIT_MS",
@@ -34056,7 +34058,6 @@
         "stewardCreateThreadSession",
         "stewardDelegationSteps",
         "stewardDeriveThreadCwd",
-        "stewardEnrichInboxRows",
         "stewardErrorDetail",
         "stewardExemptPendingSummary",
         "stewardImplQuickAsk",
@@ -34083,7 +34084,6 @@
         "stewardNotHandedOver",
         "stewardPendingExecutionSummary",
         "stewardPendingRecord",
-        "stewardQuickClose",
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
@@ -34099,7 +34099,6 @@
         "stewardThreadStandsStill",
         "stewardTriggerOf",
         "stewardTurnChanged",
-        "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
         "stewardUserDirected",
@@ -34110,13 +34109,6 @@
         "threadRelationsIndex"
       ],
       "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "ActivityHooks",
-          "kinds": [
-            "read"
-          ]
-        },
         {
           "provider": "00-boot.js",
           "symbol": "dataRoot",
@@ -34364,13 +34356,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "turnEffectsApplied",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
           "kinds": [
             "call"
@@ -34574,13 +34559,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_DELIVERABLE_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_EXCERPT_CHARS",
           "kinds": [
             "read"
@@ -34589,13 +34567,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_INPUT_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_QUICK_ANSWER_CHARS",
           "kinds": [
             "read"
           ]
@@ -34939,13 +34910,6 @@
         {
           "provider": "13-http-router.js",
           "symbol": "sessionSkillRecords",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13aa-steward-delivery.js",
-          "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
           ]
@@ -35408,13 +35372,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardToolCallVerdict",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnAssistantText",
           "kinds": [
             "call"
           ]
@@ -37430,13 +37387,6 @@
         },
         {
           "provider": "13k-steward-threads.js",
-          "symbol": "stewardEnrichInboxRows",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
           "symbol": "stewardImplQuickAsk",
           "kinds": [
             "read"
@@ -37517,13 +37467,6 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardImplThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardQuickClose",
           "kinds": [
             "read"
           ]
@@ -44594,8 +44537,189 @@
       ]
     },
     {
-      "file": "13r-event-stream.js",
+      "file": "13k3-steward-inbox-rows.js",
       "order": 173,
+      "layer": "unclassified",
+      "note": "What the steward's inbox adds to its rows (the delivery of a turn, the excerpt of a permission) and the closing of a quick question, moved unchanged from 13k; called through StewardHooks by 13i and 13q",
+      "provides": [
+        "stewardEnrichInboxRows",
+        "stewardQuickClose",
+        "stewardTurnOnlyLooked"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readInterventions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DELIVERABLE_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_QUICK_ANSWER_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_QUICK_KIND",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeBlock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardWatchedThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13aa-steward-delivery.js",
+          "symbol": "stewardProducedFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardQuickClosed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardExemptPendingSummary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardPendingExecutionSummary",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13r-event-stream.js",
+      "order": 174,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -44817,7 +44941,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 174,
+      "order": 175,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -45401,7 +45525,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 175,
+      "order": 176,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -46063,7 +46187,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 176,
+      "order": 177,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -46515,7 +46639,7 @@
     },
     {
       "file": "13bx-kimi-leftovers.js",
-      "order": 177,
+      "order": 178,
       "layer": "unclassified",
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks",
       "provides": [
@@ -46694,7 +46818,7 @@
     },
     {
       "file": "13cc-claude-code-use.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges",
       "provides": [
@@ -47029,7 +47153,7 @@
     },
     {
       "file": "13bv-provider-check.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -47209,7 +47333,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)",
       "provides": [
@@ -47493,7 +47617,7 @@
     },
     {
       "file": "13bz-computer-awake.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges",
       "provides": [
@@ -47658,7 +47782,7 @@
     },
     {
       "file": "13ca-second-folder.js",
-      "order": 182,
+      "order": 183,
       "layer": "unclassified",
       "note": "3.4 (plan 171), a list since 4.0: the route of the page for the additional folders of a thread (03ab): the person picks them in the folder window of Windows, makes one read only, takes it away",
       "provides": [
@@ -47873,7 +47997,7 @@
     },
     {
       "file": "13cb-motion-drag.js",
-      "order": 183,
+      "order": 184,
       "layer": "unclassified",
       "note": "Dragging a hand, a foot or the hips of a motion on its page: one small helper with the solvers of the Motion Engine (resources/motion/drag-standin.py, a stand-in), and [Keep] over the ordinary tools of the engine; the person acts, no model path; fills RuyiHyperLink.drag",
       "provides": [
@@ -48075,7 +48199,7 @@
     },
     {
       "file": "13cc-turn-pictures.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json).",
       "provides": [
@@ -48273,7 +48397,7 @@
     },
     {
       "file": "13cd-thread-seen.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen",
       "provides": [
@@ -48410,7 +48534,7 @@
     },
     {
       "file": "13ce-service-states.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "4.0: how each model service did the last time it was asked, for its line in the settings; fills ServiceStateHooks",
       "provides": [
@@ -48477,7 +48601,7 @@
     },
     {
       "file": "13cg-thread-archive.js",
-      "order": 187,
+      "order": 188,
       "layer": "unclassified",
       "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive",
       "provides": [
@@ -48778,7 +48902,7 @@
     },
     {
       "file": "13ce-live-talk.js",
-      "order": 188,
+      "order": 189,
       "layer": "unclassified",
       "note": "4.0: live talk: what the open microphone hears goes to a speech component of this computer only; to whom a sentence was said (a rule, the thread in view, the steward's model) before anything enters a thread; stop lets go of mouse and keyboard; fills LiveTalkHooks (00-boot), no incoming edges",
       "provides": [
@@ -48971,7 +49095,7 @@
     },
     {
       "file": "13cf-talk-line.js",
-      "order": 189,
+      "order": 190,
       "layer": "unclassified",
       "note": "4.0: live talk with a service that answers at once (off until one is chosen): the line between the page and the service, five tools and none of them does the work, progress from the record only, no way to say yes; fills LiveTalkHooks, no incoming edges",
       "provides": [],
@@ -49106,7 +49230,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 190,
+      "order": 191,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -49428,7 +49552,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 191,
+      "order": 192,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -49734,7 +49858,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 192,
+      "order": 193,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -50376,7 +50500,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 193,
+      "order": 194,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -50710,7 +50834,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 194,
+      "order": 195,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -51351,7 +51475,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 195,
+      "order": 196,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -51376,7 +51500,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 196,
+      "order": 197,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -51608,7 +51732,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 197,
+      "order": 198,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -51847,7 +51971,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 198,
+      "order": 199,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -51865,7 +51989,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 199,
+      "order": 200,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51883,7 +52007,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 200,
+      "order": 201,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51901,7 +52025,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 201,
+      "order": 202,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51919,7 +52043,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 202,
+      "order": 203,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -52147,7 +52271,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 203,
+      "order": 204,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -52165,7 +52289,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 204,
+      "order": 205,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -52175,7 +52299,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 205,
+      "order": 206,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -52200,7 +52324,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 206,
+      "order": 207,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -52225,7 +52349,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 207,
+      "order": 208,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -52250,7 +52374,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 208,
+      "order": 209,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -52282,7 +52406,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 209,
+      "order": 210,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -52588,7 +52712,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 210,
+      "order": 211,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -52760,7 +52884,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 211,
+      "order": 212,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -52893,7 +53017,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 212,
+      "order": 213,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -53037,7 +53161,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 213,
+      "order": 214,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -70555,7 +70679,6 @@
       "to": "13k-steward-threads.js",
       "symbols": [
         "prepareModelThreadBatch",
-        "stewardEnrichInboxRows",
         "stewardImplQuickAsk",
         "stewardImplThreadBatchProposal",
         "stewardImplThreadContinue",
@@ -70568,7 +70691,6 @@
         "stewardImplThreadWorkspace",
         "stewardImplThreadsRelated",
         "stewardImplThreadsSearch",
-        "stewardQuickClose",
         "stewardUnattendedByModel",
         "stewardUserDirected",
         "threadRelatedThreads",
@@ -71283,7 +71405,6 @@
       "from": "13k-steward-threads.js",
       "to": "00-boot.js",
       "symbols": [
-        "ActivityHooks",
         "DesktopHandsHooks",
         "SessionFullTextHooks",
         "WorkDataMaintenanceHooks",
@@ -71354,7 +71475,6 @@
         "sessionMetaIsSteward",
         "sessionMissionId",
         "sessionTextPrefix",
-        "turnEffectsApplied",
         "updateSessionMeta",
         "withMissionContainerLock",
         "writeMissionContainer"
@@ -71445,10 +71565,8 @@
       "symbols": [
         "STEWARD_ANSWER_BASIS",
         "STEWARD_BRIEF_LIMITS",
-        "STEWARD_DELIVERABLE_CHARS",
         "STEWARD_EXEMPT_EXCERPT_CHARS",
         "STEWARD_EXEMPT_INPUT_CHARS",
-        "STEWARD_QUICK_ANSWER_CHARS",
         "STEWARD_QUICK_KIND",
         "STEWARD_QUICK_QUESTION_CHARS",
         "STEWARD_SESSION_ID",
@@ -71535,14 +71653,6 @@
       "to": "13-http-router.js",
       "symbols": [
         "sessionSkillRecords"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13k-steward-threads.js",
-      "to": "13aa-steward-delivery.js",
-      "symbols": [
-        "stewardProducedFiles"
       ],
       "direction": "backward"
     },
@@ -71644,7 +71754,6 @@
         "stewardToolCallLine",
         "stewardToolCallText",
         "stewardToolCallVerdict",
-        "stewardTurnAssistantText",
         "stewardTurnKeyOf",
         "stewardTurnQuotaTake",
         "stewardTurnTaintedBy",
@@ -72015,6 +72124,79 @@
       "to": "13k1-thread-memory.js",
       "symbols": [
         "stewardEntriesForThread"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "ActivityHooks",
+        "nowIso"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readConfig",
+        "safeSessionId"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "loadSession",
+        "readInterventions",
+        "turnEffectsApplied",
+        "updateSessionMeta"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_DELIVERABLE_CHARS",
+        "STEWARD_QUICK_ANSWER_CHARS",
+        "STEWARD_QUICK_KIND",
+        "StewardHooks",
+        "stewardRightsLevel",
+        "stewardSanitizeBlock",
+        "stewardSanitizeText",
+        "stewardWatchedThread"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "13aa-steward-delivery.js",
+      "symbols": [
+        "stewardProducedFiles"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardLastAssistantText",
+        "stewardQuickClosed",
+        "stewardRawKind",
+        "stewardReadSessionHead",
+        "stewardTurnAssistantText"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k3-steward-inbox-rows.js",
+      "to": "13k-steward-threads.js",
+      "symbols": [
+        "stewardExemptPendingSummary",
+        "stewardPendingExecutionSummary"
       ],
       "direction": "backward"
     },

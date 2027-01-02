@@ -714,14 +714,12 @@ Object.assign(StewardHooks, {
   memoryWrite: stewardToolHandler('steward_memory_write', stewardImplMemoryWrite),
   memoryVeto: stewardToolHandler('steward_memory_veto', stewardImplMemoryVeto),
   memorySearch: stewardToolHandler('steward_memory_search', stewardImplMemorySearch),
-  // 116-2e:设置族两个 + 内容管理三个(工具数 84 -> 89),外加两个基础设施键(收件箱行增强与速查收工,
-  // 消费者分别是 13i 的轮询器与 13h 的回合收尾 —— 它们都只看 StewardHooks,不认识 13g)。
+  // 116-2e:设置族两个 + 内容管理三个(工具数 84 -> 89)。收件箱行增强与速查收工两个键由 13k3 自己登记。
   configGet: stewardToolHandler('steward_config_get', stewardImplConfigGet),
   configSet: stewardToolHandler('steward_config_set', stewardImplConfigSet),
   playbookDraft: stewardToolHandler('steward_playbook_draft', stewardImplPlaybookDraft),
   skillToggle: stewardToolHandler('steward_skill_toggle', stewardImplSkillToggle),
   quickAsk: stewardToolHandler('steward_quick_ask', stewardImplQuickAsk),
-  runsElsewhere: stewardRunsElsewhere, enrichInboxRows: stewardEnrichInboxRows,
-  quickClose: stewardQuickClose,
+  runsElsewhere: stewardRunsElsewhere,
   quickClosed: stewardQuickClosed,
 });

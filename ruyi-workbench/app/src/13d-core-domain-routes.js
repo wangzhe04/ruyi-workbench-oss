@@ -1624,10 +1624,10 @@ function permissionAgreedBy(command, source) {
   if (source === 'permission_mode_change') return 'mode';
   return command.consent === 'thread' ? 'thread' : 'card';
 }
-function deliverQuestionDecision(entry, answer) {
+function deliverQuestionDecision(entry, answer, source) {
   entry.commandApplying = true;
   clearTimeout(entry.timer);
-  const accepted = entry.deliver(answer, { skipInterventionSettle: true, preserveRegistry: true });
+  const accepted = entry.deliver(answer, { skipInterventionSettle: true, preserveRegistry: true, bySteward: source === 'steward' || source === 'steward_relay' });
   if (entry.pendingDelivery) return entry.pendingDelivery.then(() => ({ ok: true, delivered: false, pendingDelivery: true }));
   return { ok: accepted !== false, delivered: accepted !== false, reason: accepted === false ? 'delivery_failed' : '' };
 }
@@ -1845,7 +1845,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
-    if (type === 'question') return deliverQuestionDecision(runtimeEntry, normalizedAnswer);
+    if (type === 'question') return deliverQuestionDecision(runtimeEntry, normalizedAnswer, source);
     if (type === 'plan') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
