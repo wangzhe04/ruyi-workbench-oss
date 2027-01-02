@@ -59,7 +59,7 @@ ThreadHooks.branch = async function branch(req, res) {
 };
 async function threadFolderBranch(cwd) {
   const from = normalizeCwd(cwd || ''), net = /^[\\/]{2}/;
-  if (!from || net.test(cwd) || net.test(from)) return '';   // a share that sleeps would hold the answer for half a minute; elsewhere than on Windows its name would be read as a file below the folder Ruyi was started in
+  if (!from || net.test(from) || typeof cwd === 'string' && cwd.startsWith('\\\\')) return '';   // a share that sleeps would hold the answer for half a minute; elsewhere than on Windows its name would be read as a file below the folder Ruyi was started in
   try {
     const top = await threadFolderGitTop(from); if (!top) return '';
     const mark = path.join(top, '.git'), text = async file => { const open = await fsp.open(file, 'r'); try { const some = Buffer.alloc(4096); return some.toString('utf8', 0, (await open.read(some, 0, 4096, 0)).bytesRead); } finally { await open.close(); } };

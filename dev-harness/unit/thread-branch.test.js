@@ -16,8 +16,8 @@ test('the branch is read from the files of git: also below the top, in a linked 
   assert.equal(await app.threadFolderBranch(folder('loose', { '.git/HEAD': '0123456789abcdef0123456789abcdef01234567\n' })), '0123456');
 });
 test('no git, a broken one, a folder that is gone or lies on the net: no branch and no error', async () => {
-  const cases = [folder('plain'), folder('empty', { '.git/HEAD': '' }), folder('lost', { '.git': 'gitdir: ' + path.join(root, 'nowhere') }), folder('net', { '.git': 'gitdir: \\\\host\\share\\x' }), path.join(root, 'gone'), '\\\\host\\share', '', null];
-  for (const cwd of cases) assert.equal(await app.threadFolderBranch(cwd), '', String(cwd));
+  const cases = [{ toString: null }, folder('plain'), folder('empty', { '.git/HEAD': '' }), folder('lost', { '.git': 'gitdir: ' + path.join(root, 'nowhere') }), folder('net', { '.git': 'gitdir: \\\\host\\share\\x' }), path.join(root, 'gone'), '\\\\host\\share', '', null];
+  for (const cwd of cases) assert.equal(await app.threadFolderBranch(cwd), '', JSON.stringify(cwd));
   assert.equal(await app.threadFolderBranch(folder('reftable', { '.git/HEAD': 'ref: refs/heads/.invalid\n' })), '', 'git keeps its names elsewhere');
   assert.equal(await app.threadFolderBranch(folder('signs', { '.git/HEAD': 'ref: refs/heads/a\u202eb\u0007c\n' + 'x'.repeat(9000) })), 'abc', 'no sign that turns the words around');
 });

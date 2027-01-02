@@ -111,11 +111,13 @@ test('not found the last time: who looks at the record does not wait for the nex
   const script = app.__eval('(() => { const before = desktopMcpConsoleScript; desktopMcpConsoleScript = () => null; return before; })()');
   const forget = age => app.__eval(`(() => { for (const row of desktopPythonCache.values()) ${age}; fs.rmSync(desktopPythonDiskCachePath(), { force: true }); })()`);
   try {
-    probe.answer = ''; forget('{ row.at = 0; row.value = null; }'); await known(config);
+    probe.open(); probe.answer = ''; forget('{ row.at = 0; row.value = null; }'); await known(config);
     assert.equal(app.__eval('detectDesktopMcp')(), null);
     forget('row.at -= DESKTOP_PYTHON_MISS_CACHE_MS'); probe.hold(); probe.answer = 'full';
+    const calls = probe.calls;
     const record = await meanwhile(app.__eval('collectAudit')(config, { limit: 5 }), 'the record waits for the search');
     assert.deepEqual([record.ok, record.sources.desktop, probe.done], [true, 'unavailable', false]);
+    assert.equal(probe.calls, calls + 1, 'the look itself has started the next search');
     const turn = known(config).then(() => probe.done);
     probe.open();
     assert.equal(await turn, true, 'what was installed meanwhile is not called missing once more');
