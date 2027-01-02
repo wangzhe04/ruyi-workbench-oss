@@ -194,6 +194,35 @@ test('a second press that is seen before the end of the first one counts as a pr
   stops.length = 0; put({ at: at + 9 }); hands.status(); assert.ok(await until(() => stops.length)); assert.ok(await until(() => file()?.kept && file().at === at + 9));
 });
 
+test('the key is pressed after a takeover, and a scanner has the file of that in use: the turns end at once, and the file follows', async () => {
+  const BESIDE = path.join(DIR, 'hands-stopped-key.json'), beside = row => fs.writeFileSync(BESIDE, JSON.stringify({ why: 'key', key: KEY, at: seconds(), pid: process.pid, ...row }));
+  const rename = fs.promises.rename, readFile = fs.promises.readFile; let held = false, unreadable = false;
+  const inUse = () => Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+  fs.promises.rename = async (from, to) => { if (held && String(to) === FILE) throw inUse(); return rename.call(fs.promises, from, to); };
+  fs.promises.readFile = async (name, ...rest) => { if (unreadable && String(name) === FILE) throw inUse(); return readFile.call(fs.promises, name, ...rest); };
+  try {
+    for (const nobodyReads of [false, true]) {
+      put({ why: 'person', kept: true, at: seconds() - 1 }); hands.status(); turn(); says(click());
+      await sleep(1000); assert.deepEqual([hands.status().stopped.why, stops.length], ['person', 0], 'a takeover ends no turn');
+      held = true; unreadable = nobodyReads; const at = performance.now(); beside();
+      assert.ok(await until(() => stops.length, 3000), 'the turn is ended'); assert.ok(performance.now() - at < 2000, Math.round(performance.now() - at) + ' ms');
+      assert.equal(page.at(-1).stopped.why, 'key', 'and the page says that it was the key'); assert.equal(file().why, 'person', 'although the file does not say so yet');
+      held = unreadable = false; refusals = 0;
+      assert.ok(await until(() => file()?.why === 'key' && file().kept, 4000), 'the file says it as soon as it can');
+      await hands.resume(); assert.deepEqual([hands.status().stopped, fs.existsSync(FILE), fs.existsSync(BESIDE)], [null, false, false], 'the button takes both away');
+      await sleep(110); turnSettlers.clear(); stops.length = 0;
+    }
+    // What is left over from an earlier stop says nothing: not to a later takeover, and not without a stop.
+    beside({ at: seconds() - 60 }); put({ why: 'person', kept: true }); hands.status(); turn(); says(click()); await sleep(1600);
+    assert.deepEqual([hands.status().stopped.why, stops.length], ['person', 0]); await hands.resume();
+    beside(); hands.status(); await sleep(1600); assert.deepEqual([hands.status().stopped, stops.length], [null, 0]);
+    // Allowed a moment ago, and the file beside could not be deleted: also while nobody can read the other one.
+    const at = seconds(); beside({ at }); fs.writeFileSync(CHOICE, JSON.stringify({ allowed: at })); put({ why: 'person', at: at - 1 }); unreadable = true; refusals = 1e9;
+    turn(); says(click()); await sleep(1600); assert.deepEqual([hands.status().stopped, stops.length], [null, 0], 'it does not stop anything again');
+    unreadable = false; refusals = 0; fs.rmSync(FILE, { force: true });
+  } finally { fs.promises.rename = rename; fs.promises.readFile = readFile; fs.rmSync(BESIDE, { force: true }); }
+});
+
 test('a spoken stop holds locally before any wait, without a synchronous write or rename', async () => {
   turn(); await call({ ok: true }); page.length = 0;
   const moved = fs.renameSync, write = fs.writeFileSync, sync = [];

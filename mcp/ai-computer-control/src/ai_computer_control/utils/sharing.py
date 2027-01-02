@@ -53,7 +53,7 @@ from contextvars import ContextVar
 from ctypes import wintypes as w
 
 from ai_computer_control.utils import front, screens
-from ai_computer_control.utils.hands import ACTS, HANDED_S, HANDS, NotYours, ticks
+from ai_computer_control.utils.hands import _NONE, ACTS, HANDED_S, HANDS, NotYours, ticks
 
 USED_S = 300.0              # a window that the person has used so shortly ago is still theirs
 AWAY_S = 60.0               # without any input for so long, nobody may be at the computer, and the time of USED_S stands still
@@ -79,6 +79,7 @@ _WIN, _ALT, _TAB, _ESC, _CTRL = (0x5B, 0x5C), (0x12, 0xA4, 0xA5), 0x09, 0x1B, (0
 
 _ASK = ("Do not look for another way. Say in plain words what you want to do there, and: 请在页面上点一下「交给如意」. Only that press hands it over; a yes in words does not. Until then "
         "do what needs nothing of theirs.")
+_RULES = ("sharing", "presenting", "sharing_watch")      # in hands.json
 _SAYS = {
     "window": "This window is the person's{why}, and they have not handed it to Ruyi. Nothing was done. " + _ASK,
     "desktop": "This needs the person's mouse, keyboard or desktop, and they have not handed them to Ruyi. Nothing was done. " + _ASK,
@@ -244,8 +245,7 @@ class Sharing:
         self._settled = set()                   # windows that were moved to it once
         self._wanted, self._by = (False, False, False), None      # what the settings say, and which process has written them
         self._runs = float("-inf"), True        # whether that one still runs, and when that was asked
-        self._row, self._unread = {}, None      # hands-given.json as it was last read, and since when it cannot be read
-        self._stamps = None
+        self._rows, self._row = (None, None, None), {}      # the three files as they were last read, and hands-given.json of them
         self.gifts = {}                         # window -> what stands about it in hands-given.json
         self.desktop = None                     # the time of day at which the whole desktop was handed over
         self._began = self._forgotten = None    # when this process saw that first, and the one that has ended by itself since
@@ -284,32 +284,21 @@ class Sharing:
         return self._windows
 
     # ── What the person has said ──────────────────────────────────────────────────────────────────────────────────────
-    def refresh(self):
-        """Reads the files when they have changed. Called before each act, and from the thread that glances. False: nothing here has a say."""
-        stamps = []
-        for name in ("hands.json", "hands-given.json", "hands-back.json"):
-            try:
-                found = os.stat(self.hands._path(name))
-                stamps.append((found.st_mtime_ns, found.st_size, found.st_ino))
-            except OSError:
-                stamps.append(None)
-        if stamps == self._stamps:
+    def refresh(self, **how):
+        """Reads the files when they have changed. Called before each act, and from the thread that glances. False: nothing here has a say. Raises NotYours when one of them has
+        changed and cannot be read: without it nobody knows that."""
+        rows = [self.hands.rules("hands.json", **how)]      # it may wait, so before the lock
+        if any(rows[0].get(name) is True for name in _RULES):
+            rows += [self.hands.rules(name, **how) for name in ("hands-given.json", "hands-back.json")]
+        rows += [_NONE] * (3 - len(rows))      # without a rule nobody asks for them, and a broken one keeps nobody from anything
+        if all(one is other for one, other in zip(rows, self._rows)):
             return self._hold()
         with self._lock:
-            chosen, given, self._stamps = self.hands._read("hands.json"), self.hands._read("hands-given.json"), stamps
-            if chosen != {}:      # {}: somebody has the file for a moment. What it said last holds, and the next look asks again
-                self._wanted = tuple(bool(chosen) and chosen.get(name) is True for name in ("sharing", "presenting", "sharing_watch"))
-                self._by = (int(chosen["by"]), _number(chosen.get("by_since"))) if chosen and _number(chosen.get("by")) else None
-                self._runs = float("-inf"), True
-            if given == {} and stamps[1]:
-                self._unread = self._unread or ticks()
-                given = self._row if ticks() - self._unread < 2 else {}
-            else:
-                self._unread = None
-            if self._unread or chosen == {}:
-                self._stamps = None
-            self._row = given or {}
-            self._understand(self.hands._read("hands-back.json"))
+            self._rows = chosen, self._row, back = rows
+            self._wanted = tuple(chosen.get(name) is True for name in _RULES)
+            self._by = (int(chosen["by"]), _number(chosen.get("by_since"))) if _number(chosen.get("by")) else None
+            self._runs = float("-inf"), True
+            self._understand(back)
         self._hold()
         if (self.on or self.presenting or self.watching) and not self._thread:
             if ticks() - self._glanced > USED_S / 10:      # nobody has looked for a while: what was known then says nothing about now
@@ -940,7 +929,11 @@ class Sharing:
         while True:
             time.sleep(GLANCE_S)
             try:
-                if not self.refresh() and not self.watching:
+                try:
+                    rule = self.refresh(wait=0)
+                except NotYours:      # somebody has one of them in use: what was known holds for looking on, and whoever acts asks for himself
+                    rule = True
+                if not rule and not self.watching:
                     with self._lock:
                         self._thread = None
                     return
