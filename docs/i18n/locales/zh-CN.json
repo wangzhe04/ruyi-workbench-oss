@@ -8989,6 +8989,7 @@
   "error.code.secondFolderLimit": "这条线程已有 200 个附加文件夹。",
   "error.code.secondFolderMissing": "这条线程没有这个文件夹。",
   "error.code.secondFolderChanged": "线程或权限已变，请重新选择。",
+  "error.code.secondFolderExpired": "加的文件夹没有留住。请再加一次，然后发送。",
   "secondFolder.menu": "添加文件夹…",
   "secondFolder.edit": "「{{name}}」可以改。",
   "secondFolder.read": "「{{name}}」只看。",

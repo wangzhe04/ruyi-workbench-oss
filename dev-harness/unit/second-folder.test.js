@@ -487,7 +487,7 @@ test('the picker alone supplies paths, and only a fresh unchosen thread takes it
   assert.equal(pending.status, 200); assert.ok(pending.draft); assert.equal(pending.cwd, first);
   assert.deepEqual(pending.folders.map(row => row.path), [second, third]); assert.equal(pending.refused[0].code, 'drive');
   const send = (draft, more = {}) => task({ cwd: first, task: { draft, permissionMode: 'plan', ...more } }, '/api/sessions');
-  assert.equal((await send('missing')).status, 409);
+  const lost = await send('missing'); assert.deepEqual([lost.status, lost.error.code, lost.error.params.expired], [409, 'second_folder.expired', true]);
   assert.equal((await send(pending.draft, { permissionMode: 'bypass' })).status, 409);
   const away = path.join(root, 'away'); fs.renameSync(second, away);
   try { assert.equal((await send(pending.draft)).status, 409); } finally { fs.renameSync(away, second); }

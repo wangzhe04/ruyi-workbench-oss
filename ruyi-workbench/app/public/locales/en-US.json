@@ -8989,6 +8989,7 @@
   "error.code.secondFolderLimit": "This thread already has 200 additional folders.",
   "error.code.secondFolderMissing": "This folder is no longer on the thread.",
   "error.code.secondFolderChanged": "The thread or permissions changed. Choose again.",
+  "error.code.secondFolderExpired": "The added folders were not kept. Add them again, then send.",
   "secondFolder.menu": "Add folders…",
   "secondFolder.edit": "You can edit files in “{{name}}”.",
   "secondFolder.read": "“{{name}}” is read only.",

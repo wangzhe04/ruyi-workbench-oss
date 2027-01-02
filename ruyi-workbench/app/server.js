@@ -139478,7 +139478,7 @@ function folderDraft(key) {
 }
 ThreadHooks.claimFolders = async function claimFolders(key, open) {
   const entry = folderDraft(key);
-  if (!entry) throw apiFailure('second_folder.changed', { expired: true }, 'Choose the folders again', 409);
+  if (!entry) throw apiFailure('second_folder.expired', { expired: true }, 'Choose the folders again', 409);
   entry.busy = true;
   try {
     const result = await open(async session => {
@@ -139506,7 +139506,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
   const draft = !id && req.method === 'POST' && typeof body?.draft === 'string';
   if (!id && !draft) return send(res, apiSessionIdInvalid());
   const pending = draft && await pendingFolderHead(body);
-  if (draft && !pending) return send(res, apiFailure('second_folder.changed', { expired: true }, 'Choose the folders again', 409));
+  if (draft && !pending) return send(res, apiFailure('second_folder.expired', { expired: true }, 'Choose the folders again', 409));
   const thread = async () => { if (draft) return pending; const head = await readSessionHeadResilient(id); return head && head.id === id && head.kind !== 'steward' && id !== STEWARD_SESSION_ID && !sessionSaveIsTombstoned(head) ? head : null; };
   let head = await thread();
   if (!head) return send(res, apiSessionNotFound());
