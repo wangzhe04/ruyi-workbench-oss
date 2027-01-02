@@ -30,6 +30,27 @@ test('Chinese and English labels, bare lines, JSON and a full messages endpoint'
   assert.equal(draft.connection.exact, true);
 });
 
+test('address and key on one line, as they are sent in a chat', () => {
+  for (const source of [`${address} ${key}`, `${key} ${address}`, `${address}, ${key}`, `${address}\t${key}`, `网址：${address} 密钥：${key}`, `网址: ${address}，密钥: ${key}`,
+    `Base URL: ${address} API Key: ${key}`, `API 地址 ${address} 密钥 ${key}`, `export OPENAI_BASE_URL=${address}; export OPENAI_API_KEY=${key}`]) {
+    const { issue, draft } = readService(source);
+    assert.deepEqual([issue, draft.baseUrl, draft.apiKey], ['', address, key], source);
+  }
+  assert.equal(readService(`${address} Authorization: Bearer ${key}`).draft.connection.auth, 'bearer');
+  const named = readService(`${address}，模型：deepseek-chat，密钥：${key}`); assert.deepEqual([named.issue, named.draft.model], ['', 'deepseek-chat']);
+  const bare = readService(`${address} deepseek-chat ${key}`); assert.deepEqual([bare.issue, bare.draft.model, bare.draft.apiKey], ['review', '', key], 'a word without a label is put nowhere and asks for a look');
+  for (const source of [`${address}?token=header,abc-12345678`, `export OPENAI_BASE_URL = ${address} OPENAI_API_KEY = demo-12345`, `${address} my key is abc-12345678`]) assert.equal(readService(source).draft.model, '', source);
+  assert.equal(readService(`hello ${address} ${key}`).issue, 'review', 'a word that is not understood asks for a look');
+  assert.equal(readService(`${address} https://other.example/v1 ${key}`).issue, 'address', 'two addresses are none');
+  for (const two of [`${address} ${key} sk-another-one`, `${address},${key} sk-another-one`, `${address}\n${key},sk-another-one`, `${address}\n${key};sk-another-one`]) {
+    const { issue, draft } = readService(two); assert.ok(issue, two); assert.deepEqual([draft.baseUrl, draft.apiKey], [address, ''], 'two keys are none, and none of them is in the address: ' + two);
+  }
+  for (const two of [`${address}\nAPI Key: ${key};sk-another-one`, `${address}\nAuthorization: Bearer ${key},sk-another-one`]) { const { issue, draft } = readService(two); assert.ok(issue, two); assert.equal(draft.apiKey, '', two); }
+  for (const inside of [JSON.stringify({ baseUrl: `${address},${key}`, api_key: 'sk-another-one' }), `curl ${address},${key} -H "Authorization: Bearer sk-another-one"`]) { const { issue, draft } = readService(inside); assert.ok(issue, inside); assert.ok(!draft.baseUrl.includes(key), 'no key in the address: ' + inside); }
+  for (const two of [`${address};https://other.example/v1 ${key}`, `网址：${address},https://other.example/v1 ${key}`]) assert.equal(readService(two).issue, 'address', two);
+  const close = readService(`${address},${key}`); assert.deepEqual([close.issue, close.draft.baseUrl, close.draft.apiKey], ['', address, key], 'also without a space between them');
+});
+
 test('curl is data. Query values and headers stay secret, unknown options require review', () => {
   const source = 'curl -X POST "' + address + '/chat/completions?api-version=2024&token=opaque" \\\n' +
     ' -H "api-key: ' + key + '" -H "X-Department: east" -H "X-Gateway-Token: another" ' +
