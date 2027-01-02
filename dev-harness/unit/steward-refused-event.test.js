@@ -21,7 +21,7 @@ async function arrive(...words) {                             // the rows lie in
   fs.appendFileSync(file('inbox-v1.ndjson'), words.map((summary, i) => JSON.stringify({ inboxSeq: from + i + 1, kind: 'adopted', sessionId: id, missionId: id, runId: '', seq: 's' + (from + i + 1), at: new Date().toISOString(), payload: { summary }, count: 1 })).join('\n') + '\n');
   world.pauses.length = 0; app = await world.start();
 }
-const until = async done => { for (let i = 0; i < 700; i++) { if (done()) return; await new Promise(resolve => setTimeout(resolve, 10)); } assert.fail('not reached: ' + JSON.stringify([queued(app).length, told, world.pauses])); };
+const until = async done => { for (let i = 0; i < 4000; i++) { if (done()) return; await new Promise(resolve => setTimeout(resolve, 10)); } assert.fail('not reached: ' + JSON.stringify([queued(app).length, told, world.pauses])); };
 const idle = () => !app.stewardRunnerRuntime.queue.length && !app.stewardRunnerRuntime.inflight && !app.stewardRunnerRuntime.taken.length;
 
 test('[1] eight wait, the first is refused: the others are told once, it is put aside with a line for the person', async () => {

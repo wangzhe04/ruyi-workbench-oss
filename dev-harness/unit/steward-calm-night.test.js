@@ -77,7 +77,7 @@ test('[2] a look that somebody asked for is answered; one that comes once a day 
 test('[3] asked for while the look of half past waits or is at work: that one is answered, and nothing is looked at twice for nobody', async () => {
   const task = await made('正看着的巡检'); let free; const slow = new Promise(resolve => { free = resolve; });
   play = async () => { await slow; return answer({ say: '说完了。', why: '你问的' }); };
-  const talking = said('慢慢说'); assert.ok(await until(() => heard.length === 1)); const looking = due(task); await until(() => app.schedulerRuntime.inFlightTaskIds.has(task.id));
+  const talking = said('慢慢说'); assert.ok(await until(() => heard.length === 1)); const looking = due(task); assert.ok(await until(() => task.state.inFlightRunId), 'the look is begun, and stands in line behind the talk');
   const again = await app.StewardHooks.scheduleRunNow({ id: task.id }, attended()); assert.equal(again.error, 'steward.busy'); assert.match(again.message, /告诉他/);
   free(); await talking; obeys(); assert.equal(await looking, 'succeeded');
   assert.match(spoken(), /他在等/); assert.equal((await last()).say, '三条都停着，没有要你管的。'); assert.equal(heard.length, 2);
@@ -171,7 +171,7 @@ test('[5b] a thread to be left alone asks him something and Ruyi is killed: in t
 test('[6] calm looks, a start in between, the person comes back: the count goes on, the report names no trouble, and earlier talk holds only what was said', async () => {
   const task = await made('过夜的巡检'), { id } = task; play = () => answer({ say: '晚安。', why: '你说的' }); await said('我走了'); obeys();
   for (let i = 0; i < 2; i++) await due(task);
-  await world.quiet(app); app = await world.start(); await app.schedulerLoad(); await due(app.schedulerRuntime.tasks.find(row => row.id === id)); await due(app.schedulerRuntime.tasks.find(row => row.id === id));
+  await world.quiet(app); app = await world.start(); assert.ok(world.queued(app).length, 'threads that ended earlier are waiting to be told'); await world.late(app); await app.schedulerLoad(); await due(app.schedulerRuntime.tasks.find(row => row.id === id)); await due(app.schedulerRuntime.tasks.find(row => row.id === id));
   assert.equal(quietOf((await talk()).providerHistory.at(-2)), 4, 'one line over the start');
   const cut = await talk(); cut.messages.push({ role: 'assistant', content: JSON.stringify(SILENT), createdAt: new Date().toISOString() }); await app.saveSession(cut);   // he spoke just when it was written: no stamp
   const left = new Date(Date.now() - 9 * 3600000).toISOString(); await app.stewardVisit({}); app.stewardSeen.lastActivityAt = left;

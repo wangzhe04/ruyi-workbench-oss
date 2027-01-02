@@ -28,8 +28,11 @@ process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
 // Every start looks for the command line programs of the person by starting them. On a computer that has them this takes over a second each time.
 process.env.PATH = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin:/bin';
 // A program that crashed here leaves its long timers behind (the watch over a turn, for one). They do nothing, but they would keep the test open.
-const { setTimeout: startTimer } = globalThis;
-globalThis.setTimeout = Object.defineProperties((fn, ms, ...rest) => { if (world.fast && ms >= 1000 && /stewardScheduleInboxDrain/.test(new Error().stack)) { world.pauses.push(ms); ms = 1; } const timer = startTimer(fn, ms, ...rest); if (ms >= 1000) timer.unref(); return timer; }, Object.getOwnPropertyDescriptors(startTimer));
+// The pause of the inbox (five seconds, one when a thread waits for an answer) rings for nobody: on a busy computer a test is still at work when it is over, and the steward would
+// tell of threads of earlier tests in the middle of it. fast: a test that is about the pauses themselves.
+const { setTimeout: startTimer } = globalThis, ofInbox = ms => ms >= 1000 && /\bstewardScheduleInboxDrain \(/.test(new Error().stack.split('\n')[3] || '');
+let ring = null;
+globalThis.setTimeout = Object.defineProperties((fn, ms, ...rest) => { if (ofInbox(ms)) { if (world.fast) { world.pauses.push(ms); ms = 1; } else ring = fn = () => {}; } const timer = startTimer(fn, ms, ...rest); if (ms >= 1000) timer.unref(); return timer; }, Object.getOwnPropertyDescriptors(startTimer));
 const file = name => path.join(HOME, 'steward', name);
 const json = name => JSON.parse(fs.readFileSync(file(name), 'utf8'));
 const inbox = () => { try { return fs.readFileSync(file('inbox-v1.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
@@ -82,6 +85,8 @@ world.logged = async (app, kind) => {
 };
 // A start while it runs is one more look at everything - unless a look is under way just then (400 ms after a hand-over): that one may have begun too early.
 world.look = async app => { while (app.stewardRuntime.ticking) await new Promise(resolve => startTimer(resolve, 5)); return app.startStewardInbox(world.config); };
+// A computer so busy that the five seconds of the inbox are over before the test goes on: what waits there is the test's to handle, and nobody else's.
+world.late = async app => { ring(); await world.quiet(app); };
 world.queued = app => app.stewardRunnerRuntime.queue.map(row => ({ kind: row.kind, session: row.sessionId, seq: Number(row.inboxSeq) || 0 }));
 world.handle = async (app, only = () => true) => {
   const rt = app.stewardRunnerRuntime; clearTimeout(rt.debounceTimer); rt.debounceTimer = null;
