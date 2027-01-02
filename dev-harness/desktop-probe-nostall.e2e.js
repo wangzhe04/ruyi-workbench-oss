@@ -58,7 +58,7 @@ const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(
   const port = await getFreePort();
   const child = cp.spawn(process.execPath, ['-r', path.join(__dirname, 'lib', 'sync-spawn-spy.js'), path.join(APP, 'server.js'), 'serve', '--port', String(port)], {
     cwd: APP, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    env: { ...bare, PATH: PLAIN_PATH, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME, TMP, TEMP: TMP,
+    env: { ...bare, PATH: PLAIN_PATH, TMPDIR: TMP, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME, TMP, TEMP: TMP,
       AI_COMPUTER_CONTROL_HOME: ACC, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY), RUYI_SPAWN_SPY_LOG: LOG,
       // 哪个 Python 行,由件说了算:先是谁都不行,后来 PYTHON 指的那一个行(它其实是 Node:真起组件时马上就退,不占时间)。
       PYTHON: process.execPath, RUYI_SPAWN_SPY_PYTHON: 'none' },
@@ -96,8 +96,8 @@ const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(
     ok(probes.length > 0 && Math.max(...perCandidate.values()) === 1, `N2 几个请求共用一趟查找(${JSON.stringify([...perCandidate.values()])})`);
 
     const tell = message => new Promise(resolve => { child.once('message', resolve); child.send(message); });
-    const forgotten = async () => {
-      await tell({ advanceMs: 11 * 60000 });
+    const forgotten = async python => {
+      await tell({ advanceMs: 11 * 60000, python });
       for (const name of fs.readdirSync(TMP)) if (name.startsWith('ruyi-desktop-python')) fs.rmSync(path.join(TMP, name));
       const later = [];
       for (const url of ['/api/audit', '/api/agent-roles', '/api/mcp/connectors']) later.push(await call('GET', url));
@@ -106,9 +106,10 @@ const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(
     const listed = answer => JSON.parse(answer.text).connectors.some(c => c.id === 'ai-computer-control' && c.commandOrUrl);
     // 墙钟上界豁免:界取测试口延时的一半 —— 重新等一趟至少要 DELAY
     const inTime = later => later.every(a => a.status === 200 && a.ms < DELAY / 2), times = later => later.map(a => a.ms + 'ms').join(' ');
-    const none = await forgotten();
-    ok(inTime(none) && !listed(none[2]), `N3 上一次没找到:记忆期过了照样不等(${times(none)})`);
-    await tell({ python: process.execPath });
+    ok(!listed(await call('GET', '/api/mcp/connectors')), 'N3 第一趟谁都不行:清单里没有桌面组件');
+    // 从这里起有一个行了。后台那一趟要过 DELAY 才问到它;这三个请求不等它。
+    const none = await forgotten(process.execPath);
+    ok(inTime(none), `N3 上一次没找到:记忆期过了照样不等(${times(none)})`);
     let found = false;
     for (let i = 0; i < 300 && !found; i++) { found = listed(await call('GET', '/api/mcp/connectors')); if (!found) await sleep(100); }
     ok(found, 'N3 后台那一趟找到了就换上');
