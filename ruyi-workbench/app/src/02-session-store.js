@@ -5071,12 +5071,12 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
-  let headEffort, headPlace, headMemory, progress;
+  let headEffort, headPlace, headMemory, headRound, progress;
   let ownMemory = opts?.threadMemory === true ? structuredClone(cleanThreadMemory(session)) : null;
   const buildHeadPayload = () => {
     sessionStampPlace(session); headPlace = sessionPlaceNotes.get(id);
     const head = { ...session };
-    headEffort = head.threadEffort; headMemory = JSON.stringify(THREAD_MEMORY_FIELDS.map(key => head[key]));
+    headRound = Number(head.turnSeq) || 0; headEffort = head.threadEffort; headMemory = JSON.stringify(THREAD_MEMORY_FIELDS.map(key => head[key]));
     const recentUserRequest = sessionRecentUserRequest(session);
     if (recentUserRequest) head.recentUserRequest = recentUserRequest;
     else delete head.recentUserRequest;
@@ -5219,7 +5219,7 @@ async function saveSession(session, opts) {
     }
     await writeSessionHead(id, payload); progressWritten(id, progress, session);   // 当场就说,不等下面的清理:头已经是新的了
     if (ownMemory) threadMemoryStored.set(id, memory);
-    sessionRoundHighWater.set(id, Math.max(Number(session.turnSeq) || 0, sessionRoundHighWater.get(id) || 0));
+    sessionRoundHighWater.set(id, Math.max(headRound, sessionRoundHighWater.get(id) || 0));   // what was written: the next round may have begun on this copy, and the file would count as an older one
     if (!restored && opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
     if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.

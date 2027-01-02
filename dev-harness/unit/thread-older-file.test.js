@@ -144,6 +144,19 @@ test('a round that is just being written is no older file either', async () => {
   await settle(); assert.equal(mark(), 4); assert.equal(words(id)[1], 'r1,r1!,r2,r2!,r3,r3!,r4');
 });
 
+test('a round that begins while the words before it are still being written is no older file: the live choices stay', async () => {
+  const id = await thread(2), chat = await api.loadSession(id), settlers = api.__eval('turnSettlers'), gate = Promise.withResolvers(), watch = api.__eval('stewardWatchOf');
+  const real = api.__eval('writeSessionHead'), set = api.__eval('(work => { writeSessionHead = work; })');
+  settlers.set(id, { promise: gate.promise });
+  try {
+    await meta(id, { stewardWatch: true }); assert.equal(head(id).stewardWatch, undefined, 'the head hears of it after the round');
+    set(async (...all) => { chat.turnSeq = 3; return real(...all); });      // the number that the next save will carry
+    try { await api.saveSession(chat); } finally { set(real); }
+    await api.loadSession(id); assert.equal(watch(head(id)), true, 'the file is the one that was written last');
+  } finally { settlers.delete(id); gate.resolve(); await api.__eval('sessionMetaDeferChains').get(id); }
+  assert.equal(head(id).stewardWatch, true);
+});
+
 test('a copy in memory that is older than the file still takes nothing back', async () => {
   const id = await thread(2), stale = await api.loadSession(id); stale.messages[0].content = 'r1 heard'; await round(id, 'r3'); stale.pinned = true; await api.saveSession(stale);
   const all = 'r1,r1!,r2,r2!,r3,r3!'; assert.deepEqual([words(id), head(id).turnSeq, head(id).pinned], [[all + ',r1 heard', all], 3, true]);
