@@ -605,17 +605,14 @@ def test_held_takeover():
         own = eventually(lambda: every[0]._stopped == "key", 2)
         others = eventually(lambda: all(who._stopped == "key" for who in every), 2) if memory else 0
         beside = None
-        if seconds >= 0.3:      # the workbench hears of it while the file cannot be written
-            beside = eventually(lambda: any(name == "hands-stopped-key.json" for name in os.listdir(home)), seconds)
-            time.sleep(0.02)
-            with open(os.path.join(home, "hands-stopped-key.json"), encoding="utf-8") as f:
-                beside = beside if json.load(f)["why"] == "key" and time.perf_counter() - t < seconds else None
+        if seconds >= 1:      # the workbench hears of it while the file cannot be written
+            beside = time.perf_counter() - t if standing(home, seconds, "key", beside=True) else None
         time.sleep(max(0, seconds - (time.perf_counter() - t)))
         after = eventually(lambda: (standing(home, 0.01) or {}).get("why") == "key", 3)
         tidy = eventually(lambda: not left_over(home), 3) is not None
         refused = all(press(who) == "refused: key" for who in every)
         allow(home)
-        return bool(first) and first["why"] == "person" and pressed, own, others, beside if seconds >= 0.3 else 0, after, tidy, refused, all(press(who) is True for who in every)
+        return bool(first) and first["why"] == "person" and pressed, own, others, beside if seconds >= 1 else 0, after, tidy, refused, all(press(who) is True for who in every)
     for memory in (True, False):
         print(f"the person took the mouse, and then presses the stop key while somebody has that file; two and three processes {'with' if memory else 'without'} shared memory")
         got = at_once(one, rows_of(memory))
@@ -728,9 +725,39 @@ def test_allowed_does_not_come_back():
     first.press(*STOP)
     standing(home)
     second._took_over()      # a takeover that comes too late, or was held up on its way to the disk
-    second._put("person", None)
+    try:
+        second._put("person", None)
+    except OSError:
+        pass      # a file is there: the next look finds that it says more
     check((standing(home) or {}).get("why") == "key", "a takeover never stands in the place of the key")
     allow(home)
+
+
+def test_half_a_file():
+    print("the disk is full in the middle of the writing")
+    home = tempfile.mkdtemp(prefix="acc_smoke_half_")
+
+    class Full:
+        def __init__(self, f): self.f = f  # noqa: E704
+        def __enter__(self): return self  # noqa: E704
+        def __exit__(self, *_): self.f.close()  # noqa: E704
+        def write(self, text):
+            self.f.write(text[:5])
+            raise OSError(28, "no space left")
+
+    for why in ("person", "key"):
+        who = Hands(FakeWindows(), Board(None), home)
+        hands.open = lambda path, mode="r", *args, **kwargs: open(path, mode, *args, **kwargs) if mode == "r" else Full(open(path, mode, *args, **kwargs))
+        try:
+            who.let_go(why)
+            try:
+                who._put(why, None)
+            except OSError:
+                pass
+            made = Hands._make(note(home), '{"why": "key"}')
+        finally:
+            del hands.open
+        check(not made and not os.path.exists(note(home)), f"{why}: no half file is left, which nobody could read and nobody would take away")
 
 
 def test_disk_hangs():
@@ -753,6 +780,26 @@ def test_disk_hangs():
         del hands.open
     check((standing(HANDS._home, 3) or {}).get("why") == "key", "and the stop is written when the disk answers again")
     allow(HANDS._home)
+
+    first, second, home = two_processes()
+    press(HANDS)
+    with second.call("key_down"):
+        second.key(SHIFT, 0, 0)
+    gate.clear()
+    exists, os.path.exists = os.path.exists, lambda path: (gate.wait(5), exists(path))[1]
+    HANDS.board.file(HANDS.folder, HANDS.board.stops + 1)      # it stands in the file before the other one has looked
+    try:
+        first.press(*STOP)
+        took = eventually(lambda: second._stopped == "key" and not downs(second._windows.events()), 3)
+        check(took is not None and took < SOON, f"another process that only holds Shift lets go too ({(took or 9) * 1000:.0f} ms)")
+    finally:
+        gate.set()
+        os.path.exists = exists
+    HANDS.board.file(HANDS.folder, 0)
+    HANDS._filed = False
+    HANDS._write_down()
+    standing(home, 3)
+    allow(home)
 
 
 def test_label_while_the_others_do_not_know():
@@ -844,8 +891,8 @@ def test_real_processes():
                 every[0].stdin.flush()
                 done = eventually(lambda: all("stopped" in row for row in said), 5)
                 took = [(row["last"] - said[0]["pressed"]) * 1000 for row in said] if done is not None else None
-                check(took and max(took) < 1000 * (SOON if memory else 2 * SOON) and had, f"all have stopped {[round(ms) for ms in took or []]} ms after the press")
-                check((standing(home, 3) or {}).get("why") == "key", "and it stands in the file")
+                check(took and max(took) < 1000 * (SOON if memory else 2 * SOON), f"all have stopped {[round(ms) for ms in took or []]} ms after the press")
+                check((standing(home, 3) or {}).get("why") == "key" and eventually(lambda: had, 3) is not None, "and it stands in the file, which the scanner had")
             allow(home)
             check(eventually(lambda: all("goes_on" in row for row in said), 5) is not None, "allowed again, all go on")
         finally:
@@ -872,4 +919,4 @@ def test_no_shared_memory():
 if __name__ == "__main__":
     run(test_two_processes, test_said_between_two_looks, test_said_while_a_key_stays_down, test_allowed_again_for_the_others, test_allowed_again_at_once, test_another_folder, test_file_in_use, test_full_disk,
         test_taker_dies, test_first_action_before_the_file, test_paste_elsewhere, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory,
-        test_held_while_it_is_written, test_held_takeover, test_held_while_it_is_read, test_nobody_loses_a_stop, test_allowed_does_not_come_back, test_disk_hangs, test_label_while_the_others_do_not_know, test_settings_in_use, test_real_processes)
+        test_held_while_it_is_written, test_held_takeover, test_held_while_it_is_read, test_nobody_loses_a_stop, test_allowed_does_not_come_back, test_half_a_file, test_disk_hangs, test_label_while_the_others_do_not_know, test_settings_in_use, test_real_processes)

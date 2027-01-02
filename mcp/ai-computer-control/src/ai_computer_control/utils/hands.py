@@ -221,7 +221,13 @@ class Board:
         """The process that took the last press: its number and when it was started."""
         return self._get("<I", 32), self._get("<d", 40)
 
-    def stopped(self, folder, pid, created):
+    @property
+    def said_at(self):
+        """The time of day of the last press, by which the workbench knows it. 0.0: an older version took it."""
+        return self._get("<d", 128)
+
+    def stopped(self, folder, pid, created, at=0.0):
+        self._put("<d", 128, at)
         self._put("<I", 12, folder)
         self._put("<I", 32, pid)
         self._put("<d", 40, created or 0.0)
@@ -509,7 +515,7 @@ class Hands:
     def _pressed(self):
         """The person pressed the stop key. Runs on the watching thread."""
         if self.let_go("key"):
-            self._seen = self._press = self.board.stopped(self.folder, os.getpid(), self.born)
+            self._seen = self._press = self.board.stopped(self.folder, os.getpid(), self.born, self._said[1])
             self._took = True
             self._write_down()
 
@@ -525,7 +531,7 @@ class Hands:
             if not self.let_go("key"):
                 self.stops += 1
                 self._since, self._filed, self._took = time.monotonic(), False, False
-            self._press = press
+            self._press, self._said = press, (self._said[0], self.board.said_at or self._said[1])
         self._write_down()
 
     # ── The file ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -570,7 +576,7 @@ class Hands:
         """Somebody else has written it. For a press the board says so, also when the person has allowed it since."""
         if press is not None and self.board.filed(self.folder) == press:
             return True
-        if self._beside == self._said[1] and (self._read("hands.json") or {}).get("allowed") == self._beside:
+        if (self._read("hands.json") or {}).get("allowed") == self._said[1]:
             return True      # the workbench knew of it from the file beside this one, and the person has allowed it
         row = self._note_row(0)
         if row is UNREAD:      # some stop is there, and a takeover says no more than that. The key does, and nobody can see whether it is in there
@@ -599,18 +605,20 @@ class Hands:
         text = json.dumps({"why": why, "key": key, "at": at, "pid": os.getpid(), "created": self.born or None})
         self._parts += 1
         part = f"{path}.{os.getpid()}.{self._parts}.tmp"      # a new name each time: a scanner may have the last one in use
-        if why == "person":      # any stop says at least as much: nothing is replaced, or a late takeover would stand in the place of the key
-            return self._make(path, text)
+        whole = False
         try:
             with open(part, "w", encoding="utf-8") as f:
                 f.write(text)
-            os.replace(part, path)
+            whole = True
+            # Any stop says at least as much as a takeover, so that one replaces nothing (Windows does not rename over a file): held up on its way it would stand in the
+            # place of the key.
+            (os.rename if why == "person" else os.replace)(part, path)
         except OSError:
             self._rest.append(part)
             self._tidy(".tmp")
             if press is not None and self.board.filed(self.folder) == press:
                 return True      # another process has written it meanwhile, and perhaps the person has allowed it
-            if not self._make(path, text):
+            if not (whole and self._make(path, text)):      # not on a full disk: half a file is a stop that nobody can read
                 if why == "key" and self._beside != at and os.path.exists(path):
                     self._say_beside(text, at)
                 raise
@@ -642,13 +650,26 @@ class Hands:
 
     @staticmethod
     def _make(path, text):
-        """Makes a file that is not there yet. False: there is one, or the disk does not take it. What was begun stays there: it is a stop too, and under this name can
-        stand, a moment later, the one of another process."""
+        """Makes a file that is not there yet. False: there is one, or the disk does not take it. Half a file is taken away again, but not the stop of another process, which
+        can stand under this name by then."""
+        made = False
         try:
             with open(path, "x", encoding="utf-8") as f:
+                made = True
                 f.write(text)
             return True
         except OSError:
+            try:
+                if made:
+                    with open(path, encoding="utf-8") as f:
+                        json.load(f)
+            except ValueError:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            except OSError:
+                pass
             return False
 
     @staticmethod
@@ -696,8 +717,8 @@ class Hands:
         call, at = _CALL.get(), board.stopped_at
         if not now:
             return
-        # A call was under way at the press. The thread that hears the key knows that without the file: it has to let go, whatever the disk does.
-        if not (call["at"] <= at if call else self._acting and self._acting_at <= at):
+        # A call was under way at the press, or a key was held down. The thread that hears the key knows that without the file: it has to let go, whatever the disk does.
+        if not (call["at"] <= at if call else self._acting and self._acting_at <= at or self._held and self.at <= at):
             if board.filed(self.folder) == now:              # it stood in our file: the file tells the rest
                 if not os.path.exists(self._path("hands-stopped.json")):
                     return
