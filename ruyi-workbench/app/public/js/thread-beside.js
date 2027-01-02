@@ -99,7 +99,8 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   const focusOn = node => { node?.focus({ preventScroll: true }); return Boolean(node) && doc.activeElement === node; };
   const next = {
     openThread, closeDrawer, staysPut, yields, isOpen: threadBeside,
-    away: () => { if (threadBeside()) under = person ? current() : ''; mark(false); },   // for a page of his: the thread comes back afterwards, as it was
+    // For a page of his: the thread comes back afterwards, as it was. held: the page was opened from the workbench and is there before the thread could come to stand beside him.
+    away: held => { if (threadBeside()) under = person ? current() : ''; else if (held && person && !tight?.matches) under = String(held); mark(false); },
     currentSessionId: () => (threadBeside() ? current() : ''), drawnTalk() { const talk = threadBeside() ? talkOnScreen(state) : null; return talk?.id === current() ? talk : null; },
     node: () => shell, mountMode: () => 'docked', setMount: () => {}, holdsWords: () => false, refreshOnce: async () => false, columnShown: () => {},   // the workbench reads what has changed by itself
     focusComposer: () => focusOn(box()),
