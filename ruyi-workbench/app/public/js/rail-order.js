@@ -47,7 +47,7 @@ export function needFolder(facts, all = false) {
 
 /* ───── the order ───── */
 // → { parts, two, hidden }. A part is { key, kind, entries }, an entry one thread { id } or one task { task, title, ids }.
-//   kind: now | day (day: 0–3) | folders (the heading above them, empty) | folder (folder) | only | away
+//   kind: now | pinned | day (day: 0–3) | folders (the heading above them, empty) | folder (folder) | only | away
 //   two: the threads that have a second line here. hidden: how many old ones are left out (limit).
 // by: time | folder | away (what was put away, newest first). only: one of KINDS, these alone; kept: one that stays among them. here: the thread one is in.
 export function place(facts, { by = 'time', only = '', kept = '', here = '', limit = IN_SIGHT, now = Date.now() } = {}) {
@@ -76,8 +76,8 @@ export function place(facts, { by = 'time', only = '', kept = '', here = '', lim
     const folders = new Map(shown.map(group => [folderKey(group.folder), []])); for (const group of ordered) folders.get(folderKey(group.folder)).push(group);
     for (const [key, some] of folders) parts.push({ key: 'f:' + key, kind: 'folder', folder: some[0].folder, entries: some.map(entry) });
   } else {
-    const first = Math.min(...shown.map(group => group.day));   // the pinned ones on top of it, however old they are
-    for (let day = 0; day < 4; day += 1) { const some = ordered.filter(group => (group.pinned ? first : group.day) === day); if (some.length) parts.push({ key: 'd:' + day, kind: 'day', day, entries: some.map(entry) }); }
+    const pinned = shown.filter(group => group.pinned); if (pinned.length) parts.push({ key: 'pinned', kind: 'pinned', entries: pinned.map(entry) });   // below a heading of their own: their date has nothing to do with today
+    for (let day = 0; day < 4; day += 1) { const some = shown.filter(group => !group.pinned && group.day === day); if (some.length) parts.push({ key: 'd:' + day, kind: 'day', day, entries: some.map(entry) }); }
   }
   return { parts, two, hidden };
 }

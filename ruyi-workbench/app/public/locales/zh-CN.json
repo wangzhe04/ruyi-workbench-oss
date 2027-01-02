@@ -9836,6 +9836,7 @@
   "rail.threads": "{{n}} 条线程",
   "rail.threadsOf": "共 {{all}} 条线程",
   "rail.pinned": "已置顶",
+  "rail.pinnedPart": "置顶",
   "rail.archived": "已归档",
   "rail.archivedCount": "已归档 {{n}}",
   "rail.archivedNone": "没有归档的线程",

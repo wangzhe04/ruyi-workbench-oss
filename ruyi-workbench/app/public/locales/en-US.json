@@ -9836,6 +9836,7 @@
   "rail.threads": "threads: {{n}}",
   "rail.threadsOf": "threads in all: {{all}}",
   "rail.pinned": "pinned",
+  "rail.pinnedPart": "Pinned",
   "rail.archived": "Archived",
   "rail.archivedCount": "Archived {{n}}",
   "rail.archivedNone": "Nothing is archived",
