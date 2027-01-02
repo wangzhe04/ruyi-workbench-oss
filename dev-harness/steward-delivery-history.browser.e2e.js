@@ -7,6 +7,8 @@ const { startBrowserFixture } = require('./lib/browser-fixture');
 const { loadServerInternals } = require('./lib/server-internals');
 const t = createRunner('STEWARD DELIVERY HISTORY BROWSER'); const { ok } = t;
 let fx, sid, artifact, before, calls = 0;
+// A long answer: folded, the page draws what one sees of it and a little more; a day of such answers stood in his talk with all their tens of thousands of nodes.
+const LONG = ['已完成两步汇总，4 单、3000 元，见[明细][one]。', ...Array.from({ length: 40 }, (_, i) => `### 第 ${i + 1} 节\n\n| 单号 | 金额 |\n|---|---|\n${'| 1 | 2 |\n'.repeat(5)}\n- 一\n- 二`), '最后一句。', '[one]: https://example.invalid/one'].join('\n\n');
 // Drawers can repaint between CDP evaluations. Locate, validate and click in one browser turn.
 async function clickWhenReady(selector, text = '') {
   const clicked = await fx.waitForEval(`(() => {
@@ -29,7 +31,7 @@ async function clickWhenReady(selector, text = '') {
         const summary = { turnSeq: 1, artifacts: [{ path: artifact }], filesChanged: [] };
         await s.stewardCaptureDelivery(session, summary, { startedAt: Date.now() - 86400000 });
         session.messages = [{ role: 'user', content: '汇总订单', turnSeq: 1, createdAt: new Date(Date.now() - 86400000).toISOString() },
-          { role: 'assistant', content: '已完成两步汇总，4 单、3000 元。', turnSeq: 1, turnSummary: summary, createdAt: new Date(Date.now() - 86399000).toISOString() }];
+          { role: 'assistant', content: LONG, turnSeq: 1, turnSummary: summary, createdAt: new Date(Date.now() - 86399000).toISOString() }];
         await s.saveSession(session); before = JSON.stringify(session.messages);
         // 没有管家收件箱历史，模拟新到访/历史已清理；交付必须从原任务读取。
       } });
@@ -44,6 +46,7 @@ async function clickWhenReady(selector, text = '') {
       };
       return true;
     })()`);
+    const asked = []; await fx.cdp.send('Network.enable'); fx.cdp.on('Network.requestWillBeSent', ({ request }) => asked.push(request.url));
     await fx.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread',{detail:{sessionId:${JSON.stringify(sid)}}}));true`);
     ok(await fx.waitForEval("document.getElementById('stewardDrawerFullTextBtn')?.textContent.includes('查看交付') ? 1 : null"), '任务抽屉提供已有交付入口');
     await clickWhenReady('#stewardDrawerFullTextBtn', '查看交付');
@@ -55,7 +58,11 @@ async function clickWhenReady(selector, text = '') {
     await clickWhenReady('#stewardDrawerFullTextBtn', '查看交付');
     ok(await fx.evaluate(`document.querySelectorAll(${JSON.stringify(card)}).length===1`), '重复打开定位现有交付而不重复插卡');
     if (!await fx.waitForEval(`document.querySelector(${JSON.stringify(card + ' .steward-deliverable-more')})`)) throw new Error('history delivery body did not load');
+    const body = `document.querySelector(${JSON.stringify(card + ' .steward-deliverable-body')})`, seen = () => fx.evaluate(`({ nodes: ${body}.querySelectorAll('*').length, end: ${body}.textContent.includes('最后一句'), folded: ${body}.matches('.is-clamped'), rests: ${body}.matches('.is-clamped.is-long') && Math.abs(${body}.clientHeight - 12.8 * parseFloat(getComputedStyle(${body}).fontSize)) < 2, more: ${body}.scrollHeight > ${body}.clientHeight * 1.5, link: ${body}.querySelector('a')?.getAttribute('href') || '' })`);
+    const folded = await seen(); ok(folded.folded && folded.rests && folded.more && !folded.end && folded.link === 'https://example.invalid/one', '折着的长交付只画看得见的那几行和一点余量，链接照样有地址 ' + JSON.stringify(folded));
+    ok(asked.some(url => url.includes(`/api/sessions/${sid}?view=transcript&turnSeq=1`)), '交付卡只取这一个回合，不把整条线程再读一遍');
     await clickWhenReady(card + ' .steward-deliverable-more');
+    const whole = await seen(); ok(!whole.folded && !whole.rests && whole.end && whole.nodes > folded.nodes * 3, '展开就是到最后一句的全文 ' + JSON.stringify(whole));
     ok(await fx.evaluate(`document.querySelector(${JSON.stringify(card + ' .steward-deliverable-more')}).getAttribute('aria-expanded')==='true'`), '重开的历史交付可展开全文');
     // The card body renders before the delivery API response paints its revision control.
     await clickWhenReady(card + ' .steward-delivery-revise');

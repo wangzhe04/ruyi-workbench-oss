@@ -607,8 +607,8 @@ ok(mod.STEWARD_DELIVERABLE_LINES === 8,
   `P5b 折叠阈值是导出常量（§11.13.3 H2「超 8 行折叠」；实测 ${mod.STEWARD_DELIVERABLE_LINES}）`);
 
 // ② 正文必须走【同一条】渲染器：交付是线程产出的、模型写的、不可信的文本，与管家的话同一口径。
-ok(/paintSay\(body, found\.text\);/.test(conversationCode),
-  'P6 交付正文经 paintSay 上屏（＝注入的 renderMarkdownInto ＋ highlightIn；本模块仍然只有这一处渲染入口）');
+ok(/paintSay\(body, folded\);/.test(conversationCode) && /folded === found\.text \? null : \(\) => paintSay\(body, found\.text\)/.test(conversationCode),
+  'P6 交付正文经 paintSay 上屏，折着时画开头（stewardFoldedText）、展开时画全文，两次都走这一个口（＝注入的 renderMarkdownInto ＋ highlightIn；本模块仍然只有这一处渲染入口）');
 const bodyTextWrites = (conversationCode.match(/body\.textContent = /g) || []).length;
 ok(bodyTextWrites === 1 && /body\.textContent = t\('stewardShell\.chat\.deliverableMissing'\);/.test(conversationCode),
   `P6b 交付正文【唯一】那处 textContent 直写是「取不到」的兜底一句（实测 ${bodyTextWrites} 处）——`
@@ -635,8 +635,8 @@ ok(manualDeliveryPath.length > 0
   && !/\b(?:sendToSteward|handOff|appendSteward|api|fetch)\(/.test(manualDeliveryPath)
   && !/lastRenderedAt\s*=/.test(manualDeliveryPath),
   'P7b 主动重开只接受真实来源 sessionId 与正整数 turnSeq 并复用交付渲染，不伪造回复、不推进回放水位、不直接发请求');
-ok(/api\('\/api\/sessions\/' \+ encodeURIComponent\(sessionId\) \+ '\?view=transcript'\)/.test(conversationCode),
-  'P8 取原文走【既有】的 GET /api/sessions/<id>（13d 的信封本来就带 session.messages，零新增路由）');
+ok(/api\('\/api\/sessions\/' \+ encodeURIComponent\(sessionId\) \+ '\?view=transcript' \+ \(Number\(turnSeq\) > 0 \? '&turnSeq=' \+ Number\(turnSeq\) : ''\)\)/.test(conversationCode),
+  'P8 取原文走【既有】的 GET /api/sessions/<id>，只要那一个回合（13d 的信封本来就带 session.messages，零新增路由）');
 const fetchSites = (conversationCode.match(/\bfetch\(/g) || []).length;
 ok(fetchSites === 1,
   `P8b 全文件仍然只有一处裸 fetch（NDJSON 那条流），交付卡走注入的 api()（实测 ${fetchSites} 处）`);
@@ -815,7 +815,7 @@ ok(count(conversationCode, /dataset\.threadHue/g) === 1
 ok(count(conversationCode, /function clampIfLong\(/g) === 1
   && count(conversationCode, /function collapseToggle\(/g) === 1
   && count(conversationCode, /clampIfLong\(body, found\.text\)/g) === 1
-  && count(conversationCode, /collapseToggle\(body, collapsible\)/g) === 1
+  && count(conversationCode, /collapseToggle\(body, collapsible, whole\)/g) === 1
   && count(conversationCode, /clampIfLong\(/g) === 2 && count(conversationCode, /collapseToggle\(/g) === 2,
   `Q6 折叠仍是【一处】实现，而调用方只剩交付卡那一个（clampIfLong ${count(conversationCode, /clampIfLong\(/g)} 处出现 = 定义 + fillDeliverable，collapseToggle 同 = 定义 + deliverableActs）`);
 const finishSayFrom = conversationCode.indexOf('function finishSay(');
