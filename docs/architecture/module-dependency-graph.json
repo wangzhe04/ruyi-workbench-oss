@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 214,
-    "providedSymbols": 6681,
-    "requiredSymbols": 6918,
+    "providedSymbols": 6691,
+    "requiredSymbols": 6922,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2128,6 +2128,7 @@
         "SESSION_BODY_WITNESS_MIN_CHARS",
         "SESSION_BRIEF_GIST_CHARS",
         "SESSION_BRIEF_TITLE_CHARS",
+        "SESSION_CHOICE_FIELDS",
         "SESSION_DELETE_SETTLE_TIMEOUT_MS",
         "SESSION_DELETE_TOMBSTONE_MAX",
         "SESSION_HEAD_READ_RETRIES",
@@ -2179,11 +2180,14 @@
         "appendIntervention",
         "appendMissionChangeRecord",
         "applyMissionUpdate",
+        "applySessionEngineChoice",
         "applySessionMetaPatch",
+        "applySessionSaveChoices",
         "applySessionTitleOverride",
         "archiveMissionContainer",
         "archiveMissionResult",
         "asResultObject",
+        "beforeRestoration",
         "bodyBackupStamp",
         "boundedChangeText",
         "bridgedWriteRelativePathArg",
@@ -2470,6 +2474,8 @@
         "resolvePendingKeeps",
         "restoreLostSessions",
         "restorePreviousBody",
+        "restoreSessionChoices",
+        "restoredFile",
         "retireBodyBackup",
         "retireSessionV1Backup",
         "rewindSession",
@@ -2514,6 +2520,7 @@
         "sessionDiskWriteSeq",
         "sessionDiskWriteSeqOf",
         "sessionDisplayTitle",
+        "sessionFileRead",
         "sessionFileThere",
         "sessionFirstUserExcerpt",
         "sessionFullTextHeadWriteSeq",
@@ -3104,6 +3111,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applyThreadMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "endThreadConsent",
           "kinds": [
             "call"
@@ -3126,6 +3140,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "permissionModeStricter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
           ]
@@ -43401,6 +43422,7 @@
         "stewardEntriesCurrent",
         "stewardEntriesForThread",
         "stewardEntryVersion",
+        "stewardGiftMark",
         "stewardImplThreadMemories",
         "stewardImplThreadMemorySet",
         "stewardKnowsFor",
@@ -43410,6 +43432,7 @@
         "stewardMemoriesWithMessage",
         "stewardMemoryChoices",
         "stewardMemoryFreely",
+        "stewardMemoryGifts",
         "stewardMemoryNeedsPerson",
         "stewardMemoryNoLonger",
         "stewardMemorySkipped",
@@ -43421,6 +43444,7 @@
         "stewardThreadToRemember",
         "stewardVersionMark",
         "storeThreadMemories",
+        "takeBackStewardMemory",
         "threadForMemory",
         "threadMemoryAnswer",
         "threadMemoryChangeRoute",
@@ -43561,6 +43585,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryGiven",
           "kinds": [
             "call"
           ]
@@ -44052,6 +44083,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardResolveThreadCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardThreadDisplayTitle",
           "kinds": [
             "call"
           ]
@@ -57789,10 +57827,12 @@
         "applySessionDesktopToolsOverride",
         "applySessionEffort",
         "applySessionPermissionModeOverride",
+        "applyThreadMemory",
         "endThreadConsent",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
         "permissionModeStricter",
+        "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
@@ -71494,6 +71534,7 @@
         "threadMemoryCalled",
         "threadMemoryFind",
         "threadMemoryGate",
+        "threadMemoryGiven",
         "threadMemoryIsHere",
         "threadMemoryMode",
         "threadMemoryOne",
@@ -71682,6 +71723,7 @@
       "symbols": [
         "stewardNotHandedOver",
         "stewardResolveThreadCwd",
+        "stewardThreadDisplayTitle",
         "stewardUserDirected"
       ],
       "direction": "backward"

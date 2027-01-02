@@ -2089,8 +2089,10 @@ const sessionRoundHighWater = new Map();
 const SESSION_ROUND_FIELDS = ['turnSeq', 'seenTurnSeq', 'stewardLastTurn', 'stewardTaint', 'claudeSessionId', 'claudeSessionRouteKey', 'claudeSessionRequestedModel', 'claudeSessionModel', 'claudeSessionCwd', 'claudeMemoryTold', 'injectedIndexHash'];
 // The head on the disk, if a later round stands there than this copy has; {} if there is none to ask, then what this process remembers counts. undefined: this copy has
 // the latest. null: nobody is ahead of it, so it is no old copy, although the process remembers a later round (sessionOlderFile).
-async function sessionLaterRound(session) {
+async function sessionLaterRound(session, head) {
   const round = Number(session.turnSeq) || 0;
+  // Even the waiting writer may be ahead of the restored file. Compare the committed rounds first.
+  if (head?.id === session.id && (Number(head.turnSeq) || 0) < sessionRoundHighWater.get(session.id)) sessionOlderFile(head);
   if (!(round < sessionRoundHighWater.get(session.id))) return undefined;
   const now = safeJsonParse(await readForUpdate(sessionPath(session.id), () => readSessionHeadText(session.id)), null);
   if (now?.id !== session.id) return {};
@@ -2106,8 +2108,31 @@ function sessionOlderFile(now) {
   if (sessionRoundHighWater.has(id)) sessionRoundHighWater.set(id, last);
   if (gen) sessionRewindGenHighWater.set(id, gen); else sessionRewindGenHighWater.delete(id);
   if (sessionSeenHighWater.get(id) > last) if (seen >= 0) sessionSeenHighWater.set(id, seen); else sessionSeenHighWater.delete(id);
-  notePlace(id, { archivedTurnSeq: now.archivedTurnSeq ?? null, missionId: now.missionId });   // for the copies that were read before this moment
+  restoreSessionChoices(now);
+  notePlace(id, { restored: {}, archivedTurnSeq: now.archivedTurnSeq ?? null, missionId: now.missionId });   // for the copies that were read before this moment
   logEvent({ kind: 'session_older_file_taken', sessionId: id, turnSeq: last, rewindGen: gen });
+}
+// A replacement changes the meaning of every live choice, including "follow the default".
+// Keep a per-file mark across subsequent moves. Only copies read before this replacement
+// have to take their choices again inside the write queue.
+const sessionFileRead = new WeakMap();
+const restoredFile = id => sessionPlaceNotes.get(id)?.restored;
+const beforeRestoration = session => sessionFileRead.get(session) !== restoredFile(session.id);
+const SESSION_CHOICE_FIELDS = ['title', 'titleSource', 'threadBrief', 'engineRoute', 'engineRouteScope', 'permissionMode', 'desktopTools', 'stewardWatch', 'stewardWatchNote', 'threadEffort'];
+function restoreSessionChoices(head) {
+  const id = head.id, route = normalizeSessionEngineRoute(head.engineRoute);
+  if (route) sessionEngineRouteOverrides.set(id, route); else sessionEngineRouteOverrides.delete(id);
+  sessionEngineRouteScopeOverrides.set(id, head.engineRouteScope === 'thread' ? 'thread' : '');
+  sessionPermissionModeOverrides.set(id, normalizeSessionPermissionMode(head.permissionMode));
+  sessionDesktopToolsOverrides.set(id, sessionDesktopToolsOf(head));
+  sessionWatchOverrides.set(id, typeof head.stewardWatch === 'boolean' ? head.stewardWatch : undefined);
+  sessionEffortOverrides.set(id, validThreadEffort(head.threadEffort) ? head.threadEffort : undefined);
+  if (head.titleSource === 'user') sessionTitleOverrides.set(id, { title: head.title, titleSource: 'user' });
+  else if (head.threadBrief) sessionTitleOverrides.set(id, { threadBrief: head.threadBrief, rewindGen: Number(head.rewindGen) || 0 });
+  else sessionTitleOverrides.delete(id);
+  threadMemoryStored.set(id, cleanThreadMemory(head));
+  applyThreadMemory(activeChildren.get(id)?.session);
+  endThreadConsent(id);
 }
 function sessionTakeFields(session, now, fields) { for (const field of fields) if (now[field] === undefined) delete session[field]; else session[field] = now[field]; }
 // 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
@@ -2312,8 +2337,9 @@ const sessionMetaDeferChains = new Map(); // id -> Promise(每会话一条串行
 const SESSION_META_DEFER_TIMEOUT_MS = 180000; // 回合真楔死时的兜底:超时后照样按【重新装载】的副本写一次
 // 延后的补丁轮到落盘时,用户可能已经又改过一次:这几样以覆盖表此刻的值为准。修前先切「全自动」再改回「每步都问」,三分钟后第一份补丁
 // 会把宽档重新写回去,等着的请求随即被放行(2026-12-22 独立复审)。
-function sessionMetaPatchNow(id, patch) {
+function sessionMetaPatchNow(id, patch, source) {
   const now = { ...patch };
+  if (source && beforeRestoration(source)) for (const key of SESSION_CHOICE_FIELDS) delete now[key];
   for (const [key, live] of [['threadEffort', sessionEffortOverrides], ['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
     if (Object.prototype.hasOwnProperty.call(now, key) && live.has(id)) now[key] = live.get(id);
   }
@@ -2353,8 +2379,11 @@ function tellThreadChoices(session, patch) {
   RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
 function withLiveChoices(session) {
-  const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
-  return Object.assign(applySessionEffort(session), route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
+  const id = session.id, watch = sessionWatchOverrides.get(id);
+  if (watch !== undefined) session.stewardWatch = watch;
+  else if (sessionWatchOverrides.has(id)) delete session.stewardWatch;
+  applySessionEngineChoice(session);
+  return applySessionEffort(session);
 }
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
@@ -2430,7 +2459,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
         if (options.waitForCommit) throw new Error('Session outcome commit is still blocked by a turn');
         forced = true; logEvent({ kind: 'session_meta_defer_timeout', sessionId: id });
         // 回合收尾时写的是它开头读到的那一份:这几样到时再写一遍。修前置顶、换过的文件夹就此没了,「清理历史」还会把这条线程删掉。
-        const later = () => { const { stewardWatch, stewardWatchNote, threadEffort, ...kept } = sessionMetaPatchNow(id, p); if (Object.keys(kept).length) updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接;思考强度选下时已写进会话头
+        const later = () => { const { stewardWatch, stewardWatchNote, threadEffort, ...kept } = sessionMetaPatchNow(id, p, session); if (Object.keys(kept).length) updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接;思考强度选下时已写进会话头
         settler.promise.then(later, later);
       }
     }
@@ -2440,7 +2469,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
       let copy = await loadSession(id).catch(error => { if (options.waitForCommit) throw error; return null; });
       if (!copy) return null;                 // 会话在窗口内被删了:什么都不做(删除已清覆盖表)
       if (options.expectedSchedulerOutcome && !sessionSchedulerTurnMatches(copy.stewardLastTurn, options.expectedSchedulerOutcome)) return copy;
-      applySessionMetaPatch(copy, sessionMetaPatchNow(id, p), options);
+      applySessionMetaPatch(copy, sessionMetaPatchNow(id, p, session), options);
       // 107-F7b:「重新装载的副本」在 load 与 save 之间同样可能撞上一次撤回(settle 之后正是撤回动手的
       // 时刻),被代数闸丢掉时在更新的副本上重放补丁,有界(SESSION_META_STALE_REPLAYS)。
       // 其它失败沿用旧语义:吞掉(旁路写,不反噬调用方)。
@@ -2457,7 +2486,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
           copy = await loadSession(id).catch(error => { if (options.waitForCommit) throw error; return null; });
           if (!copy) return null;
           if (options.expectedSchedulerOutcome && !sessionSchedulerTurnMatches(copy.stewardLastTurn, options.expectedSchedulerOutcome)) return copy;
-          applySessionMetaPatch(copy, sessionMetaPatchNow(id, p), options);
+          applySessionMetaPatch(copy, sessionMetaPatchNow(id, p, session), options);
         }
       }
       return copy;
@@ -4460,7 +4489,7 @@ async function restorePreviousBody(file) {
 }
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, repaired = 0) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
-  const writeSeqAtRead = sessionDiskWriteSeqOf(id);
+  const writeSeqAtRead = sessionDiskWriteSeqOf(id), fileAtRead = restoredFile(id);
   let raw;
   // hunt2-P3:头读撞上瞬时锁(EBUSY/EPERM/EACCES)先有界重试,别把「一时读不到」答成「会话不存在」。
   for (let attempt = 0; ; attempt++) {
@@ -4651,11 +4680,13 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     delete parsed.providerHistoryCount;
     legacy = false;
   }
+  if (fileAtRead !== restoredFile(id) && staleRetry < 2) return loadSession(id, reloadDepth, staleRetry + 1, view);
   const { session, changed } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   ProgressLedger.note(session, ProgressLedger.look(session), writeSeqAtRead);
   setSessionPrefixCache(session, session.prefixCache);
   if (session.id === id && sessionDiskWriteSeqOf(id) === writeSeqAtRead && !sessionWriteChains.has(id)) sessionOlderFile(session);   // read and still so: nobody wrote since, nobody is writing
+  if (restoredFile(id)) sessionFileRead.set(session, restoredFile(id));
   // 107-F7b:读到的撤回代数低于进程内高水位 = 这次读恰好落在「撤回已抬水位、它那一存还没落盘」的窗口里
   // (saveSession 抬水位与入链是同一拍,所以此刻撤回那一存一定已经在写链里)。拿着这份旧副本出去的人,
   // 它之后的每一次 save 都会被代数闸丢掉 —— 对撤回【之后】才来读的人,这就是凭空丢数据。所以不交出去:
@@ -4983,6 +5014,22 @@ async function threadMemoryOnDisk(id) {
   try { const head = JSON.parse(await readSessionHeadText(id)); return sessionHeadIsOf(head, id) ? cleanThreadMemory(head) : threadMemoryStored.get(id) || null; }   // a damaged one says nothing about them
   catch { return threadMemoryStored.get(id) || null; }
 }
+function applySessionEngineChoice(session) {
+  const id = session.id, route = sessionEngineRouteOverrides.get(id);
+  if (route) session.engineRoute = { ...route };
+  else if (beforeRestoration(session)) delete session.engineRoute;
+  if (sessionEngineRouteScopeOverrides.has(id)) {
+    if (sessionEngineRouteScopeOverrides.get(id) === 'thread') session.engineRouteScope = 'thread';
+    else delete session.engineRouteScope;
+  }
+}
+function applySessionSaveChoices(session, effort) {
+  applySessionEngineChoice(session);
+  applySessionTitleOverride(session);
+  applySessionPermissionModeOverride(session);
+  applySessionEffort(session, effort);
+  applySessionDesktopToolsOverride(session);
+}
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
   // 不读 provider 正文的装载视图(SESSION_LOAD_OMIT_PROVIDER)给出的对象 providerHistory 是占位的 [] —— 落盘就是把真历史清空。
@@ -4999,20 +5046,7 @@ async function saveSession(session, opts) {
   // 107-F7b:从这里到 sessionWriteChains.set 是一段同步代码,抬水位与入链因此是原子的。
   const rewindBump = opts && opts.rewindBump === true ? claimRewindGeneration(session) : null;
   const saveGen = Number(session.rewindGen) || 0;   // 入链这一拍的代数
-  // A model switch may be saved while an old turn still owns an earlier in-memory session object. Preserve
-  // the newer UI route across that turn's later save instead of silently reverting the next-turn choice.
-  const routeOverride = sessionEngineRouteOverrides.get(id);
-  if (routeOverride) session.engineRoute = { ...routeOverride };
-  if (sessionEngineRouteScopeOverrides.has(id)) {
-    if (sessionEngineRouteScopeOverrides.get(id) === 'thread') session.engineRouteScope = 'thread';
-    else delete session.engineRouteScope;
-  }
-  // 116-2a: 权限档同款陈旧-save 守卫 —— 活回合手里那份副本没有用户刚切的档,它的收尾 save 会把会话头
-  // 写回「没有该字段」的样子。在这里重新盖一次,谁后写都不会丢(见 sessionPermissionModeOverrides 头注)。
-  applySessionTitleOverride(session);
-  applySessionPermissionModeOverride(session);
-  applySessionEffort(session, opts?.threadEffort);
-  applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
+  if (!beforeRestoration(session)) applySessionSaveChoices(session, opts?.threadEffort);
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
   sessionStampSeenRound(session, opts && opts.executionOwner);
   const finalPath = sessionPath(id);
@@ -5020,7 +5054,7 @@ async function saveSession(session, opts) {
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
   let headEffort, headPlace, headMemory, progress;
-  const ownMemory = opts?.threadMemory === true ? structuredClone(cleanThreadMemory(session)) : null;
+  let ownMemory = opts?.threadMemory === true ? structuredClone(cleanThreadMemory(session)) : null;
   const buildHeadPayload = () => {
     sessionStampPlace(session); headPlace = sessionPlaceNotes.get(id);
     const head = { ...session };
@@ -5066,7 +5100,7 @@ async function saveSession(session, opts) {
     headChecked = true;
     // 排队期间别的写者落过盘、或这份副本听到过别人的改动(progressWritten),上面那份快照就旧了,重算。没装载过的对象(新建、导入)照原样写。
     // opts.takeFromHead(盘上此刻的头):回合收尾那一存可能等过被占着的文件(whileSessionHeld),页面这期间改过的选择从头里取。
-    const onDisk = noted || opts?.takeFromHead ? await headBeforeWrite(id) : null;
+    const onDisk = noted || opts?.takeFromHead || beforeRestoration(session) ? await headBeforeWrite(id) : null;
     if (onDisk) { ProgressLedger.take(session, ProgressLedger.look(onDisk), sessionDiskWriteSeqOf(id)); opts?.takeFromHead?.(onDisk); }
     if (ProgressLedger.noted(session) !== noted || onDisk && opts?.takeFromHead) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
     const bp = sessionBodyPaths(id);
@@ -5081,10 +5115,17 @@ async function saveSession(session, opts) {
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
-    const later = rewindBump ? undefined : await sessionLaterRound(session);
+    const later = rewindBump ? undefined : await sessionLaterRound(session, onDisk);
     const rebased = state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory, Boolean(later));
     if (later?.id) { sessionTakeFields(session, later, SESSION_ROUND_FIELDS); logEvent({ kind: 'session_stale_round_kept', sessionId: id, turnSeq: session.turnSeq }); }
-    if (rebased || later !== undefined) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
+    const restored = beforeRestoration(session);
+    if (restored) {
+      const current = onDisk || await headBeforeWrite(id);
+      sessionTakeFields(session, current?.id === id ? current : {}, SESSION_CHOICE_FIELDS);
+      applySessionSaveChoices(session);
+      ownMemory = null;
+    }
+    if (restored || rebased || later !== undefined) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
     const msgPlan = state && state.bodiesOk ? planSessionBodyAppend(messages, state.msg) : null;
     const provPlan = state && state.bodiesOk ? planSessionBodyAppend(providerHistory, state.prov) : null;
     if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
@@ -5144,7 +5185,7 @@ async function saveSession(session, opts) {
     }
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
     // A choice may have committed ahead of this snapshot in the write queue. Keep all other fields frozen.
-    const effort = opts?.threadEffort ?? sessionEffortOverrides.get(id);
+    const effort = restored ? sessionEffortOverrides.get(id) : opts?.threadEffort ?? sessionEffortOverrides.get(id);
     if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
     // What the thread is given to remember has one writer (opts.threadMemory: 13k1 storeThreadMemories, and who opens the thread). Every other save - a turn, a
     // compaction, a rewind - holds a copy from before and keeps what stands on the disk now.
@@ -5161,7 +5202,7 @@ async function saveSession(session, opts) {
     await writeSessionHead(id, payload); progressWritten(id, progress, session);   // 当场就说,不等下面的清理:头已经是新的了
     if (ownMemory) threadMemoryStored.set(id, memory);
     sessionRoundHighWater.set(id, Math.max(Number(session.turnSeq) || 0, sessionRoundHighWater.get(id) || 0));
-    if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
+    if (!restored && opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
     if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
     await retireBodyBackup(bp).catch(() => {});

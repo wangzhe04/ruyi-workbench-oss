@@ -132,6 +132,19 @@ const t = createRunner('THREAD MEMORY GIVEN BROWSER'), { ok } = t, PICTURES = pr
     ok(await wait(`document.documentElement.dataset.look !== 'next' && !document.querySelector('#threadMemoryChip svg')`), 'C0 the classic look keeps its chip without a picture');
     ok(!await read(`document.documentElement.dataset.look === 'next'`) && await wait(`document.getElementById('threadMemoryChip').textContent.trim() === '记忆 31'`), 'C1 the classic look has the chip, too: ' + await chip()); await read(`(document.getElementById('threadMemoryChip').click(), true)`);
     ok(await wait(`document.querySelector('#threadMemory').checkVisibility()`) && (await rows()).length === 8, 'C2 and the list: ' + (await rows()).length); await shots('classic'); await widths('classic look');
+    // A free gift has the same button in conversation history and in the decision log.
+    await note('footer', '页脚格式', '页码放在右下角');
+    await say('steward_thread_memory_set', { sessionId: sid, give: [{ id: 'footer' }] });
+    await fx.reload(); await fx.setLens('steward');
+    const gift = host => `[...document.querySelectorAll('#${host} [data-receipt="thread-memory"]')].find(box => box.textContent.includes('页脚格式') && box.textContent.includes('独自一条'))`;
+    const chat = gift('stewardFeed'), log = gift('cfgStewardDecisions');
+    ok(await wait(`${chat}?.querySelector('button')?.textContent === '撤回'`), 'W9 the saved conversation names the gift and its thread');
+    await read(`document.getElementById('cfgStewardDecisionsRefreshBtn').click(), true`);
+    ok(await wait(`${log}?.querySelector('button')?.textContent === '撤回'`), 'W9b the decision has the same button');
+    await read(`${chat}.querySelector('button').click(), true`);
+    ok(await wait(`${chat}?.querySelector('[role=status]').textContent === ${JSON.stringify(zh['memoryReceipt.done'])}`) && (await view()).excluded.some(row => row.id === 'footer'), 'W9c taken back by the person');
+    await read(`${log}.querySelector('button').click(), true`);
+    ok(await wait(`${log}?.querySelector('[role=status]').textContent === ${JSON.stringify(zh['memoryReceipt.absent'])}`), 'W9d the other button says it is already gone');
     ok(!fx.exceptions.length, 'W8b no browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

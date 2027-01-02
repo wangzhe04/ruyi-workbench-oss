@@ -39,7 +39,7 @@ import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, 
 import { serviceName } from './model-catalog.js';
 import { namedProviderId, splitTurnFailure, turnErrorView, turnSentence } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { isProviderApiStyle, providerApiStyleMeta } from './provider-api-styles.js';
-import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
+import { appendMemoryReceipt, appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
 import { drawQuietRound, saidNothing } from './steward-quiet-line.js';   // 170-8：什么都没发生的定时巡检，连着几次只画一行灰字
 import { settingsChoose } from './model-choice.js';   // 主端点是「还没选模型」还是命令行引擎
@@ -2630,8 +2630,7 @@ export function createStewardConversation({
 
   // 124-P3：回执上【可见层】。修前它只住在 ※ 浮层里（默认收起），于是屏幕上唯一说「已经发给
   // 你同事了」的仍然是模型那句话 —— 系统手上明明有回执，却不肯把它说出口。
-  // 形状沿用 123-P1 ① 那条 `.steward-receipt` 灰字（同一件材质、不是按钮：用户此刻没有可点的
-  // 东西，给一枚按钮反而是第二次撒谎）。`data-receipt="action"` 与那条 `contract` 分得开，
+  // 形状沿用 .steward-receipt，有撤回凭据的设置和记忆另带按钮。
   // `data-receipt-state` 让判据面能逐条读三态而不必去抠文案。
   // **零 actions 就一行都不画** —— 模型只说不做的那一轮，界面上不该有任何系统背书（§5 的 P3 判据）。
   function appendActionReceipts(row, actions, failed = false) {
@@ -2641,9 +2640,9 @@ export function createStewardConversation({
     for (const receipt of receipts) {
       const action = (Array.isArray(actions) ? actions : []).filter(item => item && item.tool)[index++];
       if (settingsReceiptOf(action?.result)) { appendSettingsReceipt(row, action.result, { t, api }); continue; }
+      if (appendMemoryReceipt(row, action, { t, api })) continue;
       const line = el('p', 'steward-receipt', receipt.text);
-      line.dataset.receipt = 'action';
-      line.dataset.receiptState = receipt.state;
+      Object.assign(line.dataset, { receipt: 'action', receiptState: receipt.state });
       if (receipt.state === 'done' && action.result?.dispatch === 'accepted' && STEWARD_THREAD_OPENING_TOOLS.includes(action.tool)) line.dataset.dispatch = 'accepted';
       if (receipt.stopOutcome) line.dataset.stopOutcome = receipt.stopOutcome;
       if (uncertainLaunch(action?.tool, action?.result) || ((failed || Number.isInteger(action?.originIndex)) && recordedLaunch(action))) line.append(' ', launchLink(action.result.sessionId));

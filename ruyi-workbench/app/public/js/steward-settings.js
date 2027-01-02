@@ -3,7 +3,7 @@ import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { bindModelSelect, fillProviderSelect, providerModels, serviceName } from './model-catalog.js';
 import { stewardThreadRoute } from './model-choice.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { appendSettingsReceipt } from './steward-settings-receipt.js';
+import { appendDecisionReceipt } from './steward-settings-receipt.js';
 
 import { threadShownTitle } from './thread-facts.js';
 import { toast, toastKeptCopies } from './util.js';
@@ -1119,7 +1119,7 @@ export function createStewardSettingsDomain({
       const item = el('li'), what = el('div', 'look-log-what', toolLabel(row.tool)), thread = String(row.targetSessionId || ''), said = basisText(row, t), basis = said === t('settings.steward.decisions.basisAuto') ? '' : said, acts = el('span', 'look-log-acts');
       item.dataset.decisionSeq = String(row.seq || 0); item.dataset.thread = thread;
       item.append(el('time', '', known ? at.toLocaleTimeString(lang() || undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''), what);
-      if (row.tool === 'steward_config_set' && row.undoRef?.receipt) appendSettingsReceipt(what, { ok: true, receipt: row.undoRef.receipt, undoRef: row.undoRef }, { t, api: call, refresh: loadDecisions });
+      appendDecisionReceipt(what, row, { t, api: call, refresh: loadDecisions });
       if (thread) { const go = button('look-log-thread', threadName(thread), () => { if (typeof openThreadHandler === 'function') openThreadHandler(thread); }); go.title = go.textContent; item.append(go); }
       if (basis) item.append(el('p', 'steward-decision-basis', basis));
       const more = button('look-log-more', t('settings.steward.decisions.details'), () => { more.setAttribute('aria-expanded', String(words.hidden)); words.hidden = !words.hidden; });
@@ -1152,7 +1152,7 @@ export function createStewardSettingsDomain({
       tr.dataset.thread = String(row.targetSessionId || '');
       tr.appendChild(el('td', '', localStamp(row.at)));
       const what = el('td', '', toolLabel(row.tool));
-      if (row.tool === 'steward_config_set' && row.undoRef?.receipt) appendSettingsReceipt(what, { ok: true, receipt: row.undoRef.receipt, undoRef: row.undoRef }, { t, api: call, refresh: loadDecisions });
+      appendDecisionReceipt(what, row, { t, api: call, refresh: loadDecisions });
       tr.appendChild(what);
       tr.appendChild(el('td', '', String(row.targetSessionId || '')));
       tr.appendChild(el('td', '', permissionText(row.permissionMode)));
