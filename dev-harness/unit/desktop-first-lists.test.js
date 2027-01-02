@@ -24,11 +24,12 @@ const probe = app.__eval(`(() => {
   probeRgAsync = existsExecutableAsync = probeGitCliAsync = async () => false;
   desktopMcpRootPlan = () => [{ kind: 'repo', root: paths.data }];
   desktopPythonCandidates = () => [{ command: process.execPath, args: [], source: 'test' }];
-  const state = { calls: 0, sync: 0, done: false };
+  const state = { calls: 0, sync: 0, done: false, hold() { this.gate = new Promise(open => { this.open = open; }); this.done = false; } };
+  state.hold();
   probeDesktopPython = () => { state.sync++; return ''; };
   probeDesktopPythonAsync = async () => {
     state.calls++;
-    await new Promise(resolve => setTimeout(resolve, 2400));
+    await state.gate;      // the search lasts until the test lets it end, so that nothing here is measured against a clock
     state.done = true;
     return 'full';
   };
@@ -44,6 +45,11 @@ async function get(url) {
   assert.equal(body.ok, true);
   return body;
 }
+// Something else is held, and the answer must come all the same. The time only ends a test that would wait for ever.
+async function meanwhile(work, what) {
+  let timer;
+  try { return await Promise.race([work, new Promise((_, fail) => { timer = setTimeout(() => fail(new Error(what)), 60000); })]); } finally { clearTimeout(timer); }
+}
 const routes = ['/api/agent-roles', '/api/skills', '/api/mcp/connectors'];
 async function timed(t, name, work) {
   const start = performance.now(), value = await work;
@@ -57,14 +63,15 @@ test('fresh lists and a desktop turn share one slow search', async t => {
   const { value: config } = await timed(t, 'fresh readConfig', app.readConfig());
   const other = timed(t, 'turn without desktop', app.collectBridgedToolsForTurn(config, { only: [] }));
   const turn = timed(t, 'desktop turn', app.collectBridgedToolsForTurn(config, { only: [desktop] }));
-  const first = await lists;
+  const first = await meanwhile(lists, 'the lists wait for the search'), unrelated = await meanwhile(other, 'a turn without the desktop waits for the search');
   const file = path.join(data, 'config.json'), before = fs.readFileSync(file, 'utf8');
+  probe.open();
   const tools = await turn;
   await app.getCapabilities(config);
   const warm = await Promise.all(routes.map(route => timed(t, 'warm ' + route, get(route))));
   await t.test('readers return the known entries while discovery is still running', () => {
     for (const [i, answer] of first.entries()) {
-      assert.ok(answer.ms < 750 && !answer.done, routes[i]);
+      assert.ok(!answer.done, routes[i]);
       assert.equal(answer.value.desktopMcp?.probing, true);
     }
     assert.ok(first[0].value.roles.length && first[1].value.skills.length);
@@ -72,7 +79,7 @@ test('fresh lists and a desktop turn share one slow search', async t => {
     assert.ok(!first[2].value.connectors.some(c => c.id === desktop));
   });
   await t.test('a thread that explicitly selected desktop gets its tool on this turn', async () => {
-    assert.equal((await other).done, false, 'an unrelated turn can still use the partial catalog');
+    assert.equal(unrelated.done, false, 'an unrelated turn can still use the partial catalog');
     assert.ok(tools.done);
     assert.ok(tools.value.tools.some(tool => tool.function.name.endsWith('__desktop_fixture')));
   });
@@ -82,19 +89,20 @@ test('fresh lists and a desktop turn share one slow search', async t => {
     assert.ok(!warm[1].value.capabilitiesPending);
     assert.ok(warm.every(answer => !answer.value.desktopMcp?.probing));
     assert.equal(fs.readFileSync(file, 'utf8'), before);
-    assert.deepEqual(probe, { calls: 1, sync: 0, done: true });
+    assert.deepEqual([probe.calls, probe.sync, probe.done], [1, 0, true]);
   });
 });
 
 test('five minutes later the search runs again behind the lists, which go on with the component that was found', async () => {
   const calls = probe.calls;
   app.__eval(`(() => { for (const row of desktopPythonCache.values()) row.at -= DESKTOP_PYTHON_OK_CACHE_MS; fs.rmSync(desktopPythonDiskCachePath(), { force: true }); })()`);
-  probe.done = false;
-  const [roles, skills, servers] = await Promise.all(routes.map(get));
+  probe.hold();
+  const [roles, skills, servers] = await meanwhile(Promise.all(routes.map(get)), 'the lists wait for the search');
   assert.equal(probe.done, false, 'nobody waited for it');
   assert.ok(roles.mcpServers.some(c => c.id === desktop)); assert.ok(servers.connectors.some(c => c.id === desktop && c.commandOrUrl === process.execPath));
   assert.deepEqual([roles, skills, servers].map(one => one.desktopMcp?.probing), [undefined, undefined, undefined], 'nothing is missing, so the page has nothing to follow');
-  for (const end = Date.now() + 10000; !probe.done && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  probe.open(); await app.__eval('awaitDesktopMcpKnown')(await app.readConfig());
+  for (; !probe.done;) await new Promise(setImmediate);
   assert.deepEqual([probe.calls, probe.sync], [calls + 1, 0]);
 });
 
@@ -109,16 +117,14 @@ test('the three views also work during CLI discovery and keep a manual desktop c
     pending.add(look);
     return release;
   })()`);
-  let timer;
   const reading = Promise.all(routes.map(get));
   try {
-    const answers = await Promise.race([reading, new Promise(resolve => { timer = setTimeout(resolve, 750, null); })]);
-    assert.ok(answers, 'still waiting for CLI paths');
+    const answers = await meanwhile(reading, 'still waiting for CLI paths');
     assert.ok(answers.every(answer => !answer.desktopMcp?.probing));
     assert.ok(answers[2].connectors.some(c => c.id === desktop && c.commandOrUrl === 'manual' && c.argsCount === 1));
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).desktopMcp.command, 'manual');
     assert.equal(probe.calls, calls);
-  } finally { clearTimeout(timer); finish(); await reading; }
+  } finally { finish(); await reading; }
 });
 
 test('cold PATH fallbacks overlap and a repeated command is only tried once', async () => {
