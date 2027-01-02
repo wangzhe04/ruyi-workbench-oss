@@ -64,7 +64,8 @@ def test_two_processes():
     time.sleep(0.1)
     check(not downs(first.events()) and not downs(second._windows.events()), "both let go of what they hold")
     time.sleep(0.1)
-    os.remove(os.path.join(home, "hands-stopped.json"))
+    standing(home, 5)
+    allow(home)
     check(keyboard.press_key("a").get("ok") is True, "allowed again: the first goes on")
     with second.call("press_key"):
         second.key(0x41, 0, 0)
@@ -132,7 +133,8 @@ def test_allowed_again_for_the_others():
     first.press(*STOP)
     time.sleep(0.3)
     time.sleep(2.2)            # the person takes a while
-    os.remove(note(home))
+    standing(home, 5)
+    allow(home)
     check(press(HANDS) is True, "allowed again: the one that was stopped goes on")
     check(press(second) is True, "the one that was idle during the stop goes on at once")
 
@@ -141,7 +143,8 @@ def test_allowed_again_for_the_others():
     first.press(*STOP)
     time.sleep(0.3)
     check(press(second) == "refused: key", "asked while the stop holds, the idle one is refused")
-    os.remove(note(home))
+    standing(home, 5)
+    allow(home)
     check(press(second) is True, "and goes on as soon as it is allowed")
 
 
@@ -152,14 +155,16 @@ def test_allowed_again_at_once():
     press(second)
     first.press(*STOP)
     time.sleep(0.4)
-    os.remove(note(home))
+    standing(home, 5)
+    allow(home)
     check(press(HANDS) is True and press(second) is True, "both were acting and the person clicks at once: both go on")
 
     first, second, home = two_processes()
     press(HANDS)
     first.press(*STOP)
     time.sleep(0.1)
-    os.remove(note(home))
+    standing(home, 5)
+    allow(home)
     check(press(second) is True, "a process that starts after the click is not stopped")
 
     first, second, home = two_processes(used_before=True)
@@ -167,7 +172,8 @@ def test_allowed_again_at_once():
     with second.call("batch_actions"):      # queued: it began before the stop and has sent nothing yet
         first.press(*STOP)
         time.sleep(2.4)
-        os.remove(note(home))
+        standing(home, 5)
+        allow(home)
         check(press(second) == "refused: key", "what was queued before the stop stays dropped, also in an idle process")
     check(press(second) is True, "and the next call goes on")
 
