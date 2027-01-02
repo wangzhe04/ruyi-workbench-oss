@@ -98,6 +98,8 @@ async function oneLook(look) {
     ok(there.seen.includes(last), `B2 ${name}: the last of them is in sight, with what followed it below (${last} in ${there.seen})`);
     await says(6); await round(); const grown = await until(`shown.words.includes('WORD-85')`); await rest(); await sleep(2500); const still = await shown();
     ok(grown && still.rows === grown.rows && still.top > 0 && still.end > 300, `B3 ${name}: nothing leaves while somebody reads further up (${grown?.rows}, ${still.rows})`);
+    await ev(`document.querySelector('#stewardFeed > .steward-earlier > button').focus(), true`); const keysAt = (await shown()).words.length; await fx.enter(); await until(`shown.words.length > ${keysAt}`); await sleep(300);
+    ok(await ev(`document.activeElement === document.querySelector('#stewardFeed > .steward-earlier > button')`), `B3a ${name}: pressed on the keyboard, the button keeps the focus`);
     // Pressed until nothing of this visit is missing any more.
     const whole = async (number, what) => {
       for (let i = 0; i < 9 && (await shown()).box?.at > 1; i++) { const had = (await shown()).words.length; await press(); await until(`shown.words.length > ${had} || shown.box?.lines`); await sleep(300); }

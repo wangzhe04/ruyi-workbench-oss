@@ -156,7 +156,7 @@ export function offerEarlierTalk(feed, before, { api, t, renderMarkdownInto = nu
   note.setAttribute('role', 'status');
   const more = button('steward-act', t('stewardShell.away.earlier'), async event => {
     const keys = event?.detail === 0 && document.activeElement === more;   // pressed on the keyboard, which a disabled button loses
-    const again = (other = null) => { more.disabled = false; if (keys) (more.isConnected ? more : other?.querySelector('button'))?.focus({ preventScroll: true }); };
+    const again = (other = null) => { more.disabled = false; if (keys && [more, document.body, null].includes(document.activeElement)) (more.isConnected ? more : other?.querySelector('button'))?.focus({ preventScroll: true }); };
     more.disabled = true;
     note.textContent = t('stewardShell.oldTalks.loading');
     try {
