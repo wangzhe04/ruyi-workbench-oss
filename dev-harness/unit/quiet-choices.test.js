@@ -296,6 +296,13 @@ test('the menu has the levels of this model by their own names, and says which o
   // A service that is known: its names, not translated; its default is the one that works while nothing is chosen, and the sentence below the box says so.
   const known = await open(at('https://api.deepseek.com')); known.draw('model');
   assert.deepEqual([known.say('model'), says(known)], ['m1 · high', 'low [high] max']);
+  const group = known.menu.querySelector('.look-levels');
+  assert.equal(group.getAttribute('aria-label'), '想多深');
+  assert.match(known.menu.querySelector('.look-thinking').textContent, /想多深/);
+  assert.equal(group.querySelectorAll('.look-picked').length, 1);
+  assert.equal(group.querySelector('.look-picked').parentNode.dataset.level, 'high');
+  const unknown = await open(at('https://relay.example')); unknown.draw('model');
+  assert.match(unknown.menu.querySelector('.look-thinking').textContent, /模型默认/);
   known.press('high'); await settled(); assert.deepEqual(known.did.splice(0)[0], ['patch', { threadEffort: 'high' }], 'the default can be fixed, too');
   // Pressing the level that was chosen goes back to the default of the model.
   const fixed = await open(at('https://api.deepseek.com'), { threadEffort: 'max' }); fixed.draw('model'); assert.deepEqual([fixed.say('model'), says(fixed)], ['m1 · max', 'low high [max]']);

@@ -42,7 +42,23 @@ const SecondFolder = (() => {
     defaultValue: { schema: 1, threads: {} }, sanitize: clean, capacity: [{ path: 'threads', max: 5000 }] });
   const chains = new Map(), key = workspaceBaselinePathKey;
   const rowOf = id => (safeSessionId(id) && Object.hasOwn(store.readSync().threads, id) ? store.readSync().threads[id] : null);
-  const rowsOf = session => rowOf(session?.id)?.folders || [];
+  // An unsent task has no id or durable row. Only the picker can fill these rows.
+  const drafts = new WeakMap();
+  const rowsOf = session => drafts.get(session)?.folders || rowOf(session?.id)?.folders || [];
+  function preview(head, previous) {
+    drafts.set(head, { folders: rowsOf(previous).map(row => ({ ...row })), earlier: [] });
+    return head;
+  }
+  function acceptDraft(head, session, config) {
+    return change(session.id, row => {
+      for (const item of rowsOf(head)) {
+        const at = real(item.path), no = objection(item.path, session, config, at);
+        if (no || at !== item.real) throw apiFailure('second_folder.' + (no?.code || 'changed'), { path: item.path, folder: no?.folder || item.path }, 'Choose the folder again', 409);
+        row.folders.push({ ...item });
+      }
+      return row;
+    });
+  }
   // Everything here looks at the disk through these two, and waits for it. link: where it leads, '' if it is none, null if that cannot be read.
   const onDisk = { real: p => { try { return fs.realpathSync.native(p); } catch { return ''; } },
     link: p => { try { if (!fs.lstatSync(p).isSymbolicLink()) return ''; } catch { return ''; } try { return fs.readlinkSync(p); } catch { return null; } } };
@@ -305,7 +321,7 @@ const SecondFolder = (() => {
   }
 
   // ── the person's hand (13ca) ──
-  const change = (id, work) => runKeyedChain(chains, 'all', async () => {
+  const change = (id, work) => drafts.has(id) ? work(drafts.get(id)) : runKeyedChain(chains, 'all', async () => {
     // Read anew: a file that cannot be read just now is not written over (this throws), a damaged one is kept beside.
     const kept = await readJsonForUpdate(store.filePath(), value => value.schema === 1), threads = kept ? clean(kept).threads : {};
     const after = work(threads[id] || { folders: [], earlier: [] });
@@ -404,5 +420,5 @@ const SecondFolder = (() => {
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
   Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, reasonAt, writeOff: WRITE_OFF, taken, beside, unchecked, places: session => rowsOf(session).map(row => row.real), forClaude, rule, loose, bars, namedRoots, note, carry, carryOwn,
     namesOf });
-  return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, add, readOnly, remove, store });
+  return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, preview, acceptDraft, add, readOnly, remove, store });
 })();

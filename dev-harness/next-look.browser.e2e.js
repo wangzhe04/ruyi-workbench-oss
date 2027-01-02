@@ -36,6 +36,8 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
       const found = await fx.waitForEval(`(() => { const box = document.getElementById('setcat_newLook') || document.querySelector('[data-setcat-key="newLook"] input, #setcatAppearance input[type="checkbox"]'); return box && box.checked === ${!on} ? 1 : null; })()`, 200);
       const said = await fx.evaluate(`(() => { const box = document.querySelector('#setcatAppearance input[type="checkbox"]'); const text = document.getElementById('setcatAppearance').innerText; box.click(); return text; })()`);
       const done = await fx.waitForEval(`(document.documentElement.getAttribute('data-look') === 'next') === ${on} && window.state.config.newLook === ${on} ? 1 : null`, 200);
+      ok(await fx.evaluate(`document.querySelectorAll('#settingsModal .look-settings').length === ${Number(on)}`), 'B the open settings change with the page');
+      if (on) await fx.escape(); // back from the current panel to the overview
       await fx.escape();
       await fx.waitForEval(`document.getElementById('settingsModal').classList.contains('hidden') || null`, 100);
       return { found: Boolean(found), said, done: Boolean(done) };

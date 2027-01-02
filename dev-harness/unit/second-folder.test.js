@@ -13,7 +13,7 @@ const make = (...names) => { const at = path.join(root, ...names); fs.mkdirSync(
 make('home'); make('data');
 const S = loadServerInternals(['SecondFolder', 'SecondFolderHooks', 'guardFileToolPath', 'toolCall', 'openThread', 'loadSession', 'deleteSession', 'nativeWriteAlwaysAsks', 'cliWriteTarget', 'bridgedReadPathGate',
   'inferToolResources', 'shellWorks', 'shellRests', 'authorizeRoute', 'getPromptPack', 'fileAllowedRoots', 'workspaceWriteRoots', 'registerWorkspaceAttribution', 'worksInFolders', 'otherWorkInFolder', 'AGENT_CLI_ADAPTERS', 'followClaudeRights', 'RUYI_EVENTS', 'claudeHelperRights',
-  'createThreadWorkspace', 'runGit', 'claudeExtraDirs', 'addDirArgs', 'claudeFolderRules', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'PrivacyRecipientHooks', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
+  'createThreadWorkspace', 'runGit', 'claudeExtraDirs', 'addDirArgs', 'claudeFolderRules', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'handleSessionApiRoutes', 'DesktopShell', 'PrivacyRecipientHooks', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
 after(async () => { await S.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const F = S.SecondFolder, settings = (more = {}) => ({ defaultWorkspace: make('default'), permissionMode: 'default', allowOutsideWorkspace: false, workspaces: [], recentWorkspaces: [], privacyModeV1: 'off', ...more });
 let count = 0;
@@ -477,6 +477,25 @@ test('the picker alone supplies paths, and only a fresh unchosen thread takes it
     setImmediate(() => proc.emit('close', 0));
     return proc;
   });
+  const task = async (body, pathname = '/api/session/second-folder') => {
+    const req = Readable.from([Buffer.from(JSON.stringify(body))]), result = {};
+    Object.assign(req, { method: 'POST', headers: { 'x-wcw-token': 'fixture' } });
+    await S.handleSessionApiRoutes(req, { writeHead(status) { result.status = status; }, end(json) { Object.assign(result, JSON.parse(json)); } }, pathname);
+    return result;
+  };
+  const pending = await task({ action: 'add', draft: '', paths: [home] });
+  assert.equal(pending.status, 200); assert.ok(pending.draft); assert.equal(pending.cwd, first);
+  assert.deepEqual(pending.folders.map(row => row.path), [second, third]); assert.equal(pending.refused[0].code, 'drive');
+  const send = (draft, more = {}) => task({ cwd: first, task: { draft, permissionMode: 'plan', ...more } }, '/api/sessions');
+  assert.equal((await send('missing')).status, 409);
+  assert.equal((await send(pending.draft, { permissionMode: 'bypass' })).status, 409);
+  const away = path.join(root, 'away'); fs.renameSync(second, away);
+  try { assert.equal((await send(pending.draft)).status, 409); } finally { fs.renameSync(away, second); }
+  const ready = await send(pending.draft);
+  assert.equal(ready.status, 200); assert.equal(ready.session.cwd, first);
+  assert.equal(ready.session.permissionMode, 'plan');
+  assert.deepEqual(F.views(ready.session, settings()).map(row => row.path), [second, third]);
+  assert.equal((await send(pending.draft)).status, 409);
   const added = await post(chosen.session.id, 'add', home);
   assert.equal(added.status, 200);
   assert.deepEqual(added.folders.map(row => row.path), [first, second, third]);

@@ -307,6 +307,14 @@
 :root[data-look="next"] .messages .narrative-question:has(> .narrative-state-head > .state-answered):has(> .is-answer) { margin: 4px 0 12px; padding: 0; border: 0; background: none; }
 :root[data-look="next"] .messages .narrative-question:has(> .narrative-state-head > .state-answered) > .narrative-state-head:has(+ .is-answer) { display: none; }
 :root[data-look="next"] .messages .narrative-question > .narrative-state-head:has(> .state-answered) + .is-answer { margin: 0; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
+:root[data-look="next"] .messages .narrative-state-card.narrative-permission[data-look-refused]:not(:has(> .look-live-refusals)),
+:root[data-look="next"] .messages .narrative-permission[data-look-refused] > :not(.look-live-refusals) { display: none; }
+:root[data-look="next"] .messages .look-live-refusals { flex-basis: 100%; text-align: start; font-size: var(--look-fs-note); color: var(--ink-2); }
+:root[data-look="next"] .messages .look-live-refusals::before { content: '▸ '; }
+:root[data-look="next"] .messages .look-live-refusals[aria-expanded="true"]::before { content: '▾ '; }
+:root[data-look="next"] .messages .look-refusals { margin: 4px 0 12px; }
+:root[data-look="next"] .messages .look-refusals > summary { cursor: pointer; color: var(--ink-2); font-size: var(--look-fs-note); line-height: 20px; }
+:root[data-look="next"] .messages .look-refusals > .narrative-permission { padding-inline-start: 16px; }
 /* So is a request that was refused, or that nobody answered in time. */
 :root[data-look="next"] .messages .narrative-permission:has(> .narrative-state-head > .state-denied) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 4px 0 12px; padding: 0; border: 0; background: none; }
 :root[data-look="next"] .messages .narrative-permission > .narrative-state-head:has(> .state-denied) { gap: 8px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
@@ -566,11 +574,13 @@
 :root[data-look="next"] .look-say .look-models { gap: 0; max-height: min(340px, calc(100vh - 420px)); min-height: 108px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 :root[data-look="next"] .look-say .look-models > .steward-chip-group { margin: 0; padding: 8px 12px 4px; font-size: var(--look-fs-note); font-weight: 400; line-height: 20px; color: var(--muted); }
 :root[data-look="next"] .look-say .look-models > .steward-chip-group:first-child { padding-top: 0; }
-:root[data-look="next"] .look-levels { gap: 0; margin: 12px 8px 0; padding: 3px; border-radius: var(--r-md); background: var(--panel-3); overflow-x: auto; scrollbar-width: none; }
+:root[data-look="next"] .look-thinking { display: flex; justify-content: space-between; margin: 8px 12px 4px; color: var(--ink-2); font-size: var(--look-fs-note); }
+:root[data-look="next"] .look-levels .look-picked { display: inline-block; width: 6px; height: 10px; margin: 0 7px 2px 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:root[data-look="next"] .look-levels { gap: 0; margin: 0 8px; padding: 3px; border-radius: var(--r-md); background: var(--panel-3); overflow-x: auto; scrollbar-width: none; }
 :root[data-look="next"] .look-levels button { min-width: max-content; height: 32px; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--look-fs-note); color: var(--ink-2); }
 :root[data-look="next"] .look-levels button:hover { background: var(--look-on); color: var(--look-full); }
 :root[data-look="next"] .look-levels button:focus-visible { outline-offset: -2px; }
-:root[data-look="next"] .look-levels button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+:root[data-look="next"] .look-levels button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 700; box-shadow: inset 0 0 0 1px currentColor; }
 :root[data-look="next"] .look-levels button[aria-pressed="true"]::after { content: none; }
 :root[data-look="next"] .look-levels[aria-busy] { opacity: .6; }
 :root[data-look="next"] .look-note { margin: 0; padding: 4px 12px 8px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }

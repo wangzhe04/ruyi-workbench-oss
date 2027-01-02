@@ -1,21 +1,52 @@
 'use strict';
 
 // EC-D：主题、界面密度、工作区选择与最近工作区领域。
-import { state } from './state.js'; import { isNextLook } from './look.js'; import { choosing, draftId, newTaskOpen, threadForTask } from './new-task.js';
+import { state } from './state.js'; import { isNextLook } from './look.js'; import { choosing, draftId, newTaskOpen, chooseForTask, taskChoices } from './new-task.js';
 import { api } from './net.js';
 import { $, el, toast, visibleFavoriteWorkspaces, stripWrappingQuotes, looksAbsolutePath } from './util.js';   // 两个纯判定住 util.js：顶栏粘贴路径与设置页「添加/默认工作文件夹」共用同一口径
 import { workspaceKey, untouchedHomeWorkspace, pathMiddleEllipsis } from './util.js';   // 走查 P1：路径等价判据（与设置页同一份）、首跑默认「整个用户目录」的判定、长路径中间省略
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { redrawFresh } from './look-fresh.js';
 import { folderName } from './folder-names.js';
 
-// A folder for the thread on the page: in the new look a message waits until the thread has it. For a new task (new-task.js) the thread is made for it. If that could
-// not be done, or another one was opened meanwhile, nothing is changed: the folder was meant for this task, not for all that come.
+// A new task keeps its folder on the page. The first send waits for any pending choices.
 // thread: the one it is for when that was settled earlier (js/page-drop.js); the page may show another one by now.
 function folderForTask({ alsoDefault = false, thread = '' }, choose) {
   const forTask = !thread && !alsoDefault && newTaskOpen(), id = !alsoDefault && isNextLook() && (thread || draftId()), work = choose(forTask);
   if (id) choosing(id, work.then(result => result.ok || result.sessionChanged));
   return work;
+}
+
+// 代码走查 C14:同一个文件夹带不带结尾的「\」、用「\」还是「/」都是同一个(Windows 不分大小写)。修前只比小写,
+// 粘贴一个带结尾斜杠的路径就多出一条重复的常用文件夹。存的时候去掉结尾分隔符(盘符根 C:\ 与 / 保留)。
+const folderKey = p => String(p || '').trim().replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
+function trimFolderPath(p) {
+  const s = String(p || '').trim();
+  const stripped = s.replace(/[\\/]+$/, '');
+  if (!stripped || /^[A-Za-z]:$/.test(stripped)) return s.slice(0, stripped.length + 1);
+  return stripped;
+}
+// LRU-insert a path at the front of config.recentWorkspaces (≤10, de-duped case-insensitively).
+// Persistence is deliberately owned by setWorkspace, which writes recentWorkspaces + favorite workspaces in
+// one POST. The old two-fire-and-forget-write path could race and resurrect the stale favorite list on restart.
+function pushRecentWorkspace(p) {
+  if (!p) return [];
+  const prev = Array.isArray(state.config.recentWorkspaces) ? state.config.recentWorkspaces : [];
+  const filtered = prev.filter(w => folderKey(w) !== folderKey(p));
+  const next = [p, ...filtered].slice(0, 10);
+  return next;
+}
+
+function waitForFolder(options, work) {
+  if (newTaskOpen() && !options.alsoDefault) choosing(draftId(), work.then(result => result.ok && !result.cancelled));
+  return work;
+}
+
+function chooseTaskWorkspace(dir, render) {
+  if (!chooseForTask({ cwd: dir })) return { ok: false, error: t('session.threadBatch.changed') };
+  render(); redrawFresh();
+  return { ok: true, path: dir };
 }
 
 export function createWorkspacePreferencesDomain({
@@ -117,7 +148,7 @@ function toggleUiMode() {
 // switch), falling back to the configured defaultWorkspace, then '' (server folds that to home). The turn
 // sender (sendPrompt) uses THIS as the request cwd so a per-session switch actually drives the next turn.
 function currentWorkspace() {
-  return (state.currentSession && state.currentSession.cwd) || (state.config && state.config.defaultWorkspace) || '';
+  return taskChoices()?.cwd || (state.currentSession && state.currentSession.cwd) || (state.config && state.config.defaultWorkspace) || '';
 }
 // Reflect the top-bar picker: short (basename) label + full path in the title. Called on boot, session
 // switch, and after a workspace change.
@@ -132,25 +163,6 @@ function renderWorkspacePicker() {
   // v2.7.2: 文件面板常用工作区 chips 与顶栏选择器同步刷新(boot/会话切换/工作区变更均经此)。
   renderWorkspaceFavChips(); void folderShown();
 }
-// 代码走查 C14:同一个文件夹带不带结尾的「\」、用「\」还是「/」都是同一个(Windows 不分大小写)。修前只比小写,
-// 粘贴一个带结尾斜杠的路径就多出一条重复的常用文件夹。存的时候去掉结尾分隔符(盘符根 C:\ 与 / 保留)。
-const folderKey = p => String(p || '').trim().replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
-function trimFolderPath(p) {
-  const s = String(p || '').trim();
-  const stripped = s.replace(/[\\/]+$/, '');
-  if (!stripped || /^[A-Za-z]:$/.test(stripped)) return s.slice(0, stripped.length + 1);
-  return stripped;
-}
-// LRU-insert a path at the front of config.recentWorkspaces (≤10, de-duped case-insensitively).
-// Persistence is deliberately owned by setWorkspace, which writes recentWorkspaces + favorite workspaces in
-// one POST. The old two-fire-and-forget-write path could race and resurrect the stale favorite list on restart.
-function pushRecentWorkspace(p) {
-  if (!p) return [];
-  const prev = Array.isArray(state.config.recentWorkspaces) ? state.config.recentWorkspaces : [];
-  const filtered = prev.filter(w => folderKey(w) !== folderKey(p));
-  const next = [p, ...filtered].slice(0, 10);
-  return next;
-}
 // Switch the current session's working folder to `dir`. Persists session.cwd (patchSession) + LRU + toast +
 // refreshes the picker and the file tree (if its tab is showing). When alsoDefault is true, also writes
 // config.defaultWorkspace (the 「设为默认工作区」 secondary option).
@@ -163,7 +175,8 @@ function pushRecentWorkspace(p) {
 const setWorkspace = (dir, options = {}) => folderForTask(options, forTask => chooseWorkspace(dir, options, forTask));
 async function chooseWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false, thread = '' }, forTask) {
   dir = trimFolderPath(dir); if (!dir || !looksAbsolutePath(dir)) return { ok: false, error: t(dir ? 'workspace.pathAbsoluteRequired' : 'workspace.pathRequired') };
-  const target = thread || (alsoDefault ? state.currentSession : await threadForTask())?.id; if (forTask && !target) return { ok: false, error: '' };
+  if (forTask) return chooseTaskWorkspace(dir, renderWorkspacePicker);
+  const target = thread || state.currentSession?.id;
   // The folders so far are in the settings: added to an unread list, this one would replace them all, and become the default one.
   try { await settingsRead(); } catch (e) { const error = t('workspace.switch.failed', { reason: apiErrText(e) }); toast(error, 'err'); return { ok: false, error }; }
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。
@@ -215,7 +228,8 @@ async function chooseWorkspace(dir, { alsoDefault = false, replaceHomeDefault = 
 // Native folder dialog → on success, switch the workspace. Shared by the picker popover's 浏览 button.
 // 返回 { ok, path?, cancelled?, error?, hint? } —— 向导据此就地说清「为什么没弹出来、该怎么办」并露出手填框
 // （走查 #8：修前失败只有一闪而过的 toast，被向导弹层盖着，看起来就是「点了没反应」）。
-async function pickWorkspaceNative({ alsoDefault = false, replaceHomeDefault = false } = {}) {
+const pickWorkspaceNative = (options = {}) => waitForFolder(options, browseWorkspace(options));
+async function browseWorkspace({ alsoDefault = false, replaceHomeDefault = false } = {}) {
   const target = state.currentSession?.id;
   toast(t('workspace.picker.opening'), '');
   let r;

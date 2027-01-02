@@ -114,6 +114,7 @@ const { ok } = t;
 
     /* Exact levels, another window and the actual request on each thread. */
     await open('model');
+    ok(await on(`const group = document.querySelector('.look-levels'), tick = group.querySelector('[aria-pressed=true] .look-picked'); return tick?.checkVisibility() && group.getAttribute('aria-label') === document.querySelector('.look-thinking').innerText.trim()`), 'E1 the active level has a visible mark and the group has a name');
     const exact = await on(`const menu = document.querySelector('.look-say [data-kind="model"]'), pressed = menu.querySelector('[data-level][aria-pressed="true"]').dataset.level; $('promptInput').focus(); return pressed`);
     await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { threadEffort: 'minimal' });
     ok(exact === 'high' && await until('model', ' · Minimal') && await on(`return document.querySelector('.look-say [data-kind="model"]').hidden`), 'E1 a level this service does not list, chosen elsewhere: it is kept and said by its name');

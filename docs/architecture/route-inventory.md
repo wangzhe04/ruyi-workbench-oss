@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 218(精确 193 / 前缀 13 / 正则 12),ROUTE_AUTH 207 条,生成于 2027-01-02T03:19:13.763Z。
+> 判定点 218(精确 193 / 前缀 13 / 正则 12),ROUTE_AUTH 207 条,生成于 2027-01-02T04:22:04.246Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -284,7 +284,7 @@
 | GET | `/api/sessions/search` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | broken-vc-runtime.e2e.js, one-workbench-frame.browser.e2e.js, rail-session-search.browser.e2e.js 等 12 件 |
 | POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 395 件 |
 | POST | `/api/session/workspace-group` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-workspace-group.browser.e2e.js |
-| GET/POST | `/api/session/second-folder` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | claude-permission-bridge-mode.e2e.js, next-look-new-task.browser.e2e.js, second-folder-undo.browser.e2e.js 等 5 件 |
+| GET/POST | `/api/session/second-folder` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | claude-permission-bridge-mode.e2e.js, next-look-new-task.browser.e2e.js, second-folder-undo.browser.e2e.js 等 7 件 |
 | GET | `/api/session/branch` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | — |
 | POST | `/api/session/seen` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | steward-board.static.e2e.js, thread-seen.browser.e2e.js, thread-seen-write.test.js |
 | POST | `/api/session/archive` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | rail-now.browser.e2e.js, rail-races.e2e.js, rail-real.browser.e2e.js 等 6 件 |

@@ -82,16 +82,72 @@ test('a choice whose thread was given up for another one does not reach that one
   await choose(null, { id: 'B' }); await choose({ id: 'N' }, { id: 'B' }); assert.deepEqual(asked, []); await choose({ id: 'N' }, { id: 'N' }); assert.equal(asked[0], '/api/sessions/N');
 });
 
-test('a folder for the new task never becomes the folder of all new threads, and the message waits until the thread has it', async context => {
+test('a folder for the new task waits for the first send and does not change the default', async context => {
   const { createWorkspacePreferencesDomain } = await page.load('workspace-preferences.js'), { bindNewTask, choicesSaved } = await page.load('new-task.js'), { state } = await page.load('state.js'), did = [];
   page.fromIndex(); document.documentElement.dataset.look = 'next'; context.after(() => { delete document.documentElement.dataset.look; });
-  Object.assign(state, { config: { defaultWorkspace: 'C:\\usual', workspaces: [{ path: 'C:\\usual' }] }, currentSession: null, newTask: true, chosenWorkspace: '' }); let patched;
-  const { setWorkspace } = createWorkspacePreferencesDomain({ saveConfigPartial: async patch => { did.push(patch.defaultWorkspace); return true; }, patchSession: (id, patch) => { did.push(id + ' ' + patch.cwd); return new Promise(yes => { patched = yes; }); } });
-  bindNewTask(async () => null); assert.equal((await setWorkspace('C:\\other')).ok, false); assert.deepEqual([did, state.chosenWorkspace], [[], ''], 'another thread was opened meanwhile');
-  await new Promise(go => setTimeout(go, 0));
-  bindNewTask(async () => { state.newTask = false; return state.currentSession = { id: 'N' }; }); const chosen = setWorkspace('C:\\other'); let sends = false; await new Promise(go => setTimeout(go, 0)); void choicesSaved().then(ok => { sends = ok; });
-  await new Promise(go => setTimeout(go, 10)); assert.deepEqual([did, sends], [['N C:\\other'], false]); patched({}); assert.equal((await chosen).ok, true); await new Promise(go => setTimeout(go, 0)); assert.deepEqual([did, sends], [['N C:\\other', 'C:\\usual'], true]);
-  void setWorkspace('C:\\third'); let later = false; void choicesSaved().then(ok => { later = ok; }); await new Promise(go => setTimeout(go, 10)); assert.equal(later, false, 'the thread is there, the folder is not'); patched({}); await new Promise(go => setTimeout(go, 10)); assert.equal(later, true); state.currentSession = null;
+  Object.assign(state, { config: { defaultWorkspace: 'C:\\usual', workspaces: [{ path: 'C:\\usual' }] }, currentSession: null, newTask: true, openingThread: null, chosenWorkspace: '' }); let patched;
+  const { setWorkspace, currentWorkspace } = createWorkspacePreferencesDomain({ saveConfigPartial: async patch => { did.push(patch.defaultWorkspace); return true; }, patchSession: (id, patch) => { did.push(id + ' ' + patch.cwd); return new Promise(yes => { patched = yes; }); } });
+  bindNewTask(async () => { did.push('made'); return null; });
+  await setWorkspace('C:/other'); assert.deepEqual(did, []); assert.equal(currentWorkspace(), 'C:/other');
+  state.currentSession = { id: 'N', cwd: 'C:/usual' }; state.newTask = false; assert.equal(currentWorkspace(), 'C:/usual');
+  void setWorkspace('C:\\third'); let later = false; void choicesSaved().then(ok => { later = ok; }); await new Promise(go => setTimeout(go, 10)); assert.equal(later, false, 'the thread is there, the folder is not'); patched({}); await new Promise(go => setTimeout(go, 10)); assert.equal(later, true);
+  state.currentSession = null; state.newTask = true; assert.equal(currentWorkspace(), 'C:/other');
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  const domain = createSessionExperienceDomain({ renderStaticMessage: () => document.createElement('div') });
+  let request, fails = true;
+  page.api = async (url, options) => {
+    if (url === '/api/sessions' && options?.method === 'POST') { request = JSON.parse(options.body); if (fails) throw Error('gone'); return { ok: true, session: { id: 'first', cwd: request.cwd, messages: [] } }; }
+    return { sessions: [], grants: [] };
+  };
+  const input = document.getElementById('promptInput'); input.value = 'keep these words';
+  await assert.rejects(domain.newSession()); await page.wait(); assert.deepEqual([state.currentSession, input.value, request.cwd], [null, 'keep these words', 'C:/other']);
+  fails = false; await domain.newSession(); await page.wait(); assert.equal(state.currentSession.cwd, 'C:/other');
+  await domain.blankTask(); assert.equal(currentWorkspace(), state.config.defaultWorkspace);
+});
+
+test('the model and permission picked on the page go with the first sentence', async context => {
+  context.after(() => { delete document.documentElement.dataset.look; });
+  const { createThreadHead } = await page.load('thread-head.js'), { state } = await page.load('state.js'), { bindNewTask, startTask } = await page.load('new-task.js');
+  page.fromIndex(); document.documentElement.dataset.look = 'next'; let made = 0;
+  Object.assign(state, { newTask: true, currentSession: null, config: { permissionMode: 'default', activeProvider: 'p', providers: [{ id: 'p', label: 'P', baseUrl: 'https://p.example', model: 'a', models: [{ id: 'a' }, { id: 'b' }] }] } });
+  bindNewTask(async () => { made++; return null; });
+  const head = createThreadHead({ state }); const host = page.add('div', '', 'look-say'); head.chips.mount(host); head.render();
+  head.chips.open('permission'); host.querySelector('[data-permission-mode="plan"]').click();
+  await page.wait(); assert.equal(made, 0);
+  head.chips.open('model'); host.querySelector('[data-model-id="b"]').click(); head.render();
+  let body; await startTask('', async data => { body = data; return { session: {} }; });
+  assert.deepEqual([made, body.task.permissionMode, body.task.engineRoute.model], [0, 'plan', 'b']);
+  delete document.documentElement.dataset.look;
+});
+
+test('on first start the native picker can finish after Enter without a thread, retaining every folder in order', async context => {
+  page.fromIndex(); await (await page.load('i18n.js')).setLocale('en-US');
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  document.documentElement.dataset.look = 'next'; context.after(() => { delete document.documentElement.dataset.look; });
+  const { createSecondFolder } = await page.load('second-folder.js'), { state } = await page.load('state.js'), { choicesSaved } = await page.load('new-task.js');
+  const before = state.config; context.after(() => { state.config = before; });
+  Object.assign(state, { newTask: false, sessions: [], currentSession: null, config: { newLook: true, defaultWorkspace: 'C:/usual' } });
+  let made = 0, finish, saved, sent;
+  const folders = ['two','three','four'].map(name => ({ path: 'C:/' + name, name, state: 'ok', edit: true }));
+  page.api = async (url, opts) => {
+    if (url === '/api/session/second-folder' && opts.method === 'POST') return new Promise(done => { finish = done; });
+    if (url === '/api/sessions' && opts.method === 'POST') { sent = JSON.parse(opts.body); return { session: { id: 'all', messages: [], cwd: sent.cwd } }; }
+    return { sessions: [], grants: [] };
+  };
+  const host = page.add('div'), reports = [], line = createSecondFolder({ host, report: rows => reports.push(...rows), newSession: () => { made++; } });
+  const adding = line.add(); void choicesSaved().then(ok => { saved = ok; }); await page.wait();
+  assert.deepEqual([made, saved], [0, undefined]);
+  finish({ ok: true, cwd: 'C:/one', folders, draft: 'batch', added: folders.map(f => f.path) });
+  await adding; await page.wait(); assert.equal(saved, true); await line.refresh();
+  assert.deepEqual([...host.querySelectorAll('.folder-label')].map(n => n.textContent), ['one','two','three','four']);
+  const submit = page.api;
+  page.api = async () => ({ ok: true, folders, refused: [{ path: 'X:/absent', code: 'gone' }], added: [] });
+  const refused = line.add(), send = choicesSaved(); await refused;
+  assert.equal(await send, false, 'a partial or failed choice must stop a simultaneous Enter');
+  assert.ok(reports[0].includes('X:/absent'));
+  page.api = submit;
+  await createSessionExperienceDomain({ renderStaticMessage: () => document.createElement('div') }).newSession();
+  assert.deepEqual([sent.cwd, sent.task?.draft], ['C:/one', 'batch']);
 });
 
 test('a message is tried again with the chosen model once its turn is over, and not when anything was said since, be it in the same words', async () => {

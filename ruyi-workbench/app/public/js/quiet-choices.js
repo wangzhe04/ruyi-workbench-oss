@@ -43,10 +43,14 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     if (route.engine === 'openai' && !route.model) route.model = providerOf(route.providerId)?.model || '';
     return route;
   }
+  function thinking(session, route) {
+    const effective = (state?.newTask || config().newLook && !state?.sessions?.length) && !session?.id ? { threadEffort: config().lastThreadEffort, ...session } : session;
+    return effortForThread(effective, route, config());
+  }
   function effort(own) {
     const session = own.session(), route = resolveEngineRoute(session, config());
     if (modelStateOf(session, config()) !== 'ready') return null;
-    const choice = effortForThread(session, route, config());
+    const choice = thinking(session, route);
     if (choice.off) return choice;
     const save = value => {
       const receipt = t(runs() ? 'modelMenu.effortChangedNextTurn' : 'modelMenu.effortChanged', { effort: value ? effortName(choice.row, value) : t(choice.providerMode ? 'provider.reasoningEffort.default' : 'thinkingEffort.default') });
@@ -80,7 +84,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
     const route = answering(session), selected = own.options(route).find(is(route));
     const name = modelName(chatProviders(config()), { ...route, modelLabel: selected?.label, agentCliLabel: route.engine === 'agent' ? engineName(route) : '' }, engineName(route));
-    const choice = effortForThread(session, route, config());
+    const choice = thinking(session, route);
     const think = choice.off ? t('look.think.off') : choice.shown && effortName(choice.row, choice.shown), says = model => (think ? t('look.model.sentence', { model, think }) : model);
     const full = says(name.full), { model, from } = shortModel(name);
     if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
@@ -96,7 +100,10 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     if (off) return menu.append(el('p', 'look-note', t('look.think.off.hint')));
     if (!levels.length) return;
     const all = el('div', 'look-seg look-levels');
-    all.setAttribute('role', 'group'); all.setAttribute('aria-label', t('modelMenu.thinkingEffort')); all.title = t('modelMenu.effortRebillHint');
+    const label = t('look.think.label'), heading = el('div', 'look-thinking', label);
+    if (!shown) heading.append(el('span', '', t('provider.reasoningEffort.default')));
+    menu.append(heading);
+    all.setAttribute('role', 'group'); all.setAttribute('aria-label', shown ? label : label + ' · ' + t('provider.reasoningEffort.default')); all.title = t('modelMenu.effortRebillHint');
     for (const level of levels) {
       const next = level === current ? '' : level, one = button('', effortName(row, level), async () => {
         if (all.hasAttribute('aria-busy')) return;
@@ -106,6 +113,10 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
         all.removeAttribute('aria-busy');
         if (all.parentNode === menu && (saved || own.session()?.threadEffort === next)) own.again();
       });
+      if (level === shown) {
+        const tick = el('span', 'look-picked'); tick.setAttribute('aria-hidden', 'true');
+        one.prepend(tick);
+      }
       one.setAttribute('aria-pressed', String(level === shown)); one.dataset.level = level; if (level === current) one.title = t('look.think.again'); all.append(one);
     }
     menu.append(all);

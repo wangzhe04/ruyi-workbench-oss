@@ -4171,6 +4171,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call"
@@ -27321,6 +27328,7 @@
         "queryThread",
         "readCheckpointDiffCurrent",
         "readProxyModelsCache",
+        "requestedSessionSkills",
         "resetOrphanedMissionDrivers",
         "resolveBindHost",
         "resolveNodeModel",
@@ -30505,6 +30513,7 @@
         "buildMissionAggregateRows",
         "buildMissionCard",
         "canonicalDecisionValue",
+        "checkThreadChoices",
         "clipMissionRunText",
         "composerDraftChains",
         "composerDraftStore",
@@ -30540,11 +30549,13 @@
         "missionSearchHitCardCache",
         "missionsWithoutCard",
         "normalizeContractQuestionDecision",
+        "openPageTask",
         "overlayMissionAggregateFields",
         "pendingInterventionItem",
         "pendingInterventionRefs",
         "pendingInterventionRefsMemo",
         "permissionAgreedBy",
+        "recordThreadChoices",
         "searchSessionsByContent",
         "sessionBackgroundRunRows",
         "sessionEnvelopeEtag",
@@ -31131,6 +31142,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "rememberLastUsedEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_READ_RETRIES",
           "kinds": [
             "read"
@@ -31292,6 +31310,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "tellThreadChoices",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
@@ -31412,6 +31437,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "privacyInspectLocalPath",
           "kinds": [
             "call"
           ]
@@ -31804,6 +31836,13 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "applyReplanPatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "requestedSessionSkills",
           "kinds": [
             "call"
           ]
@@ -47525,6 +47564,11 @@
       "file": "13ca-second-folder.js",
       "layer": "unclassified",
       "provides": [
+        "claimFolders",
+        "folderDraft",
+        "folderDrafts",
+        "pendingFolderHead",
+        "rememberFolderDraft",
         "secondFolder",
         "secondFolderWindow"
       ],
@@ -47559,6 +47603,20 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -47569,6 +47627,13 @@
           "symbol": "json",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
           ]
         },
         {

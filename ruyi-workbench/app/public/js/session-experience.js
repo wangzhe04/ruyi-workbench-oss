@@ -46,7 +46,7 @@ import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
 import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
-import { isNextLook } from './look.js'; import { NEW_TASK, newTaskOpen } from './new-task.js';
+import { isNextLook } from './look.js'; import { NEW_TASK, newTaskOpen, startTask } from './new-task.js';
 import { freshPage, redrawFresh } from './look-fresh.js';
 import { missionRest, paintProgress, takeProgress } from './progress-list.js';   // the two strips below as one list, in the new look
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -1167,8 +1167,8 @@ async function createThread(options, making) {
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 标题留空，首轮结束后自动命名。
-  const res = options.blank ? { session: null } : await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });   // blank: the page of a new task, which has no thread yet (new-task.js)
-  if (seq !== sessionOpenSeq) return null;
+  const res = options.blank ? { session: null } : await startTask(cwd, body => api('/api/sessions', { method: 'POST', body: JSON.stringify(body) }));   // blank: the page of a new task, which has no thread yet (new-task.js)
+  if (!res || seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
   state.currentSession = res.session; state.newTask = options.blank === true; making.selected = true;
   options.onSelected?.();

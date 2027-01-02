@@ -50,6 +50,36 @@ for (const claim of ['“All changes saved.” is incorrect.', 'Click “Delete 
   });
 }
 
+test('a run of refusals keeps every decision and stops at another command, reason or interruption', async () => {
+  const { add, load } = installPage(), { furnishAnswers, quietLive, presentMessage } = await load('look-answers.js'), { createMoves } = await load('look-moves.js');
+  const { t, tCount, setLocale } = await load('i18n.js'), { el } = await load('util.js'), { createStateCards } = await load('turn-pieces.js');
+  await setLocale('en-US');
+  const { narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName: () => 'Run command' });
+  const box = add('div', 'messages', 'messages'), row = add('article', '', 'message assistant', box), main = add('div', '', 'msg-main', row);
+  const deny = (command, note = 'denied by user') => main.append(narrativeSemanticCard({ type: 'permission', status: 'denied', toolName: 'run', input: { command }, note, requestId: String(main.children.length) }));
+  deny('one'); deny('one'); deny('one'); deny('two'); deny('two', 'permission prompt timed out');
+  add('p', '', 'bubble', main); deny('two', 'permission prompt timed out');
+  const original = [...main.children], moves = createMoves();
+  try {
+    row.dataset.turnOf = 'live';
+    furnishAnswers(moves); quietLive(main);
+    const live = main.querySelector('.look-live-refusals');
+    assert.equal(live?.getAttribute('aria-expanded'), 'false');
+    assert.equal(main.querySelectorAll('[data-look-refused]').length, 3);
+    live.click();
+    assert.equal(live.getAttribute('aria-expanded'), 'true');
+    assert.equal(main.querySelectorAll('[data-look-refused]').length, 0);
+    presentMessage(row);
+    assert.equal(main.querySelector('.look-live-refusals'), null);
+    const groups = main.querySelectorAll('.look-refusals'); assert.equal(groups.length, 1);
+    assert.match(groups[0].querySelector('summary').textContent, /Run command.*refused 3 times/);
+    groups[0].open = true;
+    assert.deepEqual([...groups[0].querySelectorAll('.narrative-permission')].map(n => n.dataset.segmentKey), ['0','1','2']);
+  } finally { moves.back(); }
+  assert.ok(original.every((node, i) => main.children[i] === node));
+  box.remove();
+});
+
 test('The transcript keeps the journal actions and restores the original nodes when the look is turned off', async () => {
   const page = installPage();
   const { add, load } = page;

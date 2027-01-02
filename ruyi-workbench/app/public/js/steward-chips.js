@@ -748,7 +748,7 @@ export function createQuickSwitchChips({
   //   appendTail(menu, { route, close, redraw }) -> void（强度选择器、刷新、管理服务商…；
   //   redraw 供「刷新模型列表」使用：候选来源换了就在原菜单上重画，不把选择界面关掉）
   // 不注入就一件都不出现（抽屉与左栏看板密度维持原样）。
-  modelMenuExtras = null, offers = () => '', make = async () => null, choosing = (id, work) => work,   // offers: a new task is on the page (its id), which gets its thread with the first choice (make). choosing: a message waits for it (new-task.js)
+  modelMenuExtras = null, offers = () => '', stage = null, make = async () => null, choosing = (id, work) => work,   // offers: a new task is on the page (its id). stage: hold a choice until its first message (new-task.js)
   // 121 走查1-⑤：回执写到哪儿由宿主说了算（见下面 note()）。不传就是原来那条路
   // （写 #stewardDrawerNote，管家两处宿主用的就是它）。
   noteSink = null, quiet = () => null,   // quiet: what stands in the new look (3.5) instead of the names and menus of this file (js/quiet-choices.js)
@@ -819,6 +819,7 @@ export function createQuickSwitchChips({
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
   let changesAsked = 0, changeAnswered = 0, routesAsked = 0;
   async function patchSession(patch, receipt = '') {
+    if (!sessionId && offers() && stage) { const saved = stage(patch); if (saved) { session = saved; render(); } return saved; }
     if (!sessionId && offers()) return choosing(offers(), make().then(made => (made && made.id === sessionId ? patchSession(patch, receipt) : null))); const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
     const failed = error => {
       if (!receipt || id === sessionId && turn >= changeAnswered) note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
@@ -1276,7 +1277,6 @@ export function createQuickSwitchChips({
   let shown = true;   // a line that prints no chips gets no words: setSession(next, false)
   function render() {
     for (const [kind, chip] of chips) {
-      chip.button.disabled = !sessionId;
       chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
       if (!shown) continue;
       const sentence = quiet()?.value(kind, own, chip.button);

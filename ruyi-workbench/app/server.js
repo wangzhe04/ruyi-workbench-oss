@@ -27015,7 +27015,23 @@ const SecondFolder = (() => {
     defaultValue: { schema: 1, threads: {} }, sanitize: clean, capacity: [{ path: 'threads', max: 5000 }] });
   const chains = new Map(), key = workspaceBaselinePathKey;
   const rowOf = id => (safeSessionId(id) && Object.hasOwn(store.readSync().threads, id) ? store.readSync().threads[id] : null);
-  const rowsOf = session => rowOf(session?.id)?.folders || [];
+  // An unsent task has no id or durable row. Only the picker can fill these rows.
+  const drafts = new WeakMap();
+  const rowsOf = session => drafts.get(session)?.folders || rowOf(session?.id)?.folders || [];
+  function preview(head, previous) {
+    drafts.set(head, { folders: rowsOf(previous).map(row => ({ ...row })), earlier: [] });
+    return head;
+  }
+  function acceptDraft(head, session, config) {
+    return change(session.id, row => {
+      for (const item of rowsOf(head)) {
+        const at = real(item.path), no = objection(item.path, session, config, at);
+        if (no || at !== item.real) throw apiFailure('second_folder.' + (no?.code || 'changed'), { path: item.path, folder: no?.folder || item.path }, 'Choose the folder again', 409);
+        row.folders.push({ ...item });
+      }
+      return row;
+    });
+  }
   // Everything here looks at the disk through these two, and waits for it. link: where it leads, '' if it is none, null if that cannot be read.
   const onDisk = { real: p => { try { return fs.realpathSync.native(p); } catch { return ''; } },
     link: p => { try { if (!fs.lstatSync(p).isSymbolicLink()) return ''; } catch { return ''; } try { return fs.readlinkSync(p); } catch { return null; } } };
@@ -27278,7 +27294,7 @@ const SecondFolder = (() => {
   }
 
   // ── the person's hand (13ca) ──
-  const change = (id, work) => runKeyedChain(chains, 'all', async () => {
+  const change = (id, work) => drafts.has(id) ? work(drafts.get(id)) : runKeyedChain(chains, 'all', async () => {
     // Read anew: a file that cannot be read just now is not written over (this throws), a damaged one is kept beside.
     const kept = await readJsonForUpdate(store.filePath(), value => value.schema === 1), threads = kept ? clean(kept).threads : {};
     const after = work(threads[id] || { folders: [], earlier: [] });
@@ -27377,7 +27393,7 @@ const SecondFolder = (() => {
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
   Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, reasonAt, writeOff: WRITE_OFF, taken, beside, unchecked, places: session => rowsOf(session).map(row => row.real), forClaude, rule, loose, bars, namedRoots, note, carry, carryOwn,
     namesOf });
-  return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, add, readOnly, remove, store });
+  return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, preview, acceptDraft, add, readOnly, remove, store });
 })();
 
 // Host-only drive classification; no user path, directory or volume-content probes.
@@ -109896,9 +109912,7 @@ async function memoryReadFolder(query, config) {
 // 收尾覆盖)。管家另写一份等于第二套语义,迟早两边打架。
 // 返回 { ok:true, skills } 或 { ok:false, error:'session not found' }(路由把它翻成 404;
 // 管家工具把它翻成 not_found 稳定信封)。
-async function setSessionSkillsCore(sessionId, skills) {
-  const session = await loadSession(String(sessionId || '')).catch(() => null);
-  if (!session) return { ok: false, error: 'session not found' };
+async function requestedSessionSkills(session, skills) {
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
@@ -109909,7 +109923,12 @@ async function setSessionSkillsCore(sessionId, skills) {
   });
   // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
   const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
-  const requested = sessionSkillRecords([...registry, ...held], skills);
+  return sessionSkillRecords([...registry, ...held], skills);
+}
+async function setSessionSkillsCore(sessionId, skills) {
+  const session = await loadSession(String(sessionId || '')).catch(() => null);
+  if (!session) return { ok: false, error: 'session not found' };
+  const requested = await requestedSessionSkills(session, skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
@@ -113884,6 +113903,82 @@ function followNeedsYes(body) {
     throw Object.assign(new Error(`following the default means '${goes}' now, which asks less than this thread does; it requires an explicit confirm:true`), { code: 'permission.confirm_required', permissionMode: goes });
   };
 }
+async function checkThreadChoices(body) {
+  if (body && Object.hasOwn(body, 'threadEffort')) {
+    if (!validThreadEffort(body.threadEffort)) return apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400);
+    if (!(await readConfig()).newLook) return apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409);
+  }
+  // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
+  // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
+  //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
+  //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
+  //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
+  //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
+  //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
+  //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
+  if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
+    const requested = body.permissionMode == null ? '' : String(body.permissionMode);
+    if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
+      return apiFailure('session.invalid_permission_mode', { permissionMode: requested, allowed: PERMISSION_MODES },
+        `permissionMode must be one of ${PERMISSION_MODES.join('/')}, or null/"" to follow the global default`, 400);
+    }
+    if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested) && body.confirm !== true) {
+      return apiFailure('permission.confirm_required', { permissionMode: requested },
+        'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409);
+    }
+    if (!requested) await readConfig();   // followNeedsYes asks what the process has at hand
+  }
+}
+async function recordThreadChoices(session, body) {
+  let effortDefaultSaved;
+  if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+    if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+    current.lastThreadEffort = body.threadEffort;
+  }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
+  const patchedConfig = await readConfig();
+  // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
+  if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
+    logEvent({
+      kind: 'session', source: 'permission_mode', sessionId: session.id,
+      permissionMode: sessionMeta(session).permissionMode,
+      effectivePermissionMode: resolvePermissionMode({ session, config: patchedConfig }),
+      confirmed: body.confirm === true,
+    });
+  }
+  return { patchedConfig, effortDefaultSaved };
+}
+
+// Only a blank user task can have staged choices. Validate before openThread publishes anything.
+async function openPageTask(res, { cwd, title, task }) {
+  runnableAgentCli(task.engineRoute?.engine === 'openai' ? '' : task.engineRoute?.agentCliType);
+  const invalid = await checkThreadChoices(task);
+  if (invalid) return send(res, invalid);
+  if (cwd && typeof cwd === 'string') {
+    try {
+      if (!path.isAbsolute(cwd) || /^[\\/]{2}/.test(cwd)) throw Error();
+      await privacyInspectLocalPath(cwd);
+    } catch { return send(res, apiFailure('second_folder.network', { path: cwd }, 'Choose a local folder', 409)); }
+    if (!await fsp.stat(cwd).then(stat => stat.isDirectory(), () => false))
+      return send(res, apiFailure('second_folder.gone', { path: cwd }, 'Choose a folder', 409));
+  }
+  const open = attach => openThread({ by: 'user', title, cwd, engineRoute: task.engineRoute, threadEffort: task.threadEffort, async shape(made) {
+    if (task.skills?.length) {
+      made.skills = await requestedSessionSkills(made, task.skills);
+      if (made.skills.length !== task.skills.length) throw apiFailure('skills.list_unreadable', {}, 'Check the selected skills', 409);
+    }
+    if (task.permissionMode) made.permissionMode = String(task.permissionMode);
+    if (task.engineRoute) made.engineRouteScope = 'thread';
+    if (attach) await attach(made);
+  } });
+  let session;
+  try { session = task.draft ? await ThreadHooks.claimFolders(task.draft, open) : await open(); }
+  catch (error) { if (error?.status === 409 && error.body) return send(res, error); throw error; }
+  if (task.engineRoute) void rememberLastUsedEngineRoute(session.engineRoute, null, { ifNoneChosen: true, chosen: true });
+  tellThreadChoices(session, task);
+  const { effortDefaultSaved } = await recordThreadChoices(session, task);
+  return send(res, json({ ok: true, session, effortDefaultSaved }));
+}
+
 async function handleSessionApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/composer-drafts') {
     const result = await composerDrafts(await readJsonBody(req));
@@ -113931,6 +114026,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // A conversation that comes back from a file keeps what it must not be given to remember (00e): what was taken away from it, the list chosen by hand, "off". What
     // the file would give it beyond that - the pins - it does not get: whoever wrote the file would choose what goes along with every message.
     const kept = Array.isArray(messages) && messages.length && body.memory && typeof body.memory === 'object' ? { ...cleanThreadMemory(body.memory), memoryPins: undefined } : null;
+    if (body?.task && typeof body.task === 'object' && !messages) return openPageTask(res, body);
     const session = await openThread({ by: 'user', title, cwd, messages, engineRoute, ...(kept && (kept.memoriesExplicit || kept.memoryExclusions.length) ? { shape: made => { putThreadMemory(made, kept); } } : {}) });
     return send(res, json({ ok: true, session }));
   }
@@ -114187,30 +114283,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
-      if (body && Object.hasOwn(body, 'threadEffort')) {
-        if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
-        if (!(await readConfig()).newLook) return send(res, apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409));
-      }
-      // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
-      // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
-      //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
-      //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
-      //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
-      //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
-      //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
-      //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
-      if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
-        const requested = body.permissionMode == null ? '' : String(body.permissionMode);
-        if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
-          return send(res, apiFailure('session.invalid_permission_mode', { permissionMode: requested, allowed: PERMISSION_MODES },
-            `permissionMode must be one of ${PERMISSION_MODES.join('/')}, or null/"" to follow the global default`, 400));
-        }
-        if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested) && body.confirm !== true) {
-          return send(res, apiFailure('permission.confirm_required', { permissionMode: requested },
-            'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409));
-        }
-        if (!requested) await readConfig();   // followNeedsYes asks what the process has at hand
-      }
+      const invalid = await checkThreadChoices(body); if (invalid) return send(res, invalid);
       // 117z-E2b 提交②(27 号文 §11.21.7 债 ②):给线程开桌面工具是与「切全自动」同一道门的另一种口径 ——
       // 修前只有 permissionMode 要 confirm:true,`desktopTools:true` 直接过。严格只看 === true:false / null /
       // '' / 不带键都是收紧或清除,与 permissionMode 那条一样不需要确认。错误码沿用同一个,前端一处分支。
@@ -114222,21 +114295,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
-      let effortDefaultSaved;
-      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
-        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
-        current.lastThreadEffort = body.threadEffort;
-      }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
-      const patchedConfig = await readConfig();
-      // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
-      if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
-        logEvent({
-          kind: 'session', source: 'permission_mode', sessionId: id,
-          permissionMode: sessionMeta(session).permissionMode,
-          effectivePermissionMode: resolvePermissionMode({ session, config: patchedConfig }),
-          confirmed: body.confirm === true,
-        });
-      }
+      const { patchedConfig, effortDefaultSaved } = await recordThreadChoices(session, body);
       // 117z-E2b 提交②:桌面工具的会话级覆盖同样是安全面,照 permission_mode 那条的形状记一行
       //(哪条线程、写成了什么、是不是带 confirm 来的)。desktopTools 读的是落盘后的三态(true/false/null)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'desktopTools')) {
@@ -139404,12 +139463,52 @@ public static class RuyiAwake {
 // path only says which folder of the list is meant (a page that knows one folder may leave it out while there is one). It never brings a new one: the
 // routes need the token of the page, but the token is no proof of a person: any program that this person runs on this computer can ask for it
 // (/api/bootstrap), so a command of a model could, too. What it could reach here is a window that asks the person, and what takes rights away.
+// A handle refers only to picker results in this process. No thread, disk entry or global
+// workspace permission exists while a task is being composed. Old handles fail closed.
+const folderDrafts = new Map();
+function rememberFolderDraft(head, previous) {
+  const key = crypto.randomUUID();
+  folderDrafts.delete(previous);
+  folderDrafts.set(key, { head, root: dataRoot() });
+  if (folderDrafts.size > 64) folderDrafts.delete(folderDrafts.keys().next().value);
+  return key;
+}
+function folderDraft(key) {
+  const entry = folderDrafts.get(key);
+  return entry?.root === dataRoot() && !entry.busy ? entry : null;
+}
+ThreadHooks.claimFolders = async function claimFolders(key, open) {
+  const entry = folderDraft(key);
+  if (!entry) throw apiFailure('second_folder.changed', { expired: true }, 'Choose the folders again', 409);
+  entry.busy = true;
+  try {
+    const result = await open(async session => {
+      const config = await readConfig(), head = entry.head;
+      if (head.pickedMain && session.cwd === head.cwd && (SecondFolder.objection(head.cwd, session, config, undefined, true) || fs.realpathSync.native(head.cwd) !== head.cwd))
+        throw apiFailure('second_folder.changed', { path: head.cwd }, 'Choose the folder again', 409);
+      await SecondFolder.acceptDraft(head, session, config);
+    });
+    folderDrafts.delete(key);
+    return result;
+  } finally { entry.busy = false; }
+};
+async function pendingFolderHead(body) {
+  const previous = folderDraft(body.draft)?.head;
+  if (body.draft && !previous || !body.draft && body.action !== 'add') return null;
+  const cwd = typeof body.cwd === 'string' && body.cwd || '';
+  return SecondFolder.preview({ cwd: cwd || (await readConfig()).defaultWorkspace || os.homedir(),
+    implicitWorkspace: !cwd, messages: [], pickedMain: !!previous?.pickedMain && previous.cwd === cwd }, previous);
+}
+
 let secondFolderWindow = false;
 ThreadHooks.secondFolder = async function secondFolder(req, res) {
   if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
   const body = req.method === 'GET' ? { sessionId: new URL(req.url, 'http://x').searchParams.get('sessionId') || '' } : await readJsonBody(req), id = safeSessionId(body?.sessionId);
-  if (!id) return send(res, apiSessionIdInvalid());
-  const thread = async () => { const head = await readSessionHeadResilient(id); return head && head.id === id && head.kind !== 'steward' && id !== STEWARD_SESSION_ID && !sessionSaveIsTombstoned(head) ? head : null; };
+  const draft = !id && req.method === 'POST' && typeof body?.draft === 'string';
+  if (!id && !draft) return send(res, apiSessionIdInvalid());
+  const pending = draft && await pendingFolderHead(body);
+  if (draft && !pending) return send(res, apiFailure('second_folder.changed', { expired: true }, 'Choose the folders again', 409));
+  const thread = async () => { if (draft) return pending; const head = await readSessionHeadResilient(id); return head && head.id === id && head.kind !== 'steward' && id !== STEWARD_SESSION_ID && !sessionSaveIsTombstoned(head) ? head : null; };
   let head = await thread();
   if (!head) return send(res, apiSessionNotFound());
   const empty = thread => !Number(thread.turnSeq) && !(thread.messages?.length ?? thread.messageCount) && !activeChildren.has(id) && !turnSettlers.has(id);
@@ -139423,6 +139522,12 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     const location = () => { try { return fs.realpathSync.native(name); } catch { return ''; } };
     const at = location();
     if (!at) return '';
+    if (draft) {
+      if (SecondFolder.objection(name, head, config, at, true)) return '';
+      Object.assign(head, { cwd: at, implicitWorkspace: false, pickedMain: true });
+      await SecondFolder.remove(head, name);
+      return at;
+    }
     const saved = await updateSessionMeta(id, { cwd: at }, { assertCurrent(current) {
       if (!empty(current) || current.cwd !== head.cwd || automatic && !current.implicitWorkspace
           || SecondFolder.objection(name, current, config, at, true) || location() !== at
@@ -139434,6 +139539,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     return saved.cwd;
   }
   const did = async (what, more) => {
+    if (draft) return reply({ draft: rememberFolderDraft(head, body.draft), ...more });
     ActivityHooks.record('you', 'second_folder', { sessionId: id, did: what });
     logEvent({ kind: 'second_folder', sessionId: id, did: what });
     RUYI_EVENTS.emit('thread.state', { sessionId: id });
@@ -139449,15 +139555,15 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
       if (!cwd) return send(res, apiFailure('second_folder.changed', {}, 'folder or thread changed', 409));
       return did('working', { cwd });
     }
-    if (body.action === 'read_only') { await SecondFolder.readOnly(id, item.path); return did('read_only'); }
-    await SecondFolder.remove(id, item.path);
+    if (body.action === 'read_only') { await SecondFolder.readOnly(pending || id, item.path); return did('read_only'); }
+    await SecondFolder.remove(pending || id, item.path);
     return did('removed');
   }
   if (body.action !== 'add') return send(res, apiFailure('request.action_unknown', {}, 'unknown action', 400));
   if (secondFolderWindow) return send(res, apiFailure('second_folder.window_open', {}, 'a folder window is open already', 409));
   secondFolderWindow = true;
   try {
-    const config = await readConfig(), now = SecondFolder.view(head, config), title = sessionDisplayTitle(head).slice(0, 40);
+    const config = await readConfig(), now = SecondFolder.view(head, config), title = draft ? (stewardSpeaksEnglish(config) ? 'New task' : '新任务') : sessionDisplayTitle(head).slice(0, 40);
     const automatic = head.implicitWorkspace && empty(head), english = stewardSpeaksEnglish(config);
     const picked = await DesktopShell.pickFolder({ multiple: true, initialDir: now?.state === 'ok' ? now.path : path.dirname(String(head.cwd || '')),
       title: english ? `Folders for “${title}”. Files may be changed.${automatic ? ' With multiple folders, the first becomes the working folder.' : ''}`
@@ -139485,7 +139591,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
         if (cwd) local.shift();
       }
     }
-    const result = local.length ? await SecondFolder.add(id, local, head, latest) : { added: [], refused: [] };
+    const result = local.length ? await SecondFolder.add(pending || id, local, head, latest) : { added: [], refused: [] };
     refused.push(...result.refused);
     if (picked.paths.length === 1 && refused.length) {
       const no = refused[0];
