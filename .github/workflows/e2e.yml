@@ -74,6 +74,9 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          # These machines differ: a file that takes 78 s on one was cut off at 120 s on another, with every check passed.
+          # The limits are there for a file that hangs, not to measure a machine.
+          RUYI_E2E_TIME_FACTOR: '2'
         run: node dev-harness/run-all.js --shard ${{ matrix.part }}/8
       - name: Upload failure log on failure
         if: failure()

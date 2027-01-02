@@ -75,17 +75,19 @@ function appendMemoryPolicy(list, memoryLimitValue) {
 
 function createSkillRegistryReader(currentWorkspace, store, redraw) {
   const skillUrl = () => '/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
-  let skillRead = 0, newest;
+  let skillRead = 0, newest, known = [];
   async function read(onReady) {
     for (const seq = ++skillRead; ;) {
       const url = skillUrl(), current = () => seq === skillRead && url === skillUrl();
-      const result = await api(url), rows = result.skills || [];
-      if (seq !== skillRead) return newest;   // somebody has asked again meanwhile: that answer is for both
+      let failed = null;
+      const result = await api(url).catch(error => { failed = error; }), rows = result?.skills || [];
+      if (seq !== skillRead) return newest.then(() => known);   // somebody has asked again meanwhile: that answer is for both
       if (!current()) continue;               // a thread has opened meanwhile (the page has just started): the list of that one, and not an empty library
-      store(rows);
+      if (failed) throw failed;
+      store(known = rows);
       void followPendingListing(state, result, () => api(url), current, fresh => {
         const next = fresh.skills || [];
-        store(next);
+        store(known = next);
         onReady?.(next, rows);
         if ($('skillModal') && !$('skillModal').classList.contains('hidden')) redraw();
       });
