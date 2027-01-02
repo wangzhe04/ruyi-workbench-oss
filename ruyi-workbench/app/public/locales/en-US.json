@@ -5174,6 +5174,8 @@
   "narrative.status.approved": "Approved",
   "narrative.status.rejected": "Rejected",
   "narrative.status.answered": "Answered",
+  "narrative.status.unconfirmed": "Delivery unconfirmed",
+  "chat.answerMaybe": "Claude may have received this answer. It won’t be sent again automatically. You can resend it if needed.",
   "narrative.status.cancelled": "Cancelled",
   "narrative.status.snapshot": "Read-only snapshot",
   "narrative.status.removed": "Removed",

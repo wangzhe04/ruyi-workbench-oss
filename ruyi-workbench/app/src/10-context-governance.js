@@ -3396,7 +3396,7 @@ function compactTurnSummaryEvidence(summary) {
 function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
-    if (!message || !['user', 'assistant'].includes(message.role)) continue;
+    if (!message || message.nativeQuestionId && message.unheard || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型

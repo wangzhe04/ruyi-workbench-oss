@@ -57,6 +57,93 @@ const resumed = async () => (await turn([well])).session;   // the next turn goe
 // How a prompt says it.
 const UNREAD = '[用户插话,上一回合没有读到] ', MAYBE = '[用户插话,可能已经给过你一次,照它做过的就不要再做] ', times = (text, part) => text.split(part).length - 1;
 
+test('a rejected resume keeps the words, upload and work reference without the withdrawn memory', async () => {
+  const session = await resumed(), file = { id: 'piece', name: 'sample.csv' }, dir = path.join(app.__eval('paths').uploads, file.id);
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, file.name), 'a,b');
+  const note = { id: 'withdrawn', scope: 'project', type: 'lesson', name: 'Test note', description: 'rule-for-first-attempt', body: 'Test note' };
+  await turn([[{ has: 1 }, { mark: 'here' }, { wait: 'go' }, { dies: NO_SESSION }], [{ has: 2 }, ...well]], async id => {
+    await reached('here', id);
+    assert.ok((await app.__eval('saveMemory')(note, engines.work)).ok);
+    const change = async act => {
+      const library = await app.__eval('loadMemoryRegistry')(engines.work), entry = library.find(row => row.id === note.id);
+      assert.ok((await app.__eval('storeThreadMemories')(id, [{ act, entry: { id: entry.id, scope: entry.scope, born: entry.createdAt }, by: 'person' }], engines.work, library)).ok);
+    };
+    await change('give'); await put(id, 'Check the figures.', { attachments: [file], workRef: { id: 'work-item' } }); await change('take');
+  }, { session });
+  assert.match(gets()[0], /rule-for-first-attempt/);
+  assert.equal(gets(1).length, 1); assert.match(gets(1)[0], /Check the figures\.[^]*sample.csv[^]*work-item/);
+  assert.equal(times([prompt(1), ...gets(1)].join('\n'), 'rule-for-first-attempt'), 0);
+});
+
+const question = { row: { type: 'assistant', message: { id: 'q1', model: 'claude-test', role: 'assistant', content: [
+  { type: 'tool_use', id: 'call1', name: 'AskUserQuestion', input: { questions: [{ question: 'Which colour?', options: [{ label: 'Blue' }, { label: 'Green' }] }] } },
+] } } };
+const decision = async id => (await app.__eval('readInterventions')(id)).find(iv => iv.type === 'question');
+const card = out => out.session.messages.flatMap(m => m.segments || []).find(s => s.type === 'question');
+async function answerNative(rest) {
+  let receipt, pending, saved;
+  const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, question, { mark: 'asked' }, { wait: 'go' }, { has: 2 }, ...rest]], async id => {
+    await reached('asked', id);
+    const { id: interventionId } = await decision(id);
+    const submit = () => app.__eval('decideIntervention')({ missionId: id, interventionId, source: 'legacy_question', contractRequest: false,
+      payload: { action: 'answer', normalizedAnswer: { ok: true, content: 'Which colour?: Blue', answers: [] } } });
+    receipt = await submit(); assert.equal((await submit()).status, 409);
+    pending = await decision(id); saved = await app.loadSession(id); later(5000);
+  });
+  assert.equal(receipt.status, 200); assert.equal(gets().length, 1); assert.match(gets()[0], /<workbench_user_answer>[^]*Blue/);
+  assert.equal(pending.status, 'applying'); assert.equal(receipt.body.delivered, false);
+  assert.equal(pending.answer.content, 'Which colour?: Blue');
+  assert.equal(saved.messages.find(m => m.nativeQuestionId === pending.id)?.unheard, 'maybe');
+  return out;
+}
+test('native question: stdin alone does not answer it, the next turn delivers the answer once', async () => {
+  const out = await answerNative([{ dies: { says: 'gone' } }]);
+  assert.notEqual(card(out).status, 'answered'); assert.deepEqual(rows(out.session), [['Which colour?: Blue', true]]);
+  const again = await next(out); assert.equal(times(prompt(), 'Which colour?: Blue'), 1); assert.match(prompt(), /<workbench_user_answer>/);
+  assert.equal(card(again).status, 'answered'); assert.equal((await decision(out.id)).status, 'answered');
+  await next(again); assert.doesNotMatch(prompt(), /<workbench_user_answer>/);
+});
+test('native question: a later model response confirms it even when the child then fails', async () => {
+  const out = await answerNative([{ did: ['call1'] }, { asks: 1 }, { begins: 'm2' }, { text: ['m2', 'OK'] }, { dies: {} }]);
+  assert.equal(card(out).status, 'answered'); assert.equal((await decision(out.id)).status, 'answered');
+  assert.equal(out.session.messages.some(m => m.unheard), false); await next(out); assert.doesNotMatch(prompt(), /<workbench_user_answer>/);
+});
+test('native question: an interrupted response leaves an uncertain answer for the person', async () => {
+  const out = await answerNative([{ did: ['call1'] }, { asks: 1 }, { begins: 'm2' }, { dies: {} }]);
+  assert.notEqual(card(out).status, 'answered'); assert.deepEqual(rows(out.session), [['Which colour?: Blue', 'maybe']]);
+  const copy = structuredClone(out.session); app.syncProviderHistoryFromDisplay(copy);
+  assert.doesNotMatch(JSON.stringify(copy.providerHistory), /Which colour\?: Blue/);
+  assert.doesNotMatch(JSON.stringify(app.__eval('compactHistoryFromSession')(out.session)), /Which colour\?: Blue/);
+  const later = await next(out); assert.doesNotMatch(prompt(), /Which colour\?: Blue/);
+  const repeat = await next(later, 'Which colour?: Blue'); assert.equal(times(prompt(), 'Which colour?: Blue'), 1);
+  assert.match(prompt(), /可能已经给过/); assert.equal(card(repeat).status, 'answered');
+});
+test('native question: a request without a response is uncertain even on a clean exit', async () => {
+  const out = await answerNative([{ did: ['call1'] }, { asks: 1 }, { begins: 'm2' }, { result: 'Finished' }, { ends: 1 }]);
+  assert.equal(card(out).status, 'unconfirmed'); assert.deepEqual(rows(out.session), [['Which colour?: Blue', 'maybe']]);
+});
+test('native question: a retry that dies during the request is not sent automatically a third time', async () => {
+  const out = await answerNative([{ result: 'Finished' }, { ends: 1 }]);
+  assert.deepEqual(rows(out.session), [['Which colour?: Blue', true]]);
+  const retry = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { dies: {} }]], undefined, { session: out.session, message: 'Go on.' });
+  assert.equal(times(prompt(), 'Which colour?: Blue'), 1); assert.deepEqual(rows(retry.session), [['Which colour?: Blue', 'maybe']]);
+  await next(retry); assert.doesNotMatch(prompt(), /Which colour\?: Blue/);
+});
+
+test('an inbox retry after the last model request cannot mistake the earlier reply for an answer', async () => {
+  const message = 'Check the figures.', repeated = app.__eval('stewardRepeatedMessage');
+  const out = await turn([[{ has: 1 }, { init: 1 }, { asks: 1 }, { text: ['m1', 'Earlier reply'] }, { mark: 'here' }, { wait: 'go' }, { result: 'Earlier reply' }, { ends: 1 }]],
+    async id => { await reached('here', id); await put(id, message); });
+  assert.deepEqual(rows(out.session), [[message, true]]);
+  const check = channel => repeated(out.id, message, channel, { trigger: 'inbox' });
+  assert.equal(await check('turn'), null);
+  await app.mutateSession(out.id, live => { live.messages.find(row => row.steered).unheard = 'maybe'; });
+  assert.equal(await check('turn'), null);
+  for (const channel of ['queued', 'steer']) assert.equal((await check(channel)).state, 'running');
+  const recovered = await next(out, message); assert.equal(times(prompt(), message), 1);
+  assert.equal((await check('turn')).state, 'answered'); assert.equal(recovered.session.messages.some(m => m.unheard), false);
+});
+
 test('it dies before it could begin and is started again: the second one gets the message once, after the message of the turn, and the thread has it once', async () => {
   const session = await resumed();
   const out = await turn([[{ has: 1 }, { mark: 'here' }, { wait: 'on' }, { dies: NO_SESSION }], [{ has: 3 }, ...well]], async id => { await reached('here', id); await put(id, 'Use blue.'); await put(id, 'And send it to Li.'); go('on'); }, { session });

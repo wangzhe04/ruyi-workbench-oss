@@ -6,6 +6,20 @@
 // The record of the outcome in the session head and the look for something worth remembering are here as well, for 10 runSessionTurn.
 // Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
 const TurnEnd = (() => {
+  // The answer and its question can now belong to different turns. Complete the original card and journal entry together.
+  async function finishNativeAnswers(session, onEvent) {
+    for (const row of session.messages) {
+      const id = row?.nativeQuestionId;
+      if (!id || row.unheard || (row.heardIn || row.turnSeq) !== session.turnSeq) continue;
+      const summary = String(row.content || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+      if (row.heardIn) {
+        const prior = session.messages.find(m => m?.role === 'assistant' && m.turnSeq === row.turnSeq);
+        const card = prior?.segments?.find(s => s.type === 'question' && s.questionId === id);
+        if (card) Object.assign(card, { status: 'answered', answerSummary: summary });
+      } else onEvent({ type: 'question_answer', questionId: id, ok: true, summary });
+      await confirmNativeAnswer(session.id, id);
+    }
+  }
   // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
   const idsOf = turn => ({ traceId: turn.traceId, sessionId: turn.session.id, turnSeq: turn.session.turnSeq, engine: turn.who.engine });
   async function tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength, toolCalls, usage }) {
@@ -72,6 +86,7 @@ const TurnEnd = (() => {
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     wordsWereRead(turn.heard || [], session.turnSeq);
+    await finishNativeAnswers(session, onEvent);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
     const answer = {   // spent: how long it took, for the page

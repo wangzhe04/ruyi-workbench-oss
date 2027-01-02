@@ -1624,6 +1624,13 @@ function permissionAgreedBy(command, source) {
   if (source === 'permission_mode_change') return 'mode';
   return command.consent === 'thread' ? 'thread' : 'card';
 }
+function deliverQuestionDecision(entry, answer) {
+  entry.commandApplying = true;
+  clearTimeout(entry.timer);
+  const accepted = entry.deliver(answer, { skipInterventionSettle: true, preserveRegistry: true });
+  if (entry.pendingDelivery) return entry.pendingDelivery.then(() => ({ ok: true, delivered: false, pendingDelivery: true }));
+  return { ok: accepted !== false, delivered: accepted !== false, reason: accepted === false ? 'delivery_failed' : '' };
+}
 async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
@@ -1838,12 +1845,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
-    if (type === 'question') {
-      runtimeEntry.commandApplying = true;
-      clearTimeout(runtimeEntry.timer);
-      const delivered = runtimeEntry.deliver(normalizedAnswer, { skipInterventionSettle: true, preserveRegistry: true });
-      return { ok: delivered !== false, delivered: delivered !== false, reason: delivered === false ? 'delivery_failed' : '' };
-    }
+    if (type === 'question') return deliverQuestionDecision(runtimeEntry, normalizedAnswer);
     if (type === 'plan') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
@@ -1917,7 +1919,7 @@ async function decideIntervention(command = {}) {
         decisionFingerprint,
         preflight,
         action: execute,
-        resolveStatus: result => result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
+        resolveStatus: result => result?.pendingDelivery ? 'applying' : result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
         extra: result => ({
           action,
           ...(type === 'question' ? { answer: direct ? { ok: normalizedAnswer.ok !== false, answers: [], content: '' } : normalizedAnswer } : {}),
@@ -2200,7 +2202,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     // 另一扇窗口、管家或到点先了结了它:照实说已经结束。修前说成「没送达,请重试」,而重试只会再碰一次。
     if (['already_terminal', 'expired', 'not_pending', 'not_found'].includes(result.body.reason)) return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
-    return send(res, json({ ok: true, delivered: true, questionId }));
+    return send(res, json({ ok: true, questionId, ...(result.body.status === 'applying' ? { delivered: false, pendingDelivery: true } : { delivered: true }) }));
   }
   if (req.method === 'POST' && pathname === '/api/question/heartbeat') {
     // Keep-alive from the open question modal: re-arms the pending question's timeout so a user typing a

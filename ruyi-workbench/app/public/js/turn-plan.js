@@ -13,7 +13,7 @@ export function createStatePill({ el, t }) {
       pending: 'narrative.status.pending', paused: 'narrative.status.paused',
       allowed: 'narrative.status.allowed', denied: 'narrative.status.denied',
       approved: 'narrative.status.approved', rejected: 'narrative.status.rejected',
-      answered: 'narrative.status.answered', cancelled: 'narrative.status.cancelled',
+      answered: 'narrative.status.answered', cancelled: 'narrative.status.cancelled', unconfirmed: 'narrative.status.unconfirmed',
       running: 'status.running', done: 'status.done', error: 'status.error',
       background: 'narrative.status.background', // 代理模式 v2:后台代理 run(回合收尾不标 cancelled)
       snapshot: 'narrative.status.snapshot', removed: 'narrative.status.removed',

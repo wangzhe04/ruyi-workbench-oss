@@ -941,7 +941,7 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
       sessionId: sid,
       ...identity,
       status: resolvedStatus,
-      decidedAt: nowIso(),
+      decidedAt: result?.pendingDelivery ? '' : nowIso(),
       decidedBy: String(opts.decidedBy || 'user'),
       interventionVersion: curVer + 2,
       source: String(opts.source || 'contract'),
@@ -954,6 +954,11 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     // 动作已经执行,终态没落盘也收不回:记一笔;盘上停在 applying,重启时如实标 indeterminate(见头注)。
     if (await appendIntervention(sid, termRow) !== true) logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
     interventionRecordCache.delete(ivCacheKey(sid, id));   // 终态:缓存条目不再有用(见 interventionRecordCache 头注)
+    if (result?.pendingDelivery) {
+      // Nobody can submit a second answer. Only evidence from the model completes the pending delivery.
+      await opts.afterTerminal(result, termRec);
+      return { ok: true, status: resolvedStatus, interventionVersion: termRec.interventionVersion, result, response };
+    }
     ActivityHooks.decided({ ...cur, ...termRow, tooLate: result && result.authorizationRevoked === true, kept: opts.kept }, opts.who);
     bumpMissionChangeSeq(sid, {
       type: 'intervention_resolved',
@@ -970,6 +975,20 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     if (crashAt === 'after_terminal') throw new Error('__cas_crash:after_terminal');
     return { ok: true, status: resolvedStatus, interventionVersion: curVer + 2, result, response };
   }
+}
+// An answer can be heard in a later turn, even after restart marked the interrupted write indeterminate.
+function confirmNativeAnswer(sid, id) {
+  return runKeyedChain(interventionTransitionLocks, ivCacheKey(sid, id), async () => {
+    const iv = (await readInterventions(sid)).find(row => row.id === id);
+    if (iv?.type !== 'question' || iv.decisionResponse?.status !== 'applying' || !['applying', 'indeterminate'].includes(iv.status)) return;
+    const interventionVersion = iv.interventionVersion + 1, status = 'answered';
+    const update = { sessionId: sid, id, type: iv.type, requestedAt: iv.requestedAt, status, decidedAt: nowIso(), interventionVersion,
+      decisionResponse: { ...iv.decisionResponse, status, delivered: true, interventionVersion } };
+    if (!await appendIntervention(sid, update)) return logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
+    ActivityHooks.decided({ ...iv, ...update });
+    bumpMissionChangeSeq(sid, { type: 'intervention_resolved', cursor: { interventionId: id, interventionVersion }, detail: { status, interventionType: iv.type } });
+    logEvent({ kind: 'intervention', source: 'question_answer', sessionId: sid, interventionId: id, type: iv.type, action: 'answer', interventionVersion });
+  });
 }
 // ── perf(会话正文逐行 sha1 的去重):进程内确定性计数器 ───────────────────────────────────────────────────
 // perfCounters.sessionBody(unit/session-body-line-cache 读):只数「做了多少活」,不计时,断言不受机器快慢影响。
@@ -5407,7 +5426,7 @@ function sanitizeImportedSessionMessages(raw) {
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
     // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
-    .map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { imported: true } }));
+    .map(({ unheard, heardIn, heardMaybe, nativeQuestionId, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 // 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。

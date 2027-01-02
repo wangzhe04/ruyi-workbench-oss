@@ -52,7 +52,7 @@ function fitNames(node) {
 export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
   const content = answers.map(one => `${one.question}: ${one.answer.join(', ')}`).join('\n');
   const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId, questionId: id, window: true, answers, content, ...more }) });
-  if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
+  if (!r?.ok || !(r.delivered || r.pendingDelivery)) throw new Error('answer was not delivered');
 }
 export const answerFailed = (error, say) => (error?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t('toast.answerFail', { p1: say(error) }));
 

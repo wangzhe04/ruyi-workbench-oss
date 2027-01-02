@@ -4352,6 +4352,12 @@ async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds, th
 function buildUserEnvelope(text) {
   return { type: 'user', message: { role: 'user', content: [{ type: 'text', text: String(text || '') }] } };
 }
+// Only this write gets the current memory update. The queue keeps the original parts for the next attempt.
+function claudeEnvelopeWithMemory(envelope, news) {
+  if (!news) return envelope;
+  const { message } = envelope;
+  return { ...envelope, message: { ...message, content: [...message.content, { type: 'text', text: news.text }] } };
+}
 function writeToChild(sessionId, obj) {
   const reg = activeChildren.get(sessionId);
   if (!reg || !reg.child || !reg.child.stdin.writable) return false;

@@ -863,11 +863,6 @@ function normalizeQuestionAnswer(body, questions) {
   return { ok: !(body && body.isError), answers, content };
 }
 
-function formatQuestionGuidance(answer) {
-  const text = String((answer && answer.content) || '').trim() || '(user supplied no answer)';
-  return `<workbench_user_answer>\n${text}\n</workbench_user_answer>\nContinue the current task using this answer. Do not ask the same question again.`;
-}
-
 function normalizeQuestionContext(value) {
   const clean = String(value || '').replace(/\r\n/g, '\n').trim();
   if (clean.length <= 6000) return clean;
@@ -902,21 +897,21 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
-    try { accepted = deliver(answer) !== false; } catch { accepted = false; }
+    try { const result = deliver(answer); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
     if (!accepted) return false;
     clearTimeout(entry.timer);
     // 75b: decideIntervention owns the authoritative CAS row. It asks delivery to keep the registry entry
     // until terminal persistence and to skip the legacy side-ledger settle; timeout/teardown callers retain
     // the original self-contained behavior.
     if (opts.preserveRegistry !== true) pendingQuestions.delete(id);
-    if (opts.skipInterventionSettle !== true) {
+    if (opts.skipInterventionSettle !== true && !entry.pendingDelivery) {
       settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: !entry.direct && answer && answer.content ? String(answer.content).slice(0, 500) : '' });
     }
     try {
-      const summary = !entry.direct && answer && answer.ok !== false
+      const summary = !entry.direct && !entry.pendingDelivery && answer && answer.ok !== false
         ? String(answer.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)
         : '';
-      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.direct ? { to: normalized[0].from.name } : {}) });
+      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.pendingDelivery ? { pendingDelivery: true } : {}), ...(entry.direct ? { to: normalized[0].from.name } : {}) });
     } catch { /* a closed stream must not prevent the waiter from settling */ }
     return true;
   };
@@ -4410,7 +4405,7 @@ const UNANSWERED_NOTE = '[stopped before answering]';
 // filesOf(attachments):这一行带过的文件写成什么样,由调用方给(05)。接在截短之后的正文后面,长句子也不会把它挤掉。
 // 文件最多占总长的四分之一,从最近的往前给:名字再多也不能把对话本身挤出去。
 function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file => `[file: ${file?.name || ''}]`).join('\n')) {
-  const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
+  const source = (Array.isArray(messages) ? messages : []).filter(m => m && !m.unheard && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
   ));
   if (!source.length) return '';

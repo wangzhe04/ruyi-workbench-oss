@@ -1550,7 +1550,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'question_answer':
         updateLiveSemanticCard(live, evt.questionId || evt.id, {
-          ...evt, type: 'question', status: evt.ok === false ? 'cancelled' : 'answered',
+          ...evt, type: 'question', status: evt.pendingDelivery ? 'unconfirmed' : evt.ok === false ? 'cancelled' : 'answered',
           answerSummary: evt.summary || '', answeredTo: evt.ok === false ? '' : evt.to || '',
         });
         settlePrompt(evt.questionId || evt.id);

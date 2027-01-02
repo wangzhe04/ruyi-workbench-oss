@@ -298,17 +298,19 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     const again = await memorySelectedAgain({ session, cwd, config, from: now.library, asked: library.asked, cliType: 'claude' }); if (!again) { library = memoryLibraryUnread(cwd); return; }
     now = again; library = again.library; await learn();
   };
+  // The first prompt refreshes the library just before writing. Anything queued behind it uses that same snapshot.
+  const newsNow = () => {
+    if (!heard) return null;
+    const fresh = texts(); if (fresh.is === heard.is) return null;
+    return { text: [fresh.core === heard.core ? '' : fresh.core, fresh.turn, noLonger(fresh.checked)].filter(Boolean).join('\n'), told: () => { heard = fresh; had.add(fresh.left); if (fresh.core !== core) session.injectedIndexHash = null; } };
+  };
   return {
     core, moved: () => texts().core !== core, check: status => (status?.pinnedCount ? { ...status, pinnedCount: texts().left.filter(entry => entry.pinned).length } : status), index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
     refresh,
     // While it works: a word that is put in, or the answer to its question, takes along what is different since the last time it was told; null if nothing is.
     // handed(bare): the message has gone out; bare: as a command, without a word of them, so the first word after it takes them all along. told(): so has this. read(notes): it has read these with a tool.
     handed: bare => { heard = texts(); if (bare) heard = { ...heard, core: '', is: '' }; else had.add(heard.left); }, read: had.read,
-    news: async () => {
-      if (!heard) return null;
-      await refresh(); const fresh = texts(); if (fresh.is === heard.is) return null;
-      return { text: [fresh.core === heard.core ? '' : fresh.core, fresh.turn, noLonger(fresh.checked)].filter(Boolean).join('\n'), told: () => { heard = fresh; had.add(fresh.left); if (fresh.core !== core) session.injectedIndexHash = null; } };   // null: the part that is sent once is another one now, so it goes again with the next message (05)
-    },
+    newsNow, news: async () => { if (heard) await refresh(); return newsNow(); },
     turn: () => { const { turn, checked } = texts(); return [turn, resumed && noLonger(checked)].filter(Boolean).join('\n'); },
     slash: (room = SLASH_NOTICE_ROOM) => {
       if (!resumed) return '';

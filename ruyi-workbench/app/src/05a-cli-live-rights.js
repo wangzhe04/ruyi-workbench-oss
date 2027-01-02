@@ -243,9 +243,11 @@ const maybeGiven = text => text.replace(/^\[(用户插话|编排者插话)\]/, `
 // again: what the program before this one was given and has not certainly read. It waits like everything that is said before the first message (05 followClaudeTurn first).
 // A word: { envelope, row (in the thread), steerId, at (0: not written yet), state, doubt (a program before this one may have had it) }.
 function claudePutIn(again = []) {
+  let requested = false;   // a request may have taken the first message even if no answer came back
   const words = []; let next = null, request = null, over = false, spoke = false;   // over: its last run has ended well. spoke: its model has said something
   function put(given, waits = false) {
     const word = { ...given, state: 'unread', at: waits ? 0 : Date.now() };
+    if (word.row?.nativeQuestionId) word.beforeAnswer = request;
     words.push(word); if (word.row) word.row.unheard = 'maybe';
   }
   for (const word of again) {
@@ -256,7 +258,11 @@ function claudePutIn(again = []) {
   function judge(said) {
     spoke ||= said;
     for (const word of words) {
-      if (word.state === 'read' || !word.at || (request.made || request.seen) < word.at) continue;
+      if (word.state === 'read' || !word.at) continue;
+      // Some versions omit message ids and request boundaries. A further part might still belong to the question.
+      if (word.beforeAnswer === request && !request.id && said) word.state = 'maybe';
+      if (word.beforeAnswer === request || (request.made || request.seen) < word.at) continue;
+      if (said && word.row?.nativeQuestionId) word.replied = true;
       word.state = said && (request.first || request.after) - word.at >= CLAUDE_TAKES_MS ? 'read' : 'maybe';
       if (word.state === 'read' && word.row) delete word.row.unheard;
     }
@@ -270,21 +276,25 @@ function claudePutIn(again = []) {
       const begins = type === 'system' && subtype === 'init';
       if (type === 'result') over = evt.is_error !== true && (!subtype || subtype === 'success'); else if (begins) over = false;
       if (begins || type === 'user' && parts.some(part => part?.type === 'tool_result')) next = { after: now };
-      else if (type === 'system' && subtype === 'status' && evt.status === 'requesting') { next ||= { after: 0 }; next.first ||= now; next.made = now; }
+      else if (type === 'system' && subtype === 'status' && evt.status === 'requesting') {
+        next ||= { after: 0 }; next.first ||= now; next.made = now; requested = true;
+        for (const word of words) if (word.row?.nativeQuestionId && word.at && word.state === 'unread') word.state = 'maybe';
+      }
       const starts = type === 'stream_event' && evt.event?.type === 'message_start', whole = type === 'assistant' && parts.length > 0 && evt.message.model !== '<synthetic>';   // that one is a sentence of the program about a failure
       if (!starts && !whole && !(type === 'stream_event' && /^content_block_/.test(evt.event?.type))) return;
       const id = starts ? evt.event.message?.id : whole ? evt.message.id : '';
       // Each part of an answer comes by itself, and the result of its first tool may come before its last part: that is no new answer.
       if (!request || starts || whole && (id ? id !== request.id : next?.after)) { request = { after: 0, ...next, id, seen: now }; next = null; }
-      judge(!starts);
+      requested = true; judge(!starts);
     },
     // The program is gone, or another takes its place. done: it ended by itself. -> what it has not certainly read; the rows say so.
     left(done) {
-      const open = words.filter(word => word.state !== 'read' && !(done && over && word.state === 'maybe'));
+      const open = words.filter(word => word.state !== 'read' && !(done && over && word.state === 'maybe' && (!word.row?.nativeQuestionId || word.replied)));
       for (const word of words) if (word.row) delete word.row.unheard;
       for (const word of open) { if (word.doubt) word.state = 'maybe'; if (word.row) word.row.unheard = word.state === 'maybe' ? 'maybe' : true; }
       return open;
     },
     spoke: done => spoke || done && over,   // so it has read what came with its first message
+    model: () => ({ requested, spoke }),
   };
 }

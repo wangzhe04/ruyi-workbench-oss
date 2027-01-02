@@ -993,7 +993,7 @@ async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
   const title = stewardSanitizeText(sessionDisplayTitle(session), true);
   if (channel !== 'turn') return stewardFail('already_sent', `「${title}」正在处理这句话，没有再发一遍。告诉用户它还在做，不要重发`, { sessionId, state: 'running' });
   const last = session.stewardLastTurn;
-  if (detectDanglingTurn(session).dangling || last && Number(last.seq) >= Number(session.turnSeq) && last.ok === false) return null;
+  if (messages[at].unheard || detectDanglingTurn(session).dangling || last && Number(last.seq) >= Number(session.turnSeq) && last.ok === false) return null;
   const answer = messages.slice(at + 1).findLast(m => m?.role === 'assistant' && String(m.content || '').trim() && !m.exitCode);
   if (!answer) return null;
   return stewardFail('already_sent', `「${title}」已经收到并答完这句话，没有再发一遍。把它的回答告诉用户；要它做别的就把新的要求写清楚`,

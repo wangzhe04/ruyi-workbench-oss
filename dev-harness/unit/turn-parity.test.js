@@ -46,6 +46,7 @@ const TURNS = {
   'a permission between long stretches': [[...['a', 'b', 'c'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), thinks('想w'), ...allowed('w'), ...['d', 'e', 'f'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
   'steps, a permission, then thoughts and steps': [[uses('a', 'file_read', '1'), uses('b', 'file_read', '1'), ...allowed('w', gets('a'), gets('b')), ...['c', 'd', 'e'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
   'a question': [[{ type: 'ask_user', questionId: 'q', questions: [{ id: '1', question: '哪个?' }] }, { type: 'question_answer', questionId: 'q', ok: true, summary: '左边' }, says('好')]],
+  'a native answer awaiting delivery': [[{ type: 'ask_user', questionId: 'q', questions: [{ question: '哪个?' }] }, { type: 'question_answer', questionId: 'q', ok: true, pendingDelivery: true, summary: '左边' }]],
   'a helper': [[helper('s'), { ...uses('x'), subagentId: 's' }, { ...gets('x'), subagentId: 's' }, helped('s', { result: '结论' }), says('好')]],
   'a helper that fails': [[helper('s', { roleClamped: 'read' }), helped('s', { ok: false, result: '网断了', roleClamped: 'read' }), says('好')]],
   'a helper of Kimi Code': [[helper('s', KIMI), helped('s', { ...KIMI, result: '结论' }), says('好')]],
@@ -233,6 +234,9 @@ test('a message that was not delivered stands in the thread and says so, as long
   session.messages = [put('快点'), put('快点', { unheard: true }), answer('快点')]; shown = rows(); assert.deepEqual([shown.length, times(shown, '快点'), times(shown, '没有送到')], [2, 2, 1]);
   session.messages = [put('快点', { heardIn: 2 }), answer('快点')]; assert.equal(times(rows(), '快点'), 1);
   session.messages = [put('快点', { unheard: true }), put('快点', { unheard: true }), answer('快点')]; assert.equal(times(rows(), '快点'), 2);
+  const question = { type: 'question', questionId: 'q', questions: [{ question: '哪个?' }], status: 'unconfirmed' };
+  session.messages = [put('左边', { nativeQuestionId: 'q', unheard: 'maybe' }), { ...answer('其他'), segments: [question] }];
+  shown = rows(); assert.match(shown[0], /左边.*不会自动重发/); assert.match(shown[1], /尚未确认送达/); assert.doesNotMatch(shown[1], /已回答/);
 });
 
 test('"Retry" on the card of a failure sends the message of the turn, not what was put in after it', async () => {

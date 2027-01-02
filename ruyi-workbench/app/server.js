@@ -9746,6 +9746,12 @@ async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds, th
 function buildUserEnvelope(text) {
   return { type: 'user', message: { role: 'user', content: [{ type: 'text', text: String(text || '') }] } };
 }
+// Only this write gets the current memory update. The queue keeps the original parts for the next attempt.
+function claudeEnvelopeWithMemory(envelope, news) {
+  if (!news) return envelope;
+  const { message } = envelope;
+  return { ...envelope, message: { ...message, content: [...message.content, { type: 'text', text: news.text }] } };
+}
 function writeToChild(sessionId, obj) {
   const reg = activeChildren.get(sessionId);
   if (!reg || !reg.child || !reg.child.stdin.writable) return false;
@@ -12008,7 +12014,7 @@ function createTurnSegmentBuilder() {
     if (evt.type === 'question_answer') {
       const segment = questionSegments.get(String(evt.questionId || evt.id || ''));
       if (segment) {
-        segment.status = evt.ok === false ? 'cancelled' : 'answered';
+        segment.status = evt.pendingDelivery ? 'unconfirmed' : evt.ok === false ? 'cancelled' : 'answered';
         if (evt.summary) segment.answerSummary = String(evt.summary).slice(0, 500);
         if (evt.to) segment.answeredTo = String(evt.to).slice(0, 80);   // 直接交给那个服务的回答:只记给了谁
       }
@@ -14186,7 +14192,7 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
       sessionId: sid,
       ...identity,
       status: resolvedStatus,
-      decidedAt: nowIso(),
+      decidedAt: result?.pendingDelivery ? '' : nowIso(),
       decidedBy: String(opts.decidedBy || 'user'),
       interventionVersion: curVer + 2,
       source: String(opts.source || 'contract'),
@@ -14199,6 +14205,11 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     // 动作已经执行,终态没落盘也收不回:记一笔;盘上停在 applying,重启时如实标 indeterminate(见头注)。
     if (await appendIntervention(sid, termRow) !== true) logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
     interventionRecordCache.delete(ivCacheKey(sid, id));   // 终态:缓存条目不再有用(见 interventionRecordCache 头注)
+    if (result?.pendingDelivery) {
+      // Nobody can submit a second answer. Only evidence from the model completes the pending delivery.
+      await opts.afterTerminal(result, termRec);
+      return { ok: true, status: resolvedStatus, interventionVersion: termRec.interventionVersion, result, response };
+    }
     ActivityHooks.decided({ ...cur, ...termRow, tooLate: result && result.authorizationRevoked === true, kept: opts.kept }, opts.who);
     bumpMissionChangeSeq(sid, {
       type: 'intervention_resolved',
@@ -14215,6 +14226,20 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     if (crashAt === 'after_terminal') throw new Error('__cas_crash:after_terminal');
     return { ok: true, status: resolvedStatus, interventionVersion: curVer + 2, result, response };
   }
+}
+// An answer can be heard in a later turn, even after restart marked the interrupted write indeterminate.
+function confirmNativeAnswer(sid, id) {
+  return runKeyedChain(interventionTransitionLocks, ivCacheKey(sid, id), async () => {
+    const iv = (await readInterventions(sid)).find(row => row.id === id);
+    if (iv?.type !== 'question' || iv.decisionResponse?.status !== 'applying' || !['applying', 'indeterminate'].includes(iv.status)) return;
+    const interventionVersion = iv.interventionVersion + 1, status = 'answered';
+    const update = { sessionId: sid, id, type: iv.type, requestedAt: iv.requestedAt, status, decidedAt: nowIso(), interventionVersion,
+      decisionResponse: { ...iv.decisionResponse, status, delivered: true, interventionVersion } };
+    if (!await appendIntervention(sid, update)) return logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
+    ActivityHooks.decided({ ...iv, ...update });
+    bumpMissionChangeSeq(sid, { type: 'intervention_resolved', cursor: { interventionId: id, interventionVersion }, detail: { status, interventionType: iv.type } });
+    logEvent({ kind: 'intervention', source: 'question_answer', sessionId: sid, interventionId: id, type: iv.type, action: 'answer', interventionVersion });
+  });
 }
 // ── perf(会话正文逐行 sha1 的去重):进程内确定性计数器 ───────────────────────────────────────────────────
 // perfCounters.sessionBody(unit/session-body-line-cache 读):只数「做了多少活」,不计时,断言不受机器快慢影响。
@@ -18652,7 +18677,7 @@ function sanitizeImportedSessionMessages(raw) {
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
     // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
-    .map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { imported: true } }));
+    .map(({ unheard, heardIn, heardMaybe, nativeQuestionId, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 // 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
@@ -29542,11 +29567,6 @@ function normalizeQuestionAnswer(body, questions) {
   return { ok: !(body && body.isError), answers, content };
 }
 
-function formatQuestionGuidance(answer) {
-  const text = String((answer && answer.content) || '').trim() || '(user supplied no answer)';
-  return `<workbench_user_answer>\n${text}\n</workbench_user_answer>\nContinue the current task using this answer. Do not ask the same question again.`;
-}
-
 function normalizeQuestionContext(value) {
   const clean = String(value || '').replace(/\r\n/g, '\n').trim();
   if (clean.length <= 6000) return clean;
@@ -29581,21 +29601,21 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
-    try { accepted = deliver(answer) !== false; } catch { accepted = false; }
+    try { const result = deliver(answer); accepted = result !== false; entry.pendingDelivery = result?.pendingDelivery; } catch { accepted = false; }
     if (!accepted) return false;
     clearTimeout(entry.timer);
     // 75b: decideIntervention owns the authoritative CAS row. It asks delivery to keep the registry entry
     // until terminal persistence and to skip the legacy side-ledger settle; timeout/teardown callers retain
     // the original self-contained behavior.
     if (opts.preserveRegistry !== true) pendingQuestions.delete(id);
-    if (opts.skipInterventionSettle !== true) {
+    if (opts.skipInterventionSettle !== true && !entry.pendingDelivery) {
       settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: !entry.direct && answer && answer.content ? String(answer.content).slice(0, 500) : '' });
     }
     try {
-      const summary = !entry.direct && answer && answer.ok !== false
+      const summary = !entry.direct && !entry.pendingDelivery && answer && answer.ok !== false
         ? String(answer.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)
         : '';
-      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.direct ? { to: normalized[0].from.name } : {}) });
+      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.pendingDelivery ? { pendingDelivery: true } : {}), ...(entry.direct ? { to: normalized[0].from.name } : {}) });
     } catch { /* a closed stream must not prevent the waiter from settling */ }
     return true;
   };
@@ -33089,7 +33109,7 @@ const UNANSWERED_NOTE = '[stopped before answering]';
 // filesOf(attachments):这一行带过的文件写成什么样,由调用方给(05)。接在截短之后的正文后面,长句子也不会把它挤掉。
 // 文件最多占总长的四分之一,从最近的往前给:名字再多也不能把对话本身挤出去。
 function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file => `[file: ${file?.name || ''}]`).join('\n')) {
-  const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
+  const source = (Array.isArray(messages) ? messages : []).filter(m => m && !m.unheard && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
   ));
   if (!source.length) return '';
@@ -50008,9 +50028,11 @@ const maybeGiven = text => text.replace(/^\[(用户插话|编排者插话)\]/, `
 // again: what the program before this one was given and has not certainly read. It waits like everything that is said before the first message (05 followClaudeTurn first).
 // A word: { envelope, row (in the thread), steerId, at (0: not written yet), state, doubt (a program before this one may have had it) }.
 function claudePutIn(again = []) {
+  let requested = false;   // a request may have taken the first message even if no answer came back
   const words = []; let next = null, request = null, over = false, spoke = false;   // over: its last run has ended well. spoke: its model has said something
   function put(given, waits = false) {
     const word = { ...given, state: 'unread', at: waits ? 0 : Date.now() };
+    if (word.row?.nativeQuestionId) word.beforeAnswer = request;
     words.push(word); if (word.row) word.row.unheard = 'maybe';
   }
   for (const word of again) {
@@ -50021,7 +50043,11 @@ function claudePutIn(again = []) {
   function judge(said) {
     spoke ||= said;
     for (const word of words) {
-      if (word.state === 'read' || !word.at || (request.made || request.seen) < word.at) continue;
+      if (word.state === 'read' || !word.at) continue;
+      // Some versions omit message ids and request boundaries. A further part might still belong to the question.
+      if (word.beforeAnswer === request && !request.id && said) word.state = 'maybe';
+      if (word.beforeAnswer === request || (request.made || request.seen) < word.at) continue;
+      if (said && word.row?.nativeQuestionId) word.replied = true;
       word.state = said && (request.first || request.after) - word.at >= CLAUDE_TAKES_MS ? 'read' : 'maybe';
       if (word.state === 'read' && word.row) delete word.row.unheard;
     }
@@ -50035,22 +50061,26 @@ function claudePutIn(again = []) {
       const begins = type === 'system' && subtype === 'init';
       if (type === 'result') over = evt.is_error !== true && (!subtype || subtype === 'success'); else if (begins) over = false;
       if (begins || type === 'user' && parts.some(part => part?.type === 'tool_result')) next = { after: now };
-      else if (type === 'system' && subtype === 'status' && evt.status === 'requesting') { next ||= { after: 0 }; next.first ||= now; next.made = now; }
+      else if (type === 'system' && subtype === 'status' && evt.status === 'requesting') {
+        next ||= { after: 0 }; next.first ||= now; next.made = now; requested = true;
+        for (const word of words) if (word.row?.nativeQuestionId && word.at && word.state === 'unread') word.state = 'maybe';
+      }
       const starts = type === 'stream_event' && evt.event?.type === 'message_start', whole = type === 'assistant' && parts.length > 0 && evt.message.model !== '<synthetic>';   // that one is a sentence of the program about a failure
       if (!starts && !whole && !(type === 'stream_event' && /^content_block_/.test(evt.event?.type))) return;
       const id = starts ? evt.event.message?.id : whole ? evt.message.id : '';
       // Each part of an answer comes by itself, and the result of its first tool may come before its last part: that is no new answer.
       if (!request || starts || whole && (id ? id !== request.id : next?.after)) { request = { after: 0, ...next, id, seen: now }; next = null; }
-      judge(!starts);
+      requested = true; judge(!starts);
     },
     // The program is gone, or another takes its place. done: it ended by itself. -> what it has not certainly read; the rows say so.
     left(done) {
-      const open = words.filter(word => word.state !== 'read' && !(done && over && word.state === 'maybe'));
+      const open = words.filter(word => word.state !== 'read' && !(done && over && word.state === 'maybe' && (!word.row?.nativeQuestionId || word.replied)));
       for (const word of words) if (word.row) delete word.row.unheard;
       for (const word of open) { if (word.doubt) word.state = 'maybe'; if (word.row) word.row.unheard = word.state === 'maybe' ? 'maybe' : true; }
       return open;
     },
     spoke: done => spoke || done && over,   // so it has read what came with its first message
+    model: () => ({ requested, spoke }),
   };
 }
 
@@ -50117,17 +50147,24 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   }
 }
 
+function formatQuestionGuidance(answer) {
+  const text = String((answer && answer.content) || '').trim() || '(user supplied no answer)';
+  return `<workbench_user_answer>\n${text}\n</workbench_user_answer>\nContinue the current task using this answer. Do not ask the same question again.`;
+}
+
 // ── What the person says while Claude Code works ──
 // `unheard` on such a row (02): true: no model has had it. 'maybe': a program was given it, and nobody knows whether its model had it. While a program has them they stand as 'maybe' on the
-// disk, and what the end of the turn knows takes that place: so nothing is lost if Ruyi itself is gone in between. Both kinds go along with the next message, the second one with a word about it. Which it is: 05a claudePutIn.
+// disk. Both kinds of interruption go along with the next message, the second one with a warning. An uncertain native answer waits for an explicit retry.
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
 // 斜杠命令必须在最前面,那一回合不带,留到下一条。程序自己打出来的话、预算保护的说明不算模型的回应。
 // What this turn gives by itself: the words of the program before (putIn), and the message. The person may have sent an unread sentence anew: then the message is that sentence, and it is not said twice.
 const filesOf = row => JSON.stringify((row.attachments || []).map(file => file?.id || file?.path || file?.name));
 function unheardWords(session, slashCommand, { putIn = [], ...sent } = {}) {
-  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard && !putIn.some(word => word.row === row));
   const same = row => row.content === sent.message && filesOf(row) === filesOf(sent);
+  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard && !putIn.some(word => word.row === row)
+    && (!row.nativeQuestionId || row.unheard === true || same(row)));
   const text = rows.filter(row => !same(row)).map(row =>
+    row.nativeQuestionId ? formatQuestionGuidance(row) + '\n\n' :
     `[用户插话,${row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN}] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
   return { rows, was: new Map(rows.map(row => [row, row.unheard])), text };
 }
@@ -50136,22 +50173,29 @@ async function tellWords(session, heard, told = true) {
   if (!heard.rows.length) return;
   const mark = (row, as) => { row.unheard = told ? 'maybe' : heard.was.get(as); };
   await mutateSession(session.id, saved => {
-    for (const m of saved.messages) { const row = m?.steered && heard.rows.find(one => one.createdAt === m.createdAt && one.turnSeq === m.turnSeq && one.content === m.content); if (row) mark(m, row); }
+    for (const m of saved.messages) { const row = m?.steered && heard.rows.find(one => samePutIn(one, m)); if (row) mark(m, row); }
   }, { writer: 'words_told' });
   for (const row of heard.rows) mark(row, row);
 }
 // The program is gone. answered: its model has said or done something, so it has read what stood in front of the message. left: what it was given while it worked and has not certainly read: that
 // stands in the thread by itself, not in an answer that knows nothing of it.
-function settleWords(session, heard, answered, left, segments) {
-  for (const row of heard.rows) row.unheard = heard.was.get(row);
-  if (answered) wordsWereRead(heard.rows, session.turnSeq);
+function settleWords(session, heard, answered, left, segments, model) {
+  for (const row of heard.rows) {
+    row.unheard = heard.was.get(row);
+    if (row.nativeQuestionId && !model.spoke) {
+      if (model.requested) row.unheard = 'maybe';
+    } else if (answered) wordsWereRead([row], session.turnSeq);
+  }
   segments.leaveOutSteers(left.map(word => word.steerId));
   return left;
+}
+function samePutIn(one, row) {
+  return one?.steered && one.nativeQuestionId === row.nativeQuestionId && one.createdAt === row.createdAt && one.turnSeq === row.turnSeq && one.content === row.content;
 }
 // A newer turn takes the place of this one. Its copy of the thread may have been read before something was put in here, or before that was given to the program: what is known here goes along with it.
 function handOverWords(from, to) {
   for (const row of from.messages.filter(one => one?.steered)) {
-    const its = to.messages.find(one => one?.steered && one.createdAt === row.createdAt && one.turnSeq === row.turnSeq && one.content === row.content);
+    const its = to.messages.find(one => samePutIn(one, row));
     if (!its) { if (Number(row.turnSeq) === Number(from.turnSeq)) to.messages.push(structuredClone(row)); }
     else if (row.unheard) its.unheard = row.unheard; else delete its.unheard;
   }
@@ -50215,7 +50259,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const dispose = () => { leave(); live.dispose(); };
   const words = claudePutIn(again), kept = words.waiting();   // 05a
   Object.assign(reg, { handOver: to => { words.left(false); handOverWords(session, to); }, putIn: (row, steerId, envelope) => words.put({ row, steerId, envelope }, Boolean(reg.early)), tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
-  return { ...live, dispose, left: words.left, spoke: words.spoke, hear: evt => { words.hear(evt); return live.hear(evt); }, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
+  return { ...live, dispose, left: words.left, spoke: words.spoke, model: words.model, hear: evt => { words.hear(evt); return live.hear(evt); }, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
     // Its input ends: not if it was stopped or replaced meanwhile; then it is killed, and hears no refusal any more.
     end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
     // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
@@ -50224,7 +50268,10 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     first(send, before = async () => {}) {
       const go = early => { send();
         for (const { steerId, row } of kept) reg.liveSegments.consume({ type: 'steered', steerId, text: row.content, attachments: row.attachments }, Date.now());
-        for (const envelope of [...kept.map(word => word.envelope), ...early]) if (reg.state === 'running' && writeToChild(session.id, envelope)) words.written(envelope); };
+        for (const envelope of [...kept.map(word => word.envelope), ...early]) {
+          const news = reg.memoryNewsNow();
+          if (reg.state === 'running' && writeToChild(session.id, claudeEnvelopeWithMemory(envelope, news))) { words.written(envelope); news?.told(); }
+        } };
       if (!live.guarded()) return go([]);
       reg.early = [];
       void live.ready().then(before).then(() => true, () => false).then(fine => { const early = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
@@ -50245,6 +50292,25 @@ function claudeAnswer(text, from, several) {
     return several && from >= 0 && ('\n\n' + text.trim()).endsWith('\n\n' + words) ? '' : gap + result;
   } };
 }
+// The native tool takes a user message on stdin. Keep the answer, never the temporary memory update.
+function askNativeClaude(reg, ev, timeout, context, memory) {
+  const { session, onEvent } = reg;
+  let refreshed = false;
+  const before = async () => { refreshed = await memory.refresh().then(() => true, () => false); };
+  const deliver = answer => {
+    if (activeChildren.get(session.id) !== reg || reg.state !== 'running' || reg.exited) return false;
+    const guidance = formatQuestionGuidance(answer), news = refreshed && answer.ok !== false ? memory.newsNow() : null;
+    const sent = writeToChild(session.id, buildUserEnvelope([guidance, news?.text].filter(Boolean).join('\n\n')));
+    if (sent) news?.told();
+    if (answer.ok === false) return sent;   // timeout or cancellation
+    const row = { role: 'user', content: answer.content, nativeQuestionId: id, steered: true, turnSeq: session.turnSeq, createdAt: nowIso() };
+    session.messages.push(row);
+    if (sent) reg.putIn(row, id, buildUserEnvelope(guidance)); else row.unheard = true;
+    return { pendingDelivery: saveSession(session).catch(() => {}) };   // the turn saves again at its end
+  };
+  const id = registerUserQuestion(session.id, ev.id, ev.input?.questions || ev.input || {}, onEvent, timeout, deliver, context, { before });
+}
+
 const CLAUDE_RIGHTS_HOST = Object.freeze({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since, news: claudeTaskNews });
 // It takes up the check of its changes, or it does not (05a): then the thread is told in the turn, and where no rule holds either (bare) the line of the folder says so, until a later one takes it up.
 function claudeCheckSaid(sessionId, onEvent, bare, more = {}) {
@@ -50881,6 +50947,7 @@ async function runClaudeTurn({
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
   // 117l D4(§11.9):活回合的尾巴 —— 与 09 同一个累加器、同一份预算(见 appendLiveTail 头注)。
+  reg.memoryNewsNow = memory.newsNow;
   reg.onEvent = evt => { reg.lastEventAt = Date.now(); onEvent(evt); };
   installActiveChildEventFanout(reg);   // 121-K2a:上面那个引擎订阅者仍第一个收到,旁路排在它后面
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
@@ -51105,10 +51172,7 @@ async function runClaudeTurn({
         } else onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
       } else onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
-      if (interactive && isAskUserTool(ev.name)) {
-        let news = null; registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => { const gone = liveRights.here() && writeToChild(session.id, buildUserEnvelope([formatQuestionGuidance(answer), news?.text].filter(Boolean).join('\n\n'))); if (gone) news?.told(); return gone; }, assistantText, { before: async () => { news = await reg.memoryNews(); } });
-      }
+      if (interactive && isAskUserTool(ev.name)) askNativeClaude(reg, ev, config.questionTimeoutMs, assistantText, memory);
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
       if (tc) tc.result = ev.content; secondFolderWork.get(ev.id)?.(ev);
@@ -51250,7 +51314,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running', ended = exit.code === 0 && !wasStopped && !liveRights.cut(), putIn = settleWords(session, heard, liveRights.spoke(ended), liveRights.left(ended), turnSegments);
+  const wasStopped = reg.state !== 'running', ended = exit.code === 0 && !wasStopped && !liveRights.cut(), putIn = settleWords(session, heard, liveRights.spoke(ended), liveRights.left(ended), turnSegments, liveRights.model());
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).
@@ -74358,7 +74422,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       for (const word of words.waiting()) {   // also what the program before this one was given and has not read
         if (stdinClosed || killed || settled) return delivered;
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
-        const { message } = word.envelope, envelope = news ? { ...word.envelope, message: { ...message, content: [...message.content, { type: 'text', text: news.text }] } } : word.envelope;
+        const envelope = claudeEnvelopeWithMemory(word.envelope, news);
         try {
           child.stdin.write(JSON.stringify(envelope) + '\n', 'utf8');
           news?.told(); news = null;
@@ -80612,6 +80676,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
     const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments, { past: true }) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
     if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
+      if (m.nativeQuestionId && m.unheard === 'maybe') continue;   // only the person can repeat an uncertain answer
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
       session.providerHistory.push({ role: 'user', content: (m.unheard === 'maybe' ? maybeGiven('[用户插话] ') : '') + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
@@ -81844,7 +81909,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard && !(row.nativeQuestionId && row.unheard === 'maybe')) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
   return;
@@ -85745,7 +85810,7 @@ function compactTurnSummaryEvidence(summary) {
 function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
-    if (!message || !['user', 'assistant'].includes(message.role)) continue;
+    if (!message || message.nativeQuestionId && message.unheard || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
@@ -88150,6 +88215,20 @@ if(typeof SemanticPolicyConsumers!=='undefined'){SemanticPolicyConsumers.add('ob
 // The record of the outcome in the session head and the look for something worth remembering are here as well, for 10 runSessionTurn.
 // Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
 const TurnEnd = (() => {
+  // The answer and its question can now belong to different turns. Complete the original card and journal entry together.
+  async function finishNativeAnswers(session, onEvent) {
+    for (const row of session.messages) {
+      const id = row?.nativeQuestionId;
+      if (!id || row.unheard || (row.heardIn || row.turnSeq) !== session.turnSeq) continue;
+      const summary = String(row.content || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+      if (row.heardIn) {
+        const prior = session.messages.find(m => m?.role === 'assistant' && m.turnSeq === row.turnSeq);
+        const card = prior?.segments?.find(s => s.type === 'question' && s.questionId === id);
+        if (card) Object.assign(card, { status: 'answered', answerSummary: summary });
+      } else onEvent({ type: 'question_answer', questionId: id, ok: true, summary });
+      await confirmNativeAnswer(session.id, id);
+    }
+  }
   // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
   const idsOf = turn => ({ traceId: turn.traceId, sessionId: turn.session.id, turnSeq: turn.session.turnSeq, engine: turn.who.engine });
   async function tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength, toolCalls, usage }) {
@@ -88216,6 +88295,7 @@ const TurnEnd = (() => {
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     wordsWereRead(turn.heard || [], session.turnSeq);
+    await finishNativeAnswers(session, onEvent);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
     const answer = {   // spent: how long it took, for the page
@@ -112480,11 +112560,11 @@ async function steerSessionCore(input) {
         ? (() => { const match = /^data:([^;]+);base64,(.*)$/.exec(part.image_url.url); return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }; })()
         : part);
     }
-    const news = await reg.memoryNews?.(); if (news) envelope.message.content.push({ type: 'text', text: news.text });   // the thread was given a memory meanwhile, or one was taken away (13k2)
+    const news = reg.early ? null : await reg.memoryNews?.();
     if (activeChildren.get(sessionId) !== reg || reg.state !== 'running') return steerRefusal('noLiveTurn');
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
-    const injected = writeToChild(sessionId, envelope);
+    const injected = writeToChild(sessionId, claudeEnvelopeWithMemory(envelope, news));
     if (!injected) return steerRefusal('injectFailed');
     news?.told(); reg.claudeSteerCount += 1;
     reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
@@ -115022,6 +115102,13 @@ function permissionAgreedBy(command, source) {
   if (source === 'permission_mode_change') return 'mode';
   return command.consent === 'thread' ? 'thread' : 'card';
 }
+function deliverQuestionDecision(entry, answer) {
+  entry.commandApplying = true;
+  clearTimeout(entry.timer);
+  const accepted = entry.deliver(answer, { skipInterventionSettle: true, preserveRegistry: true });
+  if (entry.pendingDelivery) return entry.pendingDelivery.then(() => ({ ok: true, delivered: false, pendingDelivery: true }));
+  return { ok: accepted !== false, delivered: accepted !== false, reason: accepted === false ? 'delivery_failed' : '' };
+}
 async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
@@ -115236,12 +115323,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
-    if (type === 'question') {
-      runtimeEntry.commandApplying = true;
-      clearTimeout(runtimeEntry.timer);
-      const delivered = runtimeEntry.deliver(normalizedAnswer, { skipInterventionSettle: true, preserveRegistry: true });
-      return { ok: delivered !== false, delivered: delivered !== false, reason: delivered === false ? 'delivery_failed' : '' };
-    }
+    if (type === 'question') return deliverQuestionDecision(runtimeEntry, normalizedAnswer);
     if (type === 'plan') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
@@ -115315,7 +115397,7 @@ async function decideIntervention(command = {}) {
         decisionFingerprint,
         preflight,
         action: execute,
-        resolveStatus: result => result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
+        resolveStatus: result => result?.pendingDelivery ? 'applying' : result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
         extra: result => ({
           action,
           ...(type === 'question' ? { answer: direct ? { ok: normalizedAnswer.ok !== false, answers: [], content: '' } : normalizedAnswer } : {}),
@@ -115598,7 +115680,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     // 另一扇窗口、管家或到点先了结了它:照实说已经结束。修前说成「没送达,请重试」,而重试只会再碰一次。
     if (['already_terminal', 'expired', 'not_pending', 'not_found'].includes(result.body.reason)) return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
-    return send(res, json({ ok: true, delivered: true, questionId }));
+    return send(res, json({ ok: true, questionId, ...(result.body.status === 'applying' ? { delivered: false, pendingDelivery: true } : { delivered: true }) }));
   }
   if (req.method === 'POST' && pathname === '/api/question/heartbeat') {
     // Keep-alive from the open question modal: re-arms the pending question's timeout so a user typing a
@@ -119664,7 +119746,7 @@ async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
   const title = stewardSanitizeText(sessionDisplayTitle(session), true);
   if (channel !== 'turn') return stewardFail('already_sent', `「${title}」正在处理这句话，没有再发一遍。告诉用户它还在做，不要重发`, { sessionId, state: 'running' });
   const last = session.stewardLastTurn;
-  if (detectDanglingTurn(session).dangling || last && Number(last.seq) >= Number(session.turnSeq) && last.ok === false) return null;
+  if (messages[at].unheard || detectDanglingTurn(session).dangling || last && Number(last.seq) >= Number(session.turnSeq) && last.ok === false) return null;
   const answer = messages.slice(at + 1).findLast(m => m?.role === 'assistant' && String(m.content || '').trim() && !m.exitCode);
   if (!answer) return null;
   return stewardFail('already_sent', `「${title}」已经收到并答完这句话，没有再发一遍。把它的回答告诉用户；要它做别的就把新的要求写清楚`,
@@ -133292,17 +133374,19 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     const again = await memorySelectedAgain({ session, cwd, config, from: now.library, asked: library.asked, cliType: 'claude' }); if (!again) { library = memoryLibraryUnread(cwd); return; }
     now = again; library = again.library; await learn();
   };
+  // The first prompt refreshes the library just before writing. Anything queued behind it uses that same snapshot.
+  const newsNow = () => {
+    if (!heard) return null;
+    const fresh = texts(); if (fresh.is === heard.is) return null;
+    return { text: [fresh.core === heard.core ? '' : fresh.core, fresh.turn, noLonger(fresh.checked)].filter(Boolean).join('\n'), told: () => { heard = fresh; had.add(fresh.left); if (fresh.core !== core) session.injectedIndexHash = null; } };
+  };
   return {
     core, moved: () => texts().core !== core, check: status => (status?.pinnedCount ? { ...status, pinnedCount: texts().left.filter(entry => entry.pinned).length } : status), index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
     refresh,
     // While it works: a word that is put in, or the answer to its question, takes along what is different since the last time it was told; null if nothing is.
     // handed(bare): the message has gone out; bare: as a command, without a word of them, so the first word after it takes them all along. told(): so has this. read(notes): it has read these with a tool.
     handed: bare => { heard = texts(); if (bare) heard = { ...heard, core: '', is: '' }; else had.add(heard.left); }, read: had.read,
-    news: async () => {
-      if (!heard) return null;
-      await refresh(); const fresh = texts(); if (fresh.is === heard.is) return null;
-      return { text: [fresh.core === heard.core ? '' : fresh.core, fresh.turn, noLonger(fresh.checked)].filter(Boolean).join('\n'), told: () => { heard = fresh; had.add(fresh.left); if (fresh.core !== core) session.injectedIndexHash = null; } };   // null: the part that is sent once is another one now, so it goes again with the next message (05)
-    },
+    newsNow, news: async () => { if (heard) await refresh(); return newsNow(); },
     turn: () => { const { turn, checked } = texts(); return [turn, resumed && noLonger(checked)].filter(Boolean).join('\n'); },
     slash: (room = SLASH_NOTICE_ROOM) => {
       if (!resumed) return '';

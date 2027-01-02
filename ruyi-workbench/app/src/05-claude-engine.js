@@ -56,7 +56,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const dispose = () => { leave(); live.dispose(); };
   const words = claudePutIn(again), kept = words.waiting();   // 05a
   Object.assign(reg, { handOver: to => { words.left(false); handOverWords(session, to); }, putIn: (row, steerId, envelope) => words.put({ row, steerId, envelope }, Boolean(reg.early)), tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
-  return { ...live, dispose, left: words.left, spoke: words.spoke, hear: evt => { words.hear(evt); return live.hear(evt); }, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
+  return { ...live, dispose, left: words.left, spoke: words.spoke, model: words.model, hear: evt => { words.hear(evt); return live.hear(evt); }, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
     // Its input ends: not if it was stopped or replaced meanwhile; then it is killed, and hears no refusal any more.
     end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
     // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
@@ -65,7 +65,10 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     first(send, before = async () => {}) {
       const go = early => { send();
         for (const { steerId, row } of kept) reg.liveSegments.consume({ type: 'steered', steerId, text: row.content, attachments: row.attachments }, Date.now());
-        for (const envelope of [...kept.map(word => word.envelope), ...early]) if (reg.state === 'running' && writeToChild(session.id, envelope)) words.written(envelope); };
+        for (const envelope of [...kept.map(word => word.envelope), ...early]) {
+          const news = reg.memoryNewsNow();
+          if (reg.state === 'running' && writeToChild(session.id, claudeEnvelopeWithMemory(envelope, news))) { words.written(envelope); news?.told(); }
+        } };
       if (!live.guarded()) return go([]);
       reg.early = [];
       void live.ready().then(before).then(() => true, () => false).then(fine => { const early = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
@@ -86,6 +89,25 @@ function claudeAnswer(text, from, several) {
     return several && from >= 0 && ('\n\n' + text.trim()).endsWith('\n\n' + words) ? '' : gap + result;
   } };
 }
+// The native tool takes a user message on stdin. Keep the answer, never the temporary memory update.
+function askNativeClaude(reg, ev, timeout, context, memory) {
+  const { session, onEvent } = reg;
+  let refreshed = false;
+  const before = async () => { refreshed = await memory.refresh().then(() => true, () => false); };
+  const deliver = answer => {
+    if (activeChildren.get(session.id) !== reg || reg.state !== 'running' || reg.exited) return false;
+    const guidance = formatQuestionGuidance(answer), news = refreshed && answer.ok !== false ? memory.newsNow() : null;
+    const sent = writeToChild(session.id, buildUserEnvelope([guidance, news?.text].filter(Boolean).join('\n\n')));
+    if (sent) news?.told();
+    if (answer.ok === false) return sent;   // timeout or cancellation
+    const row = { role: 'user', content: answer.content, nativeQuestionId: id, steered: true, turnSeq: session.turnSeq, createdAt: nowIso() };
+    session.messages.push(row);
+    if (sent) reg.putIn(row, id, buildUserEnvelope(guidance)); else row.unheard = true;
+    return { pendingDelivery: saveSession(session).catch(() => {}) };   // the turn saves again at its end
+  };
+  const id = registerUserQuestion(session.id, ev.id, ev.input?.questions || ev.input || {}, onEvent, timeout, deliver, context, { before });
+}
+
 const CLAUDE_RIGHTS_HOST = Object.freeze({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since, news: claudeTaskNews });
 // It takes up the check of its changes, or it does not (05a): then the thread is told in the turn, and where no rule holds either (bare) the line of the folder says so, until a later one takes it up.
 function claudeCheckSaid(sessionId, onEvent, bare, more = {}) {
@@ -722,6 +744,7 @@ async function runClaudeTurn({
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
   // 117l D4(§11.9):活回合的尾巴 —— 与 09 同一个累加器、同一份预算(见 appendLiveTail 头注)。
+  reg.memoryNewsNow = memory.newsNow;
   reg.onEvent = evt => { reg.lastEventAt = Date.now(); onEvent(evt); };
   installActiveChildEventFanout(reg);   // 121-K2a:上面那个引擎订阅者仍第一个收到,旁路排在它后面
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
@@ -946,10 +969,7 @@ async function runClaudeTurn({
         } else onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
       } else onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
-      if (interactive && isAskUserTool(ev.name)) {
-        let news = null; registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => { const gone = liveRights.here() && writeToChild(session.id, buildUserEnvelope([formatQuestionGuidance(answer), news?.text].filter(Boolean).join('\n\n'))); if (gone) news?.told(); return gone; }, assistantText, { before: async () => { news = await reg.memoryNews(); } });
-      }
+      if (interactive && isAskUserTool(ev.name)) askNativeClaude(reg, ev, config.questionTimeoutMs, assistantText, memory);
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
       if (tc) tc.result = ev.content; secondFolderWork.get(ev.id)?.(ev);
@@ -1091,7 +1111,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running', ended = exit.code === 0 && !wasStopped && !liveRights.cut(), putIn = settleWords(session, heard, liveRights.spoke(ended), liveRights.left(ended), turnSegments);
+  const wasStopped = reg.state !== 'running', ended = exit.code === 0 && !wasStopped && !liveRights.cut(), putIn = settleWords(session, heard, liveRights.spoke(ended), liveRights.left(ended), turnSegments, liveRights.model());
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).

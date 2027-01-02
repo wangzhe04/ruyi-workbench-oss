@@ -27,7 +27,7 @@ function backend(t, kind = 'openai') {
   const bridge = read('03-bridge-guard.js');
   vm.runInContext(functionBlock(read('00-boot.js'), 'makeId') + '\n' + read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
     ['attachmentHead', 'attachmentWords'].map(name => functionBlock(read('03a-attachment-text.js'), name)).join('\n') + '\n' + functionBlock(bridge, 'buildAttachmentPrompt') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' + functionBlock(read('04-permission-runtime.js'), 'pictureWords') + '\n' +
-    functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
+    functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + ['buildUserEnvelope', 'claudeEnvelopeWithMemory'].map(name => functionBlock(read('01-config.js'), name)).join('\n') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
   vm.runInContext(functionBlock(read('06i-steward-core.js'), 'saidMeta') + '\n' + functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);

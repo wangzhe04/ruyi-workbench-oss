@@ -5174,6 +5174,8 @@
   "narrative.status.approved": "已批准",
   "narrative.status.rejected": "已驳回",
   "narrative.status.answered": "已回答",
+  "narrative.status.unconfirmed": "尚未确认送达",
+  "chat.answerMaybe": "不确定 Claude 有没有收到这条回答。不会自动重发，需要时你可以再发一次。",
   "narrative.status.cancelled": "已取消",
   "narrative.status.snapshot": "只读快照",
   "narrative.status.removed": "已移除",

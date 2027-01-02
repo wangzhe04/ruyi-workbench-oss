@@ -1776,6 +1776,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
     const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments, { past: true }) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
     if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
+      if (m.nativeQuestionId && m.unheard === 'maybe') continue;   // only the person can repeat an uncertain answer
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
       session.providerHistory.push({ role: 'user', content: (m.unheard === 'maybe' ? maybeGiven('[用户插话] ') : '') + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
@@ -3008,7 +3009,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard && !(row.nativeQuestionId && row.unheard === 'maybe')) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
   return;

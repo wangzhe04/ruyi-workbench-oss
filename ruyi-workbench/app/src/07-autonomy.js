@@ -3401,7 +3401,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       for (const word of words.waiting()) {   // also what the program before this one was given and has not read
         if (stdinClosed || killed || settled) return delivered;
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
-        const { message } = word.envelope, envelope = news ? { ...word.envelope, message: { ...message, content: [...message.content, { type: 'text', text: news.text }] } } : word.envelope;
+        const envelope = claudeEnvelopeWithMemory(word.envelope, news);
         try {
           child.stdin.write(JSON.stringify(envelope) + '\n', 'utf8');
           news?.told(); news = null;

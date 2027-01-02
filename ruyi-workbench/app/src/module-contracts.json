@@ -671,6 +671,7 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeEnvelopeWithMemory",
         "claudeFolderIsOurs",
         "claudeFolderRules",
         "claudeHandingOver",
@@ -2137,6 +2138,7 @@
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
         "completeMission",
+        "confirmNativeAnswer",
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
@@ -4521,7 +4523,6 @@
         "findServerById",
         "firstStartWaits",
         "flushWorkbenchLogs",
-        "formatQuestionGuidance",
         "getBridgedClient",
         "getMcpClient",
         "hasPendingPermissionForSession",
@@ -7916,10 +7917,12 @@
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
         "filesOf",
+        "formatQuestionGuidance",
         "handOverWords",
         "maybeAutoCompactAgentSession",
         "noteAgentAutoCompactFailure",
         "replaceSessionObject",
+        "samePutIn",
         "settleWords",
         "tellWords",
         "unheardWords"
@@ -8013,6 +8016,7 @@
         "PROVIDER_PRESETS",
         "activeOpenAiProvider",
         "agentCliAdapter",
+        "askNativeClaude",
         "asrAudioFormat",
         "asrChatContentText",
         "asrComponentWaits",
@@ -8322,6 +8326,13 @@
         {
           "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeEnvelopeWithMemory",
           "kinds": [
             "call"
           ]
@@ -8721,13 +8732,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "formatQuestionGuidance",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "hasPendingPermissionForSession",
           "kinds": [
             "call"
@@ -8976,6 +8980,13 @@
         {
           "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-cli-turn-prep.js",
+          "symbol": "formatQuestionGuidance",
           "kinds": [
             "call"
           ]
@@ -13581,6 +13592,13 @@
         {
           "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeEnvelopeWithMemory",
           "kinds": [
             "call"
           ]
@@ -20420,6 +20438,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "bumpMissionChangeSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "confirmNativeAnswer",
           "kinds": [
             "call"
           ]
@@ -29655,6 +29680,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeEnvelopeWithMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "claudeKeepsConnector",
           "kinds": [
             "call"
@@ -30303,6 +30335,7 @@
         "composerDraftStore",
         "composerDrafts",
         "decideIntervention",
+        "deliverQuestionDecision",
         "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
