@@ -24,6 +24,8 @@ test('a folded result: a block of code is there as a whole or not at all, and ne
   for (const nested of ['> ```js\n' + lines(60, '> a quoted line of code, long enough to count ') + '\n> ```', '- one\n  ```js\n' + lines(60, '  a line of code in a list, long enough to ') + '\n  ```', (code + '\n').replaceAll('\n', '\r\n')]) {
     const got = folded(nested + after); assert.ok(got.includes(nested.trimEnd()) && got.length < (nested + after).length / 1.3, 'in a quotation, in a list, with the line ends of Windows: ' + nested.slice(0, 12));
   }
+  const quoted = '```md\n> ```\n' + lines(60) + '\n```'; assert.ok(folded(quoted + after).includes(quoted), 'a fence in a quotation does not end one outside of it');
+  const indented = folded('    ```\n\n' + lines(400)); assert.ok(indented.length < 2000, 'four spaces in it is no fence, and nothing waits for its end');
   const open = '```\n' + lines(300); assert.equal(folded(open), open, 'one that is never closed');
 });
 
@@ -33,6 +35,8 @@ test('a folded result: a link named at the end of the answer keeps its address',
   const cut = folded(text); assert.ok(cut.length < 2200 && cut.endsWith('[one]: https://example.invalid/one\n[Two words]: <https://example.invalid/two> "Title"'));
   const example = folded('See [the list][one].\n\n' + lines(300) + '\n\n```md\n[one]: https://example.invalid/sample\n```\n\n[one]: https://example.invalid/one');
   assert.ok(example.endsWith('[one]: https://example.invalid/one') && !example.includes('/sample'), 'the address in an example is no address');
+  const inside = folded('See [the list][one].\n\n' + lines(300) + '\n\n```md\n> ```\n[one]: https://example.invalid/sample\n```\n\n[one]:\n  https://example.invalid/one\n\nno address');
+  assert.ok(inside.endsWith('[one]:\n  https://example.invalid/one'), 'on the line below its name, and not that of the example: ' + inside.slice(-90));
 });
 
 test('one press on "earlier": all that is asked for when it is light, as much as can be drawn at once when it is heavy, never nothing', async () => {

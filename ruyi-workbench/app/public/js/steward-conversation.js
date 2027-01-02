@@ -616,15 +616,18 @@ export const STEWARD_DELIVERABLE_LINES = 8;
 // nodes that nobody sees, and each change to his page lays them all out. Cut where a line ends; a block of code (also one in a list or a quotation) is taken whole or left out.
 const FOLDED_LINES = 20, FOLDED_CHARS = 900;
 export function stewardFoldedText(text) {
-  const all = String(text == null ? '' : text), links = [];
-  let at = 0, cut = -1, lines = 0, fence = '';
+  const all = String(text == null ? '' : text), links = [], quotes = mark => mark[1].split('>').length;
+  let at = 0, cut = -1, lines = 0, fence = null, list = false, named = false;
   while (at < all.length) {
-    const end = all.indexOf('\n', at), line = all.slice(at, end < 0 ? all.length : end).trimEnd(), mark = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/.exec(line), opens = mark && !fence;
+    const end = all.indexOf('\n', at), line = all.slice(at, end < 0 ? all.length : end).trimEnd(), inner = line.replace(/^(?: {0,3}>)+ ?/, ''), item = /^ *(?:[-*+]|\d+[.)])(?: |$)/.test(inner);
+    if (!fence && line) list = item || list && /^ /.test(inner);
+    // [1] what stands before it, [2] the fence, [3] behind it. Four spaces in are code already, except in a list.
+    const mark = /^([ >]*(?:(?:[-*+]|\d+[.)]) +)*)(`{3,}|~{3,})(.*)$/.exec(line), opens = mark && !fence && (list || !/ {4}$/.test(mark[1]));
     if (cut < 0 && (!fence && lines >= FOLDED_LINES && at >= FOLDED_CHARS || opens && lines >= FOLDED_LINES / 2 && at >= FOLDED_CHARS / 2)) cut = at;
-    // Behind the cut only the addresses of links are of interest: one that is used above may be named at the very end. Not those in an example.
-    if (cut >= 0 && !fence && !opens && /^ {0,3}\[[^\]]+\]:[ \t]*\S/.test(line)) links.push(line);
-    if (opens) fence = mark[1];
-    else if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = '';
+    // Behind the cut only the addresses of links are of interest: one that is used above may be named at the very end, its address on the next line. Not those in an example.
+    if (cut >= 0 && !fence && !opens) { const name = /^ {0,3}\[[^\]]+\]:(.*)$/.exec(line); if (name || named && line) links.push(line); named = Boolean(name) && !name[1].trim(); }
+    if (opens) fence = mark;
+    else if (mark && fence && mark[2][0] === fence[2][0] && mark[2].length >= fence[2].length && !mark[3].trim() && /^[ >]*$/.test(mark[1]) && quotes(mark) === quotes(fence)) fence = null;
     if (line) lines += 1;
     at = end < 0 ? all.length : end + 1;
   }
