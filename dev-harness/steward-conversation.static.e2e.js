@@ -1245,7 +1245,7 @@ ok(count(conversation, /setInterval\(/g) === 1 && !/\.innerHTML/.test(conversati
   ok(conversationCode.includes('.map(receipt => receipt.text)')
     && (conversationCode.match(/function actionReceipts\(/g) || []).length === 1,
     'AB5 ※ 浮层与可见徽标读的是【同一份】actionReceipts()（一个判据，两处渲染）');
-  ok(append.includes("line.dataset.receipt = 'action';") && append.includes('line.dataset.receiptState = receipt.state;'),
+  ok(append.includes("Object.assign(line.dataset, { receipt: 'action', receiptState: receipt.state });"),
     'AB6 每条徽标都带 kind 与态（判据面按 data-* 读，不必去抠文案）');
 }
 

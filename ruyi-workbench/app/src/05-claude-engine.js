@@ -103,7 +103,7 @@ function askNativeClaude(reg, ev, timeout, context, memory) {
     const row = { role: 'user', content: answer.content, nativeQuestionId: id, ...(bySteward ? { meta: { origin: 'steward' } } : {}), steered: true, turnSeq: session.turnSeq, createdAt: nowIso() };   // his word, and not the person's
     session.messages.push(row);
     if (sent) reg.putIn(row, id, buildUserEnvelope(guidance)); else row.unheard = true;
-    return { pendingDelivery: saveSession(session).catch(() => {}) };   // the turn saves again at its end
+    return { pendingDelivery: saveSession(session, { executionOwner: reg.executionOwner || undefined }).catch(() => {}) };   // the turn saves again at its end; one that has been replaced does not write over the new one
   };
   const id = registerUserQuestion(session.id, ev.id, ev.input?.questions || ev.input || {}, onEvent, timeout, deliver, context, { before });
 }

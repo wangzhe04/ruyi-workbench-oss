@@ -85,7 +85,7 @@ const src01b = read('01b-route-auth.js');
   // 3.1 交办资源收窄:13l 的文字推断一段零行为搬进 13l1-steward-resource-scope.js(13l 顶到了目标线),
   // 新文件同样进这道闸 —— 拆出去的债不能在锁外面继续长。
   for (const [name, text] of [['13j-steward-tool-base.js', src13j], ['13k-steward-threads.js', src13k],
-    ['13l-steward-ops.js', src13l], ['13l1-steward-resource-scope.js', read('13l1-steward-resource-scope.js')],
+    ['13l-steward-ops.js', src13l], ['13l1-steward-resource-scope.js', read('13l1-steward-resource-scope.js')], ['13k3-steward-inbox-rows.js', read('13k3-steward-inbox-rows.js')],
     ...STEWARD_RUNNER_FAMILY.map(f => [f, read(f)])]) {
     const n = text.split('\n').length;
     ok(n < 2000, `① ${name} 也在 SPEC 目标 2000 行以内(got ${n};拆分不许把债换个文件放)`);
