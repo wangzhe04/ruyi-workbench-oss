@@ -139,7 +139,7 @@ Two words at the top left: “Workbench” and “Steward”. Both share the lis
 
 Turns of the steward, of a schedule or of another window are shown word by word when you open the thread, like your own; you can stop them or add to them.
 
-**The old look is still there.** Search for “old look” in Settings and switch off “New look”: that is the page of 3.5, with the same conversations and drafts. Live talk, the steward's three levels and the single model menu exist only in the new look.
+**The old look is still there.** Click “Back to the old one” on the first day after updating, or search for “old look” in Settings and switch off “New look”: that is the page of 3.5, with the same conversations and drafts. Live talk, the steward's three levels and the single model menu exist only in the new look.
 
 ---
 
