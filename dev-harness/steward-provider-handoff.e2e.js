@@ -321,7 +321,7 @@ async function run() {
     assert.ifError(target.errors[0]);
     t.ok(created.stewardLastTurn.ok, 'a Responses steward opens one fully automatic Messages thread that writes and reads back its file via PowerShell');
   }
-  assert.ok(!sent.some(r => r.raw.includes('[收件箱]')), 'the steward has looked into his inbox in the middle of this test (lib/quiet-inbox.cjs)');
+  assert.ok(!sent.some(r => /\[(收件箱|Inbox)\]/.test(r.raw)), 'the steward has looked into his inbox in the middle of this test (lib/quiet-inbox.cjs)');
 }
 
 run().catch(e => t.fail(e.stack)).finally(async () => {
