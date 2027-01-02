@@ -5172,6 +5172,8 @@
   "narrative.reason.turn.steward-preempt": "管家把这一轮让给了更要紧的事",
   "narrative.reason.sessionEnded": "线程已经结束",
   "narrative.reason.kimiCancelled": "Kimi 那一侧取消了这一问",
+  "narrative.reason.timedOut": "时间到了没有人回答，没有做",
+  "narrative.reason.denied": "没有允许，没有做",
   "narrative.status.approved": "已批准",
   "narrative.status.rejected": "已驳回",
   "narrative.status.answered": "已回答",

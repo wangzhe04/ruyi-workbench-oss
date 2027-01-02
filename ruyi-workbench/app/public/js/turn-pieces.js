@@ -46,6 +46,8 @@ function narrativeReasonText(note, t) {
   const key = turn ? `narrative.reason.turn.${turn[1]}`
     : raw === 'session ended' ? 'narrative.reason.sessionEnded'
     : raw === 'Ruyi turn cancelled' ? 'narrative.reason.turn.cancelled'
+    : raw === 'permission prompt timed out' ? 'narrative.reason.timedOut'
+    : raw === 'denied by user' ? 'narrative.reason.denied'
     : /^Kimi cancelled the /.test(raw) ? 'narrative.reason.kimiCancelled' : '';
   if (!key) return raw;
   const text = t(key);

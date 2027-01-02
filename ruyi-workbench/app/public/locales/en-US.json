@@ -5172,6 +5172,8 @@
   "narrative.reason.turn.steward-preempt": "The steward gave way to something more urgent",
   "narrative.reason.sessionEnded": "The thread has ended",
   "narrative.reason.kimiCancelled": "Kimi cancelled this on its side",
+  "narrative.reason.timedOut": "Nobody answered in time, so it was not done",
+  "narrative.reason.denied": "Not allowed, so it was not done",
   "narrative.status.approved": "Approved",
   "narrative.status.rejected": "Rejected",
   "narrative.status.answered": "Answered",

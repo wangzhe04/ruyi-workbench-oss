@@ -49,3 +49,9 @@ test('the desktop control: the command stands under "Advanced", and goes back wh
   section.querySelector('button').click(); assert.deepEqual(went, [['security', 'setcat_allowDesktopTools']]);
   visit.back(); assert.equal(section.innerHTML, was);
 });
+
+test('a request that was refused or not answered in time says so in words', async () => {
+  const { createStateCards } = await page.load('turn-pieces.js'), { el } = await page.load('util.js'), cards = createStateCards({ el, t, tCount: t, humanizeToolName: name => name, permissionView: () => null });
+  const says = note => cards.narrativeSemanticCard({ type: 'permission', status: 'denied', toolName: 'powershell_run', requestId: 'r', note }).querySelector('.narrative-state-note').textContent;
+  assert.equal(says('permission prompt timed out'), t('narrative.reason.timedOut')); assert.equal(says('denied by user'), t('narrative.reason.denied')); assert.equal(says('the folder is not his'), 'the folder is not his');
+});
