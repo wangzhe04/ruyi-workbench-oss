@@ -1881,6 +1881,11 @@
 :root[data-look="next"] .rights-single > summary { min-height: 44px; line-height: 44px; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
 :root[data-look="next"] .rights-single > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 :root[data-look="next"] .rights-switches { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; }
+:root[data-look="next"] #settingsSecDesktop > :is(.look-desk-can, .look-desk-state) { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--ink-2); }
+:root[data-look="next"] #settingsSecDesktop > .look-desk-state { margin-bottom: 12px; }
+:root[data-look="next"] #settingsSecDesktop > .look-word { justify-self: start; align-self: flex-start; margin: 4px 0 0 -12px; }
+:root[data-look="next"] .look-desk-more { margin-top: 8px; }
+:root[data-look="next"] .look-desk-more > summary { line-height: 32px; font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; }
 :root[data-look="next"] .rights-switches > .prov-hint { margin: 0 0 4px; font-size: var(--fs-xs); color: var(--muted); }
 :root[data-look="next"] .rights-switches > .field-help { margin: 0 0 6px 24px; font-size: var(--fs-xs); }
 @container rights (max-width: 600px) {
