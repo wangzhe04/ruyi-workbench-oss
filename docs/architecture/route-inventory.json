@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T13:33:34.088Z",
+  "generatedAt": "2027-01-02T01:26:59.859Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1929,6 +1929,7 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\agent-role-chinese-id.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\project-role-clamp.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -1955,6 +1956,7 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\agent-role-chinese-id.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\project-role-clamp.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -2050,6 +2052,8 @@
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\skills-with-a-sealed-file.test.js",
         "dev-harness\\unit\\small-window-acts.test.js"
       ]
@@ -2102,6 +2106,8 @@
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\skills-with-a-sealed-file.test.js",
         "dev-harness\\unit\\small-window-acts.test.js"
       ]
@@ -4078,7 +4084,9 @@
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
-        "dev-harness\\unit\\component-start-while-busy.test.js"
+        "dev-harness\\unit\\component-start-while-busy.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js"
       ]
     },
     {
@@ -4142,7 +4150,9 @@
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
-        "dev-harness\\unit\\component-start-while-busy.test.js"
+        "dev-harness\\unit\\component-start-while-busy.test.js",
+        "dev-harness\\unit\\desktop-first-lists.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js"
       ]
     },
     {

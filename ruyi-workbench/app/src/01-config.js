@@ -3867,6 +3867,22 @@ async function pickPythonAsync(repoRoot, desktopEnv, options = {}) {
   }
   return search;
 }
+// Keep the bundled and explicitly configured runtimes first. Only the final PATH alternatives
+// overlap on a cold start. Consume answers in plan order, even if py -3 answers first.
+async function probeDesktopCandidates(plan, desktopEnv, probe, picker) {
+  const asked = [], fallback = [];
+  for (const raw of plan.candidates) {
+    const candidate = normalizeDesktopPythonCandidate(raw);
+    if (!candidate) continue;
+    const system = candidate.source === 'system-path' || candidate.source === 'python-launcher';
+    if ((system || candidate.source === 'PYTHON') && asked.some(previous => sameDesktopPython(previous, candidate))) continue;
+    asked.push(candidate);
+    const answer = probe(candidate, plan.root, desktopEnv);
+    if (system && !plan.last) fallback.push({ candidate, answer: Promise.resolve(answer).catch(() => '') });
+    else if (picker.offer(candidate, await answer)) return;
+  }
+  for (const { candidate, answer } of fallback) if (picker.offer(candidate, await answer)) return;
+}
 async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   // TEST HOOK(128f-③):env WCW_TEST_DESKTOP_PROBE_DELAY_MS 只在【真要探】(缓存未命中)时先等一段 —— 「探测在飞」的窗口
   // 因此确定性地存在,而缓存热时照旧零开销(与真机同形:热缓存的预热是瞬时的)。desktop-probe-status／-follow 两件用它;
@@ -3875,11 +3891,7 @@ async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   if (testDelay > 0) await new Promise(resolve => setTimeout(resolve, Math.min(testDelay, 60000)));
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPythonAsync;
   const picker = desktopPythonPicker(selectionPlan.last);
-  for (const raw of selectionPlan.candidates) {
-    const candidate = normalizeDesktopPythonCandidate(raw);
-    if (!candidate) continue;
-    if (picker.offer(candidate, await probe(candidate, selectionPlan.root, desktopEnv))) break;
-  }
+  await probeDesktopCandidates(selectionPlan, desktopEnv, probe, picker);
   return desktopPythonSelectionStore(selectionPlan, picker);
 }
 // True when a directory looks like the ai-computer-control repo (has the src package).
@@ -4096,6 +4108,11 @@ function desktopMcpDetectionPending(config) {
   desktopMcpCacheMissed = false;
   if (pending) void ensureDesktopMcpWarm(config);
   return pending;
+}
+// Only a view. Never save a provisional command or pass the reduced configuration to a turn.
+function desktopListing(config) {
+  if (!desktopMcpDetectionPending(config)) return { config };
+  return { config: { ...config, desktopMcp: null }, pending: { desktopMcp: { probing: true } } };
 }
 
 // Runtime coordinates for loopback callbacks (permission bridge). Set in startServer().

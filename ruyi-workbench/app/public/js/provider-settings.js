@@ -324,12 +324,12 @@ export function createProviderSettingsDomain({
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
 const { settingsUnread, settingsRead, builtOnNothing, ...gate } = createSettingsGate({ state, saved: () => configWriteSeq > 0, read: () => readStatus(), fill: () => fillSettings() });
-let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, take: fresh => { if (keepCliSearch(state, fresh, configWritesInFlight)) { updateEngineDependentUI(); announceConfigChanged('status'); renderStatusLine(); renderDoctor(); } } });   // updateEngineDependentUI: also the empty state and the head of the thread
+const followAgentCliSearch = createAgentCliFollow({ api, state, take: fresh => { if (keepCliSearch(state, fresh, configWritesInFlight)) { updateEngineDependentUI(); announceConfigChanged('status'); renderStatusLine(); renderDoctor(); } } });   // updateEngineDependentUI: also the empty state and the head of the thread
 const DESKTOP_PROBE_FOLLOW_MS = 1500;
 const DESKTOP_PROBE_FOLLOW_TRIES = 40;
 function followDesktopMcpProbe() {
-  if (desktopProbeFollow || !(state.status && state.status.desktopMcp && state.status.desktopMcp.probing)) return;
-  desktopProbeFollow = (async () => {
+  if (state.desktopProbeFollow || !state.status?.desktopMcp?.probing) return;
+  state.desktopProbeFollow = (async () => {
     try {
       for (let i = 0; i < DESKTOP_PROBE_FOLLOW_TRIES; i++) {
         await new Promise(resolve => setTimeout(resolve, DESKTOP_PROBE_FOLLOW_MS));
@@ -345,7 +345,7 @@ function followDesktopMcpProbe() {
         renderDoctor();
         return;
       }
-    } finally { desktopProbeFollow = null; }
+    } finally { state.desktopProbeFollow = null; }
   })();
 }
 // W6：设置页改成「改了就存」之后，一发慢的 GET /api/status（体检页、导入 MCP 之后都会拉）若在几次即存【之后】才回来，
