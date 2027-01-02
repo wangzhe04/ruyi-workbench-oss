@@ -977,7 +977,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     bridged.tools = bridged.tools.filter(t => { const r = bridged.route[t.function && t.function.name]; return r && allowedServers.has(r.serverId); });
   }
   bridged.tools = bridged.tools.filter(t => allows(t.function && t.function.name, bridged.route[t.function && t.function.name]));
-  caps = turnDesktopCaps(caps, bridged);
+  caps = turnDesktopCaps(caps, bridged, true);
   const bridgedRoute = bridged.route;
   // A component whose status tool this helper may not use cannot be waited for on its behalf.
   const asksAbout = new Set(bridged.tools.map(t => bridgedRoute[t.function?.name]).filter(route => route && RuyiHyperLink.statusToolOf(route.serverId) === route.toolName).map(route => route.serverId));
@@ -3474,6 +3474,7 @@ function recordAgentNodeProgress(run, node, evt) {
   else if (evt.type === 'subagent_mail_in') { text = `收到 ${evt.sender || ''} 消息 · ${String(evt.text || '').replace(/\s+/g, ' ').trim().slice(0, 50)}`; }
   else if (evt.type === 'tool_use') text = `调用工具 ${evt.name || ''}`.trim();
   else if (evt.type === 'tool_result') text = `工具返回 ${evt.isError ? '错误' : '成功'}${evt.id ? ` · ${evt.id}` : ''}`;
+  else if (evt.type === 'agent_resource' && evt.resources?.[0] === 'desktop:start') text = evt.state === 'waiting' ? '正在启动桌面控制组件…' : '不再等桌面控制组件启动';
   else if (evt.type === 'agent_resource') text = evt.state === 'waiting' ? `等待资源：${(evt.resources || []).join(', ')}` : evt.state === 'acquired' ? `获得资源：${(evt.resources || []).join(', ')}` : evt.state === 'released' ? `释放资源：${(evt.resources || []).join(', ')}` : '';
   // v1.x (B10): keep node.status honest about TOOL-level resource waits. runSubAgentCore acquires a per-tool
   // lease that can block on another node's resource; node-LEVEL waits already flip status via onResourceWait,

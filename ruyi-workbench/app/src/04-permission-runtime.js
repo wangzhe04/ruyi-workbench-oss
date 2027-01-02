@@ -1070,8 +1070,10 @@ const MCP_TOOLS_LIST_MAX_PAGES = 20;
 // 条目上的 startupTimeoutMs(从 Codex startup_timeout_sec / Claude 配置导入)只在握手各 rpc 已有的超时参数上生效。
 function mcpStartupRpcMs(client, fallback) {
   const v = Number(client && client.startupTimeoutMs);
-  return Number.isInteger(v) && v > 0 ? v : fallback;
+  return Number.isInteger(v) && v > 0 ? v : client?.id === 'ai-computer-control' ? Math.max(fallback, DESKTOP_TURN_START_MS + 5000) : fallback;
 }
+// The first answer of the desktop component comes when its Python has loaded everything. With less time than a turn waits for it, a slow start was
+// ended and not tried again for a minute, just when somebody waited.
 // 条目上的 enabledTools(非空 = 白名单)/ disabledTools(黑名单)。修前导入并落盘了却没人读,原生桥照样把
 // 用户关掉的工具全部交给模型。空白名单视为「未设置」—— 清洗后变空的数组不该把整台服务器的工具静默藏光。
 function mcpToolAllowed(entry, name) {
@@ -3589,12 +3591,14 @@ function bridgedToolsSince(before, entries, config) {
 // this long for each program, whatever comes of it. Later starts need no waiting: the kept list is there, and the first call waits for the component.
 const BRIDGED_FIRST_START_WAIT_MS = Number(process.env.WCW_BRIDGED_FIRST_START_WAIT_MS) || 5000;   // env 仅为测试缝
 const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody waits for this program any more
-// A cold desktop start can take 15 s. Search has its own budget. Stop detaches only this turn from the shared start.
+// A cold desktop start can take 15 s. Search has its own budget. Stop detaches only this turn from the shared start. A list that has the desktop (an
+// older one, when the component has ended meanwhile) is used at once, as in every other turn: the first call waits for the component.
 const DESKTOP_TURN_START_MS = Number(process.env.WCW_DESKTOP_TURN_START_MS) || 15000;
+// only: the connectors that the thread uses, when it does not use all. desktop: it was told to use this one. signal: Stop ends the waiting.
 async function collectBridgedToolsForTurn(config, options = {}) {
   const { only, signal } = options;
   if (!config || config.bridgeExternalToolsToProvider === false || signal?.aborted) return { tools: [], route: {} };
-  if (Array.isArray(only) && only.includes('ai-computer-control')) return desktopTurnCatalog(config, options);
+  if (options.desktop || Array.isArray(only) && only.includes('ai-computer-control')) return desktopTurnCatalog(config, options);
   return turnToolScan(config, resolveExternalMcpServersForTurn(config), false, only, signal);
 }
 async function desktopTurnCatalog(config, { only, namedRole, signal, onEvent, subagentId }) {
@@ -3611,16 +3615,16 @@ async function desktopTurnCatalog(config, { only, namedRole, signal, onEvent, su
     const scan = namedRole ? collectBridgedTools(config, false, entries) : turnToolScan(config, entries, true, only, signal);
     const entry = entries.find(e => e.id === 'ai-computer-control');
     const pending = entry && mcpClientPending.get(entry.id);
-    const waits = [scan];
+    const waits = [scan], listed = catalog => Object.values(catalog.route).some(r => r.serverId === entry?.id);
     if (pending) {
       if (!shown) show('waiting');
       const limit = new Promise(resolve => { cancel = AwakeTime.after(DESKTOP_TURN_START_MS, resolve); });
-      waits.push(Promise.race([pending, limit]));
+      waits.push(Promise.race([pending, limit, scan.then(catalog => listed(catalog) ? null : new Promise(() => {}))]));
     }
     await waitForTurnTools(waits, signal);
     if (signal?.aborted) return { tools: [], route: {} };
     const catalog = await scan;
-    if (!entry || Object.values(catalog.route).some(r => r.serverId === entry.id)) return catalog;
+    if (!entry || listed(catalog)) return catalog;
     if (pending && pending === mcpClientPending.get(entry.id)) return { ...catalog, desktopStarting: true };
     return bridgedToolsSince(catalog, entries, config);
   } finally { cancel?.(); if (shown) show('released'); }

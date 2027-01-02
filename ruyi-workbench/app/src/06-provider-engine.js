@@ -2495,9 +2495,10 @@ function componentRuleTexts(offered, config) {
   return out;
 }
 // Count what this turn can actually use after filtering. Never change the shared snapshot or another turn's prompt.
-function turnDesktopCaps(caps, bridged) {
+// waited: the thread has chosen the desktop and the turn has waited for it. What came then counts, also when the last look had found nothing.
+function turnDesktopCaps(caps, bridged, waited) {
   if (bridged.desktopStarting) return { ...caps, desktopMcp: { ...caps?.desktopMcp, pending: true, present: false, toolCount: 0, starting: true } };
-  if (!caps?.desktopMcp?.pending) return caps;
+  if (!caps?.desktopMcp?.pending && !(waited && caps?.desktopMcp?.present === false)) return caps;
   const toolCount = bridged.tools.filter(t => bridged.route[t?.function?.name]?.serverId === 'ai-computer-control').length;
   return { ...caps, desktopMcp: { ...caps.desktopMcp, present: toolCount > 0, toolCount } };
 }

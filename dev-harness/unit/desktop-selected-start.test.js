@@ -32,8 +32,8 @@ function setup(t) {
   }`)(gate.promise, began.resolve);
   t.after(() => gate.resolve());
   const session = { id: 'fixture', cwd: root, mcpServers: [desktop] }, onEvent = e => events.push(e);
-  async function turn() {
-    const { prep, native } = await app.TurnParts.prepareAttemptTools({ session, provider, config, signal: ctrl.signal, onEvent });
+  async function turn(own = session) {
+    const { prep, native } = await app.TurnParts.prepareAttemptTools({ session: own, provider, config, signal: ctrl.signal, onEvent });
     const ready = prep.complete(native);
     return { tools: ready.bridged.tools.map(t => t.function.name), prompt: app.buildVolatileParts(provider, ready.allTools, ready.caps, config) };
   }
@@ -95,6 +95,49 @@ test('a bounded wait explains the missing tools to the model and clears the acti
   assert.equal(activity.snapshot().resourceWait, null);
   w.open();
   assert.deepEqual((await w.turn()).tools, [name]);
+});
+test('tools that came during the wait are kept, although the last look at the computer had found no component', async t => {
+  const w = setup(t), before = caps.desktopMcp;
+  caps.desktopMcp = { present: false, toolCount: 0 };      // a start that failed a minute ago: nobody is asked again until the minute of the look is over
+  t.after(() => { caps.desktopMcp = before; });
+  const turn = w.turn(); await w.began; w.open();
+  const answer = await turn;
+  assert.deepEqual(answer.tools, [name]);
+  assert.ok(answer.prompt.includes('1 desktop-control tools'));
+  assert.deepEqual(caps.desktopMcp, { present: false, toolCount: 0 });
+});
+test('a thread that was told to use the desktop waits for it as well, without a list of connectors', async t => {
+  const w = setup(t), turn = w.turn({ id: 'told', cwd: root, turnSeq: 1, createdBy: 'steward', brief: { requiredMcpServers: [desktop] } });
+  await w.began; await new Promise(resolve => setTimeout(resolve, 110)); w.open();
+  assert.deepEqual((await turn).tools, [name]);
+});
+test('a list that has the desktop already is used at once, although the component has ended and is started again behind it', async t => {
+  const w = setup(t), first = w.turn(); await w.began; w.open(); await first;
+  app.__eval(`gate => {
+    for (const row of [bridgedCatalogCache, ...bridgedTurnCatalogs.values()]) row.expiresAt = 0;
+    mcpClients.get(DESKTOP_MCP_SERVER_ID).dead = true;
+    McpStdioClient.prototype.start = async function () { await gate; this.tools = [{ name: 'screenshot' }]; };
+  }`)(new Promise(() => {}));
+  const at = w.events.length, answer = await Promise.race([w.turn(), new Promise(resolve => setTimeout(resolve, 400, null))]);
+  assert.deepEqual(answer?.tools, [name], 'the first call waits for the component, the turn does not');
+  assert.equal(w.events.slice(at).filter(e => e.state === 'waiting').length, w.events.slice(at).filter(e => e.state === 'released').length);
+  app.__eval('invalidateMcpRuntime(DESKTOP_MCP_SERVER_ID)');
+});
+test('the component has longer for its first answer than a turn waits, so that "still starting" is true', () => {
+  const ms = app.__eval('mcpStartupRpcMs');
+  assert.ok(ms({ id: desktop }, 0) > app.__eval('DESKTOP_TURN_START_MS'));
+  assert.deepEqual([ms({ id: 'another' }, 8000), ms({ id: desktop, startupTimeoutMs: 3000 }, 8000)], [8000, 3000], 'others, and what a person has set, stay');
+});
+test('"still starting" belongs to the one note on what is there now, which the next one replaces', () => {
+  const notes = starting => app.buildVolatileParts(provider, [], app.__eval('turnDesktopCaps')(caps, { tools: [], route: {}, desktopStarting: starting }), config, null, [], [], null, null, null, [], null, { notes: true }).notes;
+  const subject = app.__eval('turnNoteSubject'), [now, later] = [notes(true), notes(false)];
+  assert.match(now[0], /still starting/); assert.deepEqual([now[0], later[0]].map(subject), ['capabilities', 'capabilities']);
+  assert.ok(![...now.slice(1), ...later].some(text => /still starting/.test(text)));
+});
+test('the card of a step in a workflow says it in words', () => {
+  const node = { status: 'running' }, run = { nodes: [node] }, tell = state => app.__eval('recordAgentNodeProgress')(run, node, { type: 'agent_resource', state, waitId: 'w', resources: ['desktop:start'] });
+  tell('waiting'); assert.equal(node.status, 'waiting_resource'); tell('released'); assert.equal(node.status, 'running');
+  assert.deepEqual(node.progressLog.map(row => row.text), ['正在启动桌面控制组件…', '不再等桌面控制组件启动']);
 });
 test('Stop after the scan ends releases both waits while the component is still starting', async t => {
   const w = setup(t), answers = Promise.all([w.turn(), w.helper({ openaiTools: ['screenshot'] })]);

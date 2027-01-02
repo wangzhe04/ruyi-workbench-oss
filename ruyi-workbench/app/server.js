@@ -29864,8 +29864,10 @@ const MCP_TOOLS_LIST_MAX_PAGES = 20;
 // 条目上的 startupTimeoutMs(从 Codex startup_timeout_sec / Claude 配置导入)只在握手各 rpc 已有的超时参数上生效。
 function mcpStartupRpcMs(client, fallback) {
   const v = Number(client && client.startupTimeoutMs);
-  return Number.isInteger(v) && v > 0 ? v : fallback;
+  return Number.isInteger(v) && v > 0 ? v : client?.id === 'ai-computer-control' ? Math.max(fallback, DESKTOP_TURN_START_MS + 5000) : fallback;
 }
+// The first answer of the desktop component comes when its Python has loaded everything. With less time than a turn waits for it, a slow start was
+// ended and not tried again for a minute, just when somebody waited.
 // 条目上的 enabledTools(非空 = 白名单)/ disabledTools(黑名单)。修前导入并落盘了却没人读,原生桥照样把
 // 用户关掉的工具全部交给模型。空白名单视为「未设置」—— 清洗后变空的数组不该把整台服务器的工具静默藏光。
 function mcpToolAllowed(entry, name) {
@@ -32383,12 +32385,14 @@ function bridgedToolsSince(before, entries, config) {
 // this long for each program, whatever comes of it. Later starts need no waiting: the kept list is there, and the first call waits for the component.
 const BRIDGED_FIRST_START_WAIT_MS = Number(process.env.WCW_BRIDGED_FIRST_START_WAIT_MS) || 5000;   // env 仅为测试缝
 const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody waits for this program any more
-// A cold desktop start can take 15 s. Search has its own budget. Stop detaches only this turn from the shared start.
+// A cold desktop start can take 15 s. Search has its own budget. Stop detaches only this turn from the shared start. A list that has the desktop (an
+// older one, when the component has ended meanwhile) is used at once, as in every other turn: the first call waits for the component.
 const DESKTOP_TURN_START_MS = Number(process.env.WCW_DESKTOP_TURN_START_MS) || 15000;
+// only: the connectors that the thread uses, when it does not use all. desktop: it was told to use this one. signal: Stop ends the waiting.
 async function collectBridgedToolsForTurn(config, options = {}) {
   const { only, signal } = options;
   if (!config || config.bridgeExternalToolsToProvider === false || signal?.aborted) return { tools: [], route: {} };
-  if (Array.isArray(only) && only.includes('ai-computer-control')) return desktopTurnCatalog(config, options);
+  if (options.desktop || Array.isArray(only) && only.includes('ai-computer-control')) return desktopTurnCatalog(config, options);
   return turnToolScan(config, resolveExternalMcpServersForTurn(config), false, only, signal);
 }
 async function desktopTurnCatalog(config, { only, namedRole, signal, onEvent, subagentId }) {
@@ -32405,16 +32409,16 @@ async function desktopTurnCatalog(config, { only, namedRole, signal, onEvent, su
     const scan = namedRole ? collectBridgedTools(config, false, entries) : turnToolScan(config, entries, true, only, signal);
     const entry = entries.find(e => e.id === 'ai-computer-control');
     const pending = entry && mcpClientPending.get(entry.id);
-    const waits = [scan];
+    const waits = [scan], listed = catalog => Object.values(catalog.route).some(r => r.serverId === entry?.id);
     if (pending) {
       if (!shown) show('waiting');
       const limit = new Promise(resolve => { cancel = AwakeTime.after(DESKTOP_TURN_START_MS, resolve); });
-      waits.push(Promise.race([pending, limit]));
+      waits.push(Promise.race([pending, limit, scan.then(catalog => listed(catalog) ? null : new Promise(() => {}))]));
     }
     await waitForTurnTools(waits, signal);
     if (signal?.aborted) return { tools: [], route: {} };
     const catalog = await scan;
-    if (!entry || Object.values(catalog.route).some(r => r.serverId === entry.id)) return catalog;
+    if (!entry || listed(catalog)) return catalog;
     if (pending && pending === mcpClientPending.get(entry.id)) return { ...catalog, desktopStarting: true };
     return bridgedToolsSince(catalog, entries, config);
   } finally { cancel?.(); if (shown) show('released'); }
@@ -55433,9 +55437,10 @@ function componentRuleTexts(offered, config) {
   return out;
 }
 // Count what this turn can actually use after filtering. Never change the shared snapshot or another turn's prompt.
-function turnDesktopCaps(caps, bridged) {
+// waited: the thread has chosen the desktop and the turn has waited for it. What came then counts, also when the last look had found nothing.
+function turnDesktopCaps(caps, bridged, waited) {
   if (bridged.desktopStarting) return { ...caps, desktopMcp: { ...caps?.desktopMcp, pending: true, present: false, toolCount: 0, starting: true } };
-  if (!caps?.desktopMcp?.pending) return caps;
+  if (!caps?.desktopMcp?.pending && !(waited && caps?.desktopMcp?.present === false)) return caps;
   const toolCount = bridged.tools.filter(t => bridged.route[t?.function?.name]?.serverId === 'ai-computer-control').length;
   return { ...caps, desktopMcp: { ...caps.desktopMcp, present: toolCount > 0, toolCount } };
 }
@@ -75745,7 +75750,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     bridged.tools = bridged.tools.filter(t => { const r = bridged.route[t.function && t.function.name]; return r && allowedServers.has(r.serverId); });
   }
   bridged.tools = bridged.tools.filter(t => allows(t.function && t.function.name, bridged.route[t.function && t.function.name]));
-  caps = turnDesktopCaps(caps, bridged);
+  caps = turnDesktopCaps(caps, bridged, true);
   const bridgedRoute = bridged.route;
   // A component whose status tool this helper may not use cannot be waited for on its behalf.
   const asksAbout = new Set(bridged.tools.map(t => bridgedRoute[t.function?.name]).filter(route => route && RuyiHyperLink.statusToolOf(route.serverId) === route.toolName).map(route => route.serverId));
@@ -78242,6 +78247,7 @@ function recordAgentNodeProgress(run, node, evt) {
   else if (evt.type === 'subagent_mail_in') { text = `收到 ${evt.sender || ''} 消息 · ${String(evt.text || '').replace(/\s+/g, ' ').trim().slice(0, 50)}`; }
   else if (evt.type === 'tool_use') text = `调用工具 ${evt.name || ''}`.trim();
   else if (evt.type === 'tool_result') text = `工具返回 ${evt.isError ? '错误' : '成功'}${evt.id ? ` · ${evt.id}` : ''}`;
+  else if (evt.type === 'agent_resource' && evt.resources?.[0] === 'desktop:start') text = evt.state === 'waiting' ? '正在启动桌面控制组件…' : '不再等桌面控制组件启动';
   else if (evt.type === 'agent_resource') text = evt.state === 'waiting' ? `等待资源：${(evt.resources || []).join(', ')}` : evt.state === 'acquired' ? `获得资源：${(evt.resources || []).join(', ')}` : evt.state === 'released' ? `释放资源：${(evt.resources || []).join(', ')}` : '';
   // v1.x (B10): keep node.status honest about TOOL-level resource waits. runSubAgentCore acquires a per-tool
   // lease that can block on another node's resource; node-LEVEL waits already flip status via onResourceWait,
@@ -107628,6 +107634,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
       (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
     ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
   }
+  const wantsDesktop = usage => [session.mcpServers, usage?.requiredMcpServers].some(ids => Array.isArray(ids) && ids.includes('ai-computer-control'));
   // 桥接扫描可能启动 MCP 子进程。技能或角色库拒绝时，不应为发不出去的请求启动它。
   function nativeTools(caps, enabledSkillEntries) {
     // 116f: 管家不持有任何桥接工具(ACC 桌面/Office/浏览器/外部 MCP 都是「动世界」)。这里【不采集】而不是
@@ -107635,7 +107642,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
     const resourceUsage = startThreadResourceUsage(session, message);
     const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
-    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal, onEvent: onToolWait }));
+    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, desktop: wantsDesktop(resourceUsage), signal, onEvent: onToolWait }));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
     const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
@@ -107646,7 +107653,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 与原生工具共用会话级桌面覆盖。缓存目录不能原地改，保留完整路由才能对强行调用已禁用工具的请求回 tool-disabled。
     const sessionDesktopOverride = sessionDesktopToolsOf(session);
     bridged = { ...bridged, tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride) };
-    caps = turnDesktopCaps(caps, bridged);
+    caps = turnDesktopCaps(caps, bridged, wantsDesktop(resourceUsage));
     // A settled absence still holds until the session snapshot refreshes.
     if (caps?.desktopMcp?.present === false && !caps.desktopMcp.pending) {
       bridged = { tools: bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId !== 'ai-computer-control'), route: bridged.route };

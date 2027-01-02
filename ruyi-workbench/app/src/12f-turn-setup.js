@@ -168,6 +168,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
       (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
     ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
   }
+  const wantsDesktop = usage => [session.mcpServers, usage?.requiredMcpServers].some(ids => Array.isArray(ids) && ids.includes('ai-computer-control'));
   // 桥接扫描可能启动 MCP 子进程。技能或角色库拒绝时，不应为发不出去的请求启动它。
   function nativeTools(caps, enabledSkillEntries) {
     // 116f: 管家不持有任何桥接工具(ACC 桌面/Office/浏览器/外部 MCP 都是「动世界」)。这里【不采集】而不是
@@ -175,7 +176,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
     const resourceUsage = startThreadResourceUsage(session, message);
     const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
-    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal, onEvent: onToolWait }));
+    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, desktop: wantsDesktop(resourceUsage), signal, onEvent: onToolWait }));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
     const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
@@ -186,7 +187,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 与原生工具共用会话级桌面覆盖。缓存目录不能原地改，保留完整路由才能对强行调用已禁用工具的请求回 tool-disabled。
     const sessionDesktopOverride = sessionDesktopToolsOf(session);
     bridged = { ...bridged, tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride) };
-    caps = turnDesktopCaps(caps, bridged);
+    caps = turnDesktopCaps(caps, bridged, wantsDesktop(resourceUsage));
     // A settled absence still holds until the session snapshot refreshes.
     if (caps?.desktopMcp?.present === false && !caps.desktopMcp.pending) {
       bridged = { tools: bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId !== 'ai-computer-control'), route: bridged.route };

@@ -735,7 +735,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
       if (Array.isArray(shownResources) && shownResources.length) {
         const resourceRow = el('div', 'agent-node-resources');
         resourceRow.appendChild(el('span', 'agent-resource-label', disp === 'waiting_resource' ? t('workflow.resource.waiting') : t('workflow.resource.label')));
-        for (const resource of shownResources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, String(resource).replace(/^shared:/, '')));
+        for (const resource of shownResources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, resource === 'desktop:start' ? t('turnActivity.waiting.desktopStart') : String(resource).replace(/^shared:/, '')));
         body.appendChild(resourceRow);
       }
       if (Array.isArray(node.resourceBlockers) && node.resourceBlockers.length) body.appendChild(el('div', 'agent-resource-wait', `${t('workflow.resourceBlocked',{groups:resourceHolderWords(node.resourceBlockers.map(b=>b.group),t).join(', ')})}`));
