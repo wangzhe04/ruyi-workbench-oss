@@ -19,8 +19,8 @@ export function visitRows(rows, stays) {
   return { keep, open: old.some(row => row.querySelector('.steward-earlier-rows')?.children.length) };
 }
 
-// The same words said a second time, in another window: the row below was answered before that.
-export const answeredBefore = (node, at) => node.nextElementSibling?.dataset.createdAt < at;
+// The same words said a second time, in another window: the row below was answered before that. (Its own answer can stand further down, when more sentences waited in line.)
+export const answeredBefore = (node, at) => (node.dataset.answeredAt || node.nextElementSibling?.dataset.createdAt) < at;
 
 // The line that always stands at the head of the page of the steward: the tokens of today.
 let lastSpent, lastT = null;
@@ -149,15 +149,19 @@ export function talkLine(message, { t, renderMarkdownInto = null }) {
   return node;
 }
 
-// "Show earlier talk" at the top of the feed: what was said before this visit, a piece at a time.
-export function offerEarlierTalk(feed, before, { api, t, renderMarkdownInto = null, reason = String }) {
+// "Show earlier talk" at the top of the feed: what was said before this visit, a piece at a time. own(): first what has left this page during the visit (steward-older.js).
+export function offerEarlierTalk(feed, before, { api, t, renderMarkdownInto = null, reason = String, own = null }) {
   const box = el('div', 'steward-earlier'), rows = el('div', 'steward-earlier-rows'), note = el('p', 'muted', '');
   box.setAttribute('aria-live', 'off');                     // thirty sentences at once are not read aloud
   note.setAttribute('role', 'status');
-  const more = button('steward-act', t('stewardShell.away.earlier'), async () => {
+  const more = button('steward-act', t('stewardShell.away.earlier'), async event => {
+    const keys = event?.detail === 0 && document.activeElement === more;   // pressed on the keyboard, which a disabled button loses
+    const again = (other = null) => { more.disabled = false; if (keys && [more, document.body, null].includes(document.activeElement)) (more.isConnected ? more : other?.querySelector('button'))?.focus({ preventScroll: true }); };
     more.disabled = true;
     note.textContent = t('stewardShell.oldTalks.loading');
     try {
+      const back = await own?.();
+      if (back) { note.textContent = ''; back.last?.scrollIntoView({ block: 'center' }); again(back.last); return; }
       const answer = await api('/api/steward/talks?upTo=' + encodeURIComponent(before)), first = rows.firstChild;
       note.textContent = '';
       for (const message of answer.messages) rows.insertBefore(talkLine(message, { t, renderMarkdownInto }), first);
@@ -165,7 +169,7 @@ export function offerEarlierTalk(feed, before, { api, t, renderMarkdownInto = nu
       if (!answer.more) more.remove();
       (first ? first.previousElementSibling : rows.lastElementChild)?.scrollIntoView({ block: 'center' });   // the end of the new piece, with what followed it below
     } catch (error) { note.textContent = reason(error, t); }
-    more.disabled = false;
+    again();
   });
   box.append(more, note, rows);
   feed.insertBefore(box, feed.firstChild);
@@ -196,6 +200,7 @@ export function rowsOfPage() {
   return {
     rowCame: row => { came.set(row, Date.now()); },
     rowPressed: (row, at = Date.now()) => { if (row) pressed.set(row, at); },
+    inHand: row => pressed.get(row) === Infinity,             // a button of it is pressed and not settled yet
     // Away from ten in the evening until eight: what was done before three belongs to the evening, what was done after it to the return. The first
     // thing somebody does can come a little before the server has noted them, and what they had begun before they left can end a little after.
     sinceReturn(row, visit) {
@@ -212,7 +217,7 @@ export function rowsOfPage() {
 // below grows by some lines the feed gets lower without a scroll event, and measured then it would look as if they had gone up.
 // Back from the workbench they are where they were, and when something came meanwhile that is out of sight, a word at the lower edge says so and leads to it.
 export function feedPlace({ feedEl, t }) {
-  let atEnd = true, seen = 0;
+  let atEnd = true, seen = 0, moved = 0;   // moved: when the person scrolled last
   let greeted = false;           // they have come, the greeting is in front of them, and nothing has moved since
   let report = false;            // the greeting says what waits. (The one of the very first visit only introduces him.)
   let left = null;               // where they were when they left. A hidden feed has no place, so it is noted at that moment and used up by the return
@@ -239,16 +244,19 @@ export function feedPlace({ feedEl, t }) {
     sign.dataset.i18n = 'stewardShell.chat.newBelow';
     if (!sign.isConnected) { sign.textContent = t('stewardShell.chat.newBelow'); feedEl().after(sign); }   // the language may have changed while it was away
   }
+  let filling = 0;
+  // Under the greeting nobody has asked for what comes: if it does not fit below the report, the report stays and a word says that there is more (came).
+  function follow() { if (greeted && report && isNextLook() && rest() > 0) { atEnd = false; return; } if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; }   // the report was only drawn once more, all of it in sight: still the greeting
   return {
-    toEnd,
-    // Under the greeting nobody has asked for what comes: if it does not fit below the report, the report stays and a word says that there is more (came).
-    follow() { if (greeted && report && isNextLook() && rest() > 0) { atEnd = false; return; } if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
+    toEnd, follow,
+    // The result of a thread comes a moment after the row it stands in and makes it higher: whoever is at the end is there afterwards, too. Once for all that come before the next picture.
+    filled() { filling ||= (globalThis.requestAnimationFrame || setTimeout)(() => { filling = 0; if (feedEl()?.clientHeight) follow(); }); },
     // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
     resized() { if (greeted) measure(); else toEnd(); },
     scrolled() {
       const feed = feedEl();
       if (feed.scrollTop !== seen) {   // the same place: that was the page itself, which has said already whether it is the end
-        greeted = false;
+        greeted = false; moved = Date.now();
         if (feed.scrollTop < seen && rest() > 1) atEnd = false;
         else if (rest() < 40) atEnd = true;
         seen = feed.scrollTop;
@@ -267,6 +275,22 @@ export function feedPlace({ feedEl, t }) {
       return was.last;
     },
     now: () => ({ atEnd, greeted, place: feedEl().scrollTop }),
+    // They stand at the end, and have for so long not scrolled. While they are away that is where they left it.
+    standsAtEnd: (ms = 0) => (left ? left.atEnd : atEnd && rest() < 40) && !greeted && Date.now() - moved >= ms,
+    // Rows far above go: what is in sight stays where it is. Scrolling goes by whole pixels of the screen and rows are not as high as that, so what is left of a pixel is given to
+    // spare(), something above what is in sight.
+    hold(change, spare) {
+      const feed = feedEl(), line = feed.clientHeight ? feed.lastElementChild : null, top = line?.getBoundingClientRect().top, off = () => line.getBoundingClientRect().top - top;
+      change();
+      if (!line) return;
+      goTo(feed.scrollTop + off());
+      const room = spare();
+      for (let i = 0; room && off() && i < 3; i++) {
+        const more = (parseFloat(room.style.marginBottom) || 0) - off(), whole = Math.trunc(more);
+        room.style.marginBottom = more - whole + 'px';
+        if (whole) goTo(feed.scrollTop - whole);
+      }
+    },
     // A visit has been drawn. held: it is the one they were in, and where. Else the greeting comes first, what waits stands right below it.
     drawn(greeting, held) {
       const feed = feedEl();

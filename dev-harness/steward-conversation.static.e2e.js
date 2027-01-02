@@ -678,7 +678,7 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 4.0：回执中的协议名称复用 provider-api-styles.js 的纯函数登记表，不向服务商发请求。
 // 4.0：'./model-catalog.js' 只借 serviceName —— 失败那句里的服务商名，两家同名时带主机名，和模型菜单、左栏同一个写法。
 // 4.0：beside.js 是零依赖叶子，只借「人选到第几条了」（chosenSoFar）。
-const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './beside.js', './confirm-panel.js', './icons.js', './look-return.js', './look.js', './model-catalog.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './provider-api-styles.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './beside.js', './confirm-panel.js', './icons.js', './look-return.js', './look.js', './model-catalog.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './provider-api-styles.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-older.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);

@@ -32,7 +32,7 @@ import {
   messageDomKey,
   restoreScrollAnchor,
   turnIsStored, visibleSessionMessageEntries,
-  earlierStep,
+  earlierStep, openedLess,
   weightedMessageTailStart,
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
@@ -134,11 +134,14 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
 
 
 // Bound the tail by count and weight, respecting the explicit「加载更早」cursor.
-function windowStartFor(msgs) {
+function tailStartFor(msgs) {
   const n = Array.isArray(msgs) ? msgs.length : 0;
   const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
   const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
-  const tailStart = Math.max(countTailStart, weightedTailStart);
+  return Math.max(countTailStart, weightedTailStart);
+}
+function windowStartFor(msgs) {
+  const tailStart = tailStartFor(msgs);
   return Math.max(0, Math.min(state.msgWindowStart ?? tailStart, tailStart));
 }
 
@@ -1684,6 +1687,7 @@ function renderCurrentSession({ fromTop = false, resetWindow = false } = {}) {
   }
   // A growing answer can move the tail past the scroll anchor. Keep the mounted tail until following resumes.
   const msgs = Array.isArray(session.messages) ? session.messages : [];
+  if (state.msgWindowStart !== null && following && unchosen && !box.querySelector(':focus, .is-reading')) state.msgWindowStart = openedLess(state.msgWindowStart, tailStartFor(msgs), MSG_WINDOW_STEP);
   let tailStart = windowStartFor(msgs);
   if (!resetWindow && !following && mountedTail && mountedTail.id === session.id) tailStart = Math.min(tailStart, mountedTail.start);
   mountedTail = msgs.length ? { id: session.id, start: tailStart } : null;
