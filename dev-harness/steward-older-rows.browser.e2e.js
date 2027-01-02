@@ -68,10 +68,11 @@ async function oneLook(look) {
     const toEnd = () => ev(`(() => { const f = document.getElementById('stewardFeed'); f.scrollTop = f.scrollHeight; return true; })()`), rest = async () => { await sleep(150); await ev('window.later += 11000'); };
     const settled = async (n = 60) => { let was = -1, same = 0; for (let i = 0; i < n && same < 5; i++) { const { rows } = await shown(); same = rows === was ? same + 1 : 0; was = rows; await sleep(400); } return shown(); };
     await round(); await until('shown.rows >= 2');
-    // A screen of 125 percent, as many laptops have it; the other look at 100. And a sentence that the person writes here, before the long day.
+    // A screen of 125 percent, as many laptops have it; the other look at 100. And three sentences that the person writes here one after the other, before the long day: two wait in line.
     if (look) await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1.25, mobile: false });
-    await ev(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = 'ASKED-999 here'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
-    await until(`shown.words.includes('ASKED-999') && document.querySelector('#stewardFeed > .steward-msg:last-child').dataset.createdAt`); await toEnd();
+    await ev(`(() => { const i = document.getElementById('stewardComposerInput'); for (const n of [999, 998, 997]) { i.value = 'ASKED-' + n + ' here'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); } return true; })()`);
+    await until(`shown.words.length === 3 && document.querySelectorAll('#stewardFeed > .steward-msg-user ~ .steward-msg-ruyi[data-created-at]').length >= 3`); await sleep(500);
+    await fx.setLens('classic'); await sleep(500); await fx.setLens('steward'); await sleep(1500); const own = await shown(); ok(own.words.sort().join() === 'ASKED-997,ASKED-998,ASKED-999', `A00 ${name}: three sentences written one after the other stand there once each after a look at the workbench (${own.words})`); await toEnd();
 
     /* ═════ A ═════ */
     await says(80, 4); await round(); const many = await until(`shown.words.includes('WORD-79')`); await sleep(600); await toEnd(); await sleep(400);
@@ -100,7 +101,7 @@ async function oneLook(look) {
     // Pressed until nothing of this visit is missing any more.
     const whole = async (number, what) => {
       for (let i = 0; i < 9 && (await shown()).box?.at > 1; i++) { const had = (await shown()).words.length; await press(); await until(`shown.words.length > ${had} || shown.box?.lines`); await sleep(300); }
-      const all = await shown(), every = await ev(`new Set(window.hisWords.map(m => (m.steward?.say || m.content).match(/(?:WORD|ASKED)-\\d+/)?.[0]).filter(Boolean)).size + 1`);
+      const all = await shown(), every = await ev(`new Set(window.hisWords.map(m => (m.steward?.say || m.content).match(/(?:WORD|ASKED)-\\d+/)?.[0]).filter(Boolean)).size + 3`);
       ok(all.words.length === every && all.words[0] === 'ASKED-999' && !all.twice && all.order && !all.groups, `${number} ${name}: ${what}: the whole visit is there, each once (${said([all.words.length, every, all.twice, all.order, all.groups])})`);
     };
     await whole('B4', 'pressed again');

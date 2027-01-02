@@ -82,6 +82,12 @@ test('rows that leave the page: what the person said goes with the answer to it'
   const last = [...Array.from({ length: 20 }, () => his()), mine()]; assert.ok(!rowsToLeave([...last, ...tail], all, true).includes(last.at(-1)), 'its answer is one of the sixty');
 });
 
+test('what the person said is known again by its own answer, also when that stands further down', async () => {
+  const { answeredBefore } = await load('steward-away.js'), row = (answeredAt, below) => ({ dataset: { answeredAt }, nextElementSibling: below && { dataset: { createdAt: below } } });
+  assert.equal(answeredBefore(row('t4', 't2'), 't3'), false, 'the row below answers the sentence before it'); assert.equal(answeredBefore(row('t4', 't2'), 't5'), true, 'the same words again, later');
+  assert.equal(answeredBefore(row(undefined, 't2'), 't3'), true); assert.equal(answeredBefore(row(undefined, undefined), 't3'), false); assert.equal(answeredBefore(row(undefined, null), 't3'), false);
+});
+
 test('rows that come back: about thirty with one press, from the beginning of a round, until all are there', async () => {
   const { pieceOfTalk } = await load('steward-older.js'), at = n => new Date(Date.UTC(2027, 0, 2, 8, 0, n)).toISOString();
   const event = n => ({ role: 'user', meta: { origin: 'inbox' }, createdAt: at(n) }), says = (n, more = {}) => ({ role: 'assistant', steward: { say: 'x', ...more }, createdAt: at(n) });

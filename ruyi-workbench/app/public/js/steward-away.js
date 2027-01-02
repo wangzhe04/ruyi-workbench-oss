@@ -19,8 +19,8 @@ export function visitRows(rows, stays) {
   return { keep, open: old.some(row => row.querySelector('.steward-earlier-rows')?.children.length) };
 }
 
-// The same words said a second time, in another window: the row below was answered before that.
-export const answeredBefore = (node, at) => node.nextElementSibling?.dataset.createdAt < at;
+// The same words said a second time, in another window: the row below was answered before that. (Its own answer can stand further down, when more sentences waited in line.)
+export const answeredBefore = (node, at) => (node.dataset.answeredAt || node.nextElementSibling?.dataset.createdAt) < at;
 
 // The line that always stands at the head of the page of the steward: the tokens of today.
 let lastSpent, lastT = null;
@@ -156,15 +156,12 @@ export function offerEarlierTalk(feed, before, { api, t, renderMarkdownInto = nu
   note.setAttribute('role', 'status');
   const more = button('steward-act', t('stewardShell.away.earlier'), async event => {
     const keys = event?.detail === 0 && document.activeElement === more;   // pressed on the keyboard, which a disabled button loses
+    const again = (other = null) => { more.disabled = false; if (keys) (more.isConnected ? more : other?.querySelector('button'))?.focus({ preventScroll: true }); };
     more.disabled = true;
     note.textContent = t('stewardShell.oldTalks.loading');
     try {
       const back = await own?.();
-      if (back) {
-        note.textContent = ''; more.disabled = false; back.last?.scrollIntoView({ block: 'center' });
-        if (keys) (more.isConnected ? more : back.last?.querySelector('button'))?.focus({ preventScroll: true });
-        return;
-      }
+      if (back) { note.textContent = ''; back.last?.scrollIntoView({ block: 'center' }); again(back.last); return; }
       const answer = await api('/api/steward/talks?upTo=' + encodeURIComponent(before)), first = rows.firstChild;
       note.textContent = '';
       for (const message of answer.messages) rows.insertBefore(talkLine(message, { t, renderMarkdownInto }), first);
@@ -172,7 +169,7 @@ export function offerEarlierTalk(feed, before, { api, t, renderMarkdownInto = nu
       if (!answer.more) more.remove();
       (first ? first.previousElementSibling : rows.lastElementChild)?.scrollIntoView({ block: 'center' });   // the end of the new piece, with what followed it below
     } catch (error) { note.textContent = reason(error, t); }
-    more.disabled = false;
+    again();
   });
   box.append(more, note, rows);
   feed.insertBefore(box, feed.firstChild);

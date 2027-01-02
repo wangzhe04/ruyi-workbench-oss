@@ -3331,10 +3331,10 @@ export function createStewardConversation({
       return generation !== conversationGeneration || resetBusy ? null : got?.session?.messages || [];
     },
     draw(messages) {
-      const feed = feedEl(), had = new Set(feed.children);
+      const feed = feedEl(), had = new Set(feed.children), face = byId('stewardAvatar')?.closest('.steward-msg');
       around = [...had].filter(row => row !== digestRow);
       try { renderHistorySince(messages, messages[0].createdAt); } finally { around = []; rowPlace = null; }
-      moveAvatarTo([...feed.querySelectorAll('.steward-msg-ruyi')].at(-1));
+      moveAvatarTo(face);                                   // it stays with his latest word
       return [...feed.children].filter(row => !had.has(row));
     } });
   // 170-7：页面一直开着，人走了又回来（一动就报到，每分钟最多一次；steward-away.js）。服务端已经是另一次到访 —— 离开得够久，或者你先开了口、

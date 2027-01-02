@@ -47,7 +47,7 @@ function sealGroups(rows) {
 // place: where the person is in the talk (steward-away.js). holds(row): it waits for an answer, or the page needs it. read(): all messages of the record, null when this talk is over.
 // draw(messages): draws them, each in its place, and gives the new rows. settle(): the edges of the cards of the threads.
 export function createOlderTalk({ feedEl, place, holds, read, draw, settle, offer }) {
-  let from = '', till = '', before = false, timer = 0, going = false;   // from: where this page's talk begins. till: up to there it has left the page. before: there are earlier visits
+  let from = '', till = '', before = false, timer = 0, going = false, reading = false;   // from: where this page's talk begins. till: up to there it has left the page. before: there are earlier visits
   const rows = () => [...feedEl().children].filter(row => row.classList.contains('steward-msg')), known = () => feedEl().querySelector(':scope > .steward-earlier');
   const later = (ms = LOOK_MS) => { timer ||= setTimeout(() => { timer = 0; (globalThis.requestIdleCallback || setTimeout)(look, { timeout: 2000 }); }, ms); };
 
@@ -63,7 +63,7 @@ export function createOlderTalk({ feedEl, place, holds, read, draw, settle, offe
   function look() {
     const feed = feedEl(), was = going;
     going = false;
-    if (!feed || !place.standsAtEnd()) return;              // the next scroll or the next row asks again
+    if (!feed || reading || !place.standsAtEnd()) return;   // the next scroll or the next row asks again
     const lines = known()?.querySelector('.steward-earlier-rows').children.length || 0, all = rows(), many = all.length + lines > TALK_KEPT + SPARE;
     if (!many && !was) return;
     if (!place.standsAtEnd(RESTED_MS) || feed.matches(':active')) { later(); return; }
@@ -85,7 +85,8 @@ export function createOlderTalk({ feedEl, place, holds, read, draw, settle, offe
   // The next piece of what has left. Gives the last of its rows, or nothing when all of it stands on the page: then the button leads to the visits before this one.
   async function bring() {
     if (!till) return null;
-    const messages = await read();
+    let messages; reading = true;
+    try { messages = await read(); } finally { reading = false; }   // nothing leaves that this answer may not have yet
     if (!messages) return { last: null };
     const { piece, till: rest } = pieceOfTalk(messages, from, till), feed = feedEl(), live = feed.getAttribute('aria-live');
     till = rest;
