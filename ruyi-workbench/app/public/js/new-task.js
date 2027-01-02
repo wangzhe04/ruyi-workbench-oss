@@ -13,13 +13,23 @@ export const newTaskOpen = () => !state.currentSession && (state.newTask === tru
 // The id the words in the box belong to.
 export const draftId = () => state.currentSession?.id || (newTaskOpen() ? NEW_TASK : '');
 
-let pending = {}, starting = false;
+// The words of an unsent task outlive a reload and the end of Ruyi (composer-drafts.js). So does what was chosen for them: else they would go out with the
+// usual rights, in the usual folder. The service checks every value again, and a handle that it no longer knows has to be picked anew.
+const KEPT = 'wcw.newTask';
+function kept() {
+  try { const row = JSON.parse(globalThis.localStorage?.getItem(KEPT) || '{}'); return row && typeof row === 'object' && !Array.isArray(row) ? row : {}; } catch { return {}; }
+}
+let pending = kept(), starting = false;
+export function keepChoices() {
+  try { if (Object.keys(pending).length) localStorage.setItem(KEPT, JSON.stringify(pending)); else localStorage.removeItem(KEPT); } catch { /* no room: they last as long as the page */ }
+}
 export const taskChoices = () => newTaskOpen() ? pending : null;
 export function chooseForTask(patch = {}) {
   if (!newTaskOpen() || starting) return null;
   state.newTask = true;   // on a first start, too: a thread that the steward or another window opens now does not end this page, and what was chosen on it
   if (Object.hasOwn(patch, 'permissionMode')) { delete pending.confirm; delete pending.follows; }
-  return Object.assign(pending, patch);
+  Object.assign(pending, patch); keepChoices();
+  return pending;
 }
 
 // here(): the page still waits for it. Has the person gone on to another thread, the words stay with the new task, and so does what was chosen for them.
@@ -30,11 +40,11 @@ export async function startTask(cwd, post, here = () => true) {
   try {
     const { folders, cwd: picked, ...task } = pending; if (!state.config?.newLook) delete task.threadEffort;   // the look of today knows none, and would refuse the message
     const result = await post({ title: '', cwd: picked || cwd, ...(Object.keys(pending).length ? { task } : {}) });
-    if (result?.session && here()) pending = {};
+    if (result?.session && here()) { pending = {}; keepChoices(); }
     return result;
   } catch (error) {
     if (apiErrorInfo(error).params?.expired) {
-      delete pending.draft; delete pending.folders;
+      delete pending.draft; delete pending.folders; keepChoices();
       document.dispatchEvent(new CustomEvent('ruyi:task-folders-expired'));
     }
     throw error;

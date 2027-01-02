@@ -54,12 +54,12 @@ async function foldedWarnings() {
   const { presentMessage, releaseMessage } = await import('/js/look-answers.js');
   const { createChatRenderPrimitives } = await import('/js/chat-render-primitives.js');
   const { createSessionExperienceDomain } = await import('/js/session-experience.js');
+  const { createStateCards } = await import('/js/turn-pieces.js');   // before the cards are made: the one with a conflict opens itself a moment later
   const { toolCard } = createChatRenderPrimitives({ el, icon, t, tCount, humanizeToolName: name => name });
   const row = el('article', 'message assistant'), main = el('div', 'msg-main');
   const conflict = toolCard({ name: 'powershell', result: { folderNote: { files: ['draft.txt'] } } });
   const cached = toolCard({ name: 'web_fetch', result: { fromCache: true } });
   const refused = toolCard({ name: 'powershell', isError: true, result: { ok: false } });
-  const { createStateCards } = await import('/js/turn-pieces.js');
   const { narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName: () => 'Run' });
   for (let i = 0; i < 3; i++) main.append(narrativeSemanticCard({ type: 'permission', status: 'denied', toolName: 'run', requestId: 'r' + i, note: 'denied by user', input: { command: 'list' } }));
   main.append(conflict.d, cached.d, refused.d, createSessionExperienceDomain().turnSummaryCard({ commands: 2 }));

@@ -314,12 +314,12 @@
 :root[data-look="next"] .messages .look-live-refusals[aria-expanded="true"]::before { content: '▾ '; }
 :root[data-look="next"] .messages .look-refusals { margin: 4px 0 12px; }
 :root[data-look="next"] .messages .look-refusals > summary { cursor: pointer; color: var(--ink-2); font-size: var(--look-fs-note); line-height: 20px; }
-:root[data-look="next"] .messages .look-refusals > .narrative-permission { padding-inline-start: 16px; }
 /* So is a request that was refused, or that nobody answered in time. */
 :root[data-look="next"] .messages .narrative-permission:has(> .narrative-state-head > .state-denied) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 4px 0 12px; padding: 0; border: 0; background: none; }
 :root[data-look="next"] .messages .narrative-permission > .narrative-state-head:has(> .state-denied) { gap: 8px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
 :root[data-look="next"] .messages .narrative-permission > .narrative-state-head > .state-denied { padding: 0; border: 0; background: none; font-size: inherit; color: inherit; }
 :root[data-look="next"] .messages .narrative-permission > .narrative-state-head:has(> .state-denied) + .narrative-state-note { margin: 0; font-size: var(--look-fs-note); line-height: 20px; }
+:root[data-look="next"] .messages .look-refusals > .narrative-permission:has(> .narrative-state-head > .state-denied) { margin: 4px 0; padding-inline-start: 16px; }   /* below its heading */
 /* A message that was tried again and failed in the same way stands there once (look-answers.js stackFailures). */
 :root[data-look="next"] .messages > .message.look-again { display: none; }
 :root[data-look="next"] .message.look-past .turn-error-card :is(.error-card-next, .error-card-actions) { display: none; }

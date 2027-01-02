@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { popover } from './popover.js';
-import { choicesMade, chooseForTask, ownPlace, taskChoices, choosing, NEW_TASK } from './new-task.js';
+import { choicesMade, chooseForTask, keepChoices, ownPlace, taskChoices, choosing, NEW_TASK } from './new-task.js';
 
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false,
   pickWorkspace = () => {}, newSession = async () => null, making = () => null, removeSession = async () => {}, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
@@ -83,14 +83,14 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     try {
       const answer = await api('/api/session/second-folder', { method: 'POST', body: JSON.stringify({ action, path: view?.path, draft: draft || '', cwd: cwd || (state.chosenWorkspace === state.config?.defaultWorkspace && state.chosenWorkspace) || '' }) });
       if (answer.cancelled || !answer.draft) return answer.cancelled ? null : answer;
-      Object.assign(task, { draft: answer.draft, folders: answer.folders, ...(answer.cwd && cwd === task.cwd ? { cwd: answer.cwd } : {}) });
+      Object.assign(task, { draft: answer.draft, folders: answer.folders, ...(answer.cwd && cwd === task.cwd ? { cwd: answer.cwd } : {}) }); keepChoices();
       if (taskChoices() !== task) return answer;
       draw(task.folders); if (answer.cwd) moved();
       if (action === 'remove') toast(t('secondFolder.removed', { name: view.name }));
       return answer;
     } catch (error) {
       const { params } = apiErrorInfo(error);
-      if (params?.expired) { delete task.draft; delete task.folders; if (taskChoices() === task) draw([]); }
+      if (params?.expired) { delete task.draft; delete task.folders; keepChoices(); if (taskChoices() === task) draw([]); }
       report([[params.path, apiErrText(error)].filter(Boolean).join(' · ')]);
       return null;
     }
