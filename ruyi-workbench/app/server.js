@@ -9261,6 +9261,22 @@ async function pickPythonAsync(repoRoot, desktopEnv, options = {}) {
   }
   return search;
 }
+// Keep the bundled and explicitly configured runtimes first. Only the final PATH alternatives
+// overlap on a cold start. Consume answers in plan order, even if py -3 answers first.
+async function probeDesktopCandidates(plan, desktopEnv, probe, picker) {
+  const asked = [], fallback = [];
+  for (const raw of plan.candidates) {
+    const candidate = normalizeDesktopPythonCandidate(raw);
+    if (!candidate) continue;
+    const system = candidate.source === 'system-path' || candidate.source === 'python-launcher';
+    if ((system || candidate.source === 'PYTHON') && asked.some(previous => sameDesktopPython(previous, candidate))) continue;
+    asked.push(candidate);
+    const answer = probe(candidate, plan.root, desktopEnv);
+    if (system && !plan.last) fallback.push({ candidate, answer: Promise.resolve(answer).catch(() => '') });
+    else if (picker.offer(candidate, await answer)) return;
+  }
+  for (const { candidate, answer } of fallback) if (picker.offer(candidate, await answer)) return;
+}
 async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   // TEST HOOK(128f-③):env WCW_TEST_DESKTOP_PROBE_DELAY_MS 只在【真要探】(缓存未命中)时先等一段 —— 「探测在飞」的窗口
   // 因此确定性地存在,而缓存热时照旧零开销(与真机同形:热缓存的预热是瞬时的)。desktop-probe-status／-follow 两件用它;
@@ -9269,11 +9285,7 @@ async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   if (testDelay > 0) await new Promise(resolve => setTimeout(resolve, Math.min(testDelay, 60000)));
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPythonAsync;
   const picker = desktopPythonPicker(selectionPlan.last);
-  for (const raw of selectionPlan.candidates) {
-    const candidate = normalizeDesktopPythonCandidate(raw);
-    if (!candidate) continue;
-    if (picker.offer(candidate, await probe(candidate, selectionPlan.root, desktopEnv))) break;
-  }
+  await probeDesktopCandidates(selectionPlan, desktopEnv, probe, picker);
   return desktopPythonSelectionStore(selectionPlan, picker);
 }
 // True when a directory looks like the ai-computer-control repo (has the src package).
@@ -9490,6 +9502,11 @@ function desktopMcpDetectionPending(config) {
   desktopMcpCacheMissed = false;
   if (pending) void ensureDesktopMcpWarm(config);
   return pending;
+}
+// Only a view. Never save a provisional command or pass the reduced configuration to a turn.
+function desktopListing(config) {
+  if (!desktopMcpDetectionPending(config)) return { config };
+  return { config: { ...config, desktopMcp: null }, pending: { desktopMcp: { probing: true } } };
 }
 
 // Runtime coordinates for loopback callbacks (permission bridge). Set in startServer().
@@ -32338,7 +32355,10 @@ const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody 
 // only: the connectors that the thread uses, when it does not use all. signal: Stop ends this longer wait.
 async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
-  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries), waits = [];
+  const needsDesktop = Array.isArray(only) && only.includes('ai-computer-control');
+  if (needsDesktop) await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
+  if (signal?.aborted) return { tools: [], route: {} };
+  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
   for (const entry of entries) {
     if (!entry._toolbox || !mcpClientPending.has(entry.id) || Array.isArray(only) && !only.includes(entry.id)) continue;
     const key = keptToolsKey(entry);
@@ -32347,14 +32367,17 @@ async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
     waits.push(Promise.race([mcpClientPending.get(entry.id), firstStartWaits.get(key)]));
   }
   if (!waits.length) return catalog;
+  await waitForTurnTools(waits, signal);
+  return bridgedToolsSince(catalog, entries, config);
+}
+async function waitForTurnTools(waits, signal) {
   let stop = null;
   const stopped = new Promise(resolve => { stop = resolve; });
   if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   await Promise.race([Promise.allSettled(waits), stopped]);
   signal?.removeEventListener('abort', stop);
-  return bridgedToolsSince(catalog, entries, config);
 }
-async function bridgedToolsForTurn(config, entries) {
+async function bridgedToolsForTurn(config, entries, needsDesktop) {
   const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
@@ -32376,7 +32399,7 @@ async function bridgedToolsForTurn(config, entries) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
     return cached.incomplete ? bridgedToolsSince(cached.value, entries, config) : cached.value;
   }
-  if (entries.some(e => e.id === 'ai-computer-control')) {
+  if (!needsDesktop && entries.some(e => e.id === 'ai-computer-control')) {
     const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
@@ -53307,7 +53330,7 @@ function provisionalCapabilities(config, partial, local) {
 //     首页先拉清单,不会让随后的首个回合少等那一段。
 // 修前清单路由直接 await getCapabilities:冷探测要等最慢那一路(桌面组件起动竞速 3.5 s;Full 包里 ACC 冷起动更久),
 // 能力缓存又只在内存里,于是每次开机首页卡片都要空白几秒,Full 包至多 ~20 s。
-async function capabilitiesForListing(config) {
+async function capabilitiesForListing(config, waitMs = CAP_TURN_COLD_WAIT_MS) {
   if (_capCache) {
     const snapshot = capabilitiesWithConfigFacts(_capCache.value, config);
     if ((Date.now() - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return snapshot;
@@ -53317,7 +53340,7 @@ async function capabilitiesForListing(config) {
   }
   const probe = getCapabilities(config).catch(() => null);
   const partial = _capInflightPartial;
-  const done = await capTurnWait(probe, CAP_TURN_COLD_WAIT_MS);
+  const done = waitMs ? await capTurnWait(probe, waitMs) : CAP_TURN_TIMEOUT;
   if (done !== CAP_TURN_TIMEOUT) return capabilitiesWithConfigFacts(done, config);
   if (_capCache) return capabilitiesWithConfigFacts(_capCache.value, config);
   return provisionalCapabilities(config, partial, partial && partial.localValue);
@@ -109843,7 +109866,7 @@ async function openTurn(res, open) {
 
 // What a person sees first does not need the paths of the command line programs: the list, a thread, the state of the program.
 // These readings do not wait for `claude --version` and `kimi --version` (0.8 to 4.7 s after a start); everything else does.
-const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions']);   // the column on the left is drawn from /api/missions
+const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions', '/api/agent-roles', '/api/skills', '/api/mcp/connectors']);
 function serveApi(req, res, pathname) {
   const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
   return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
@@ -109868,6 +109891,15 @@ async function sendFilePlayback(res, q, real) {
   } finally { await handle.close(); }
 }
 
+async function skillListing(req, cwd, config) {
+  const { pending } = desktopListing(config);
+  const caps = await capabilitiesForListing(config, pending ? 0 : undefined).catch(() => null);
+  const registry = await loadSkillRegistry(cwd, config, caps, false, null, secondFolderOf(await queryThread(req), config)).catch(error => {
+    if (String(error?.code || '').startsWith('work_data')) throw error;
+    return [];
+  });
+  return { registry, pending, capabilitiesPending: capabilitiesUpgradable(caps) };
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -110172,14 +110204,14 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
-    await awaitDesktopMcpKnown(config);
-    const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
+    const listing = desktopListing(config);
+    const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(listing.config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, ...listing.pending, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
@@ -110248,7 +110280,7 @@ async function handleApi(req, res, pathname) {
       const resolved = normalizeCwd(cwdQ, config.defaultWorkspace);
       if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved;
     }
-    const registry = await loadSkillRegistry(cwd, config, undefined, false, null, secondFolderOf(await queryThread(req), config)).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+    const { registry, pending, capabilitiesPending } = await skillListing(req, cwd, config);
     const skills = registry.map(e => ({
       id: e.id, name: e.name, description: e.description, detail: e.detail || '', kind: e.kind, type: e.kind,
       source: e.source, insert: e.insert, dir: e.dir, requires: e.requires,
@@ -110261,7 +110293,7 @@ async function handleApi(req, res, pathname) {
       // 127-⑧:Playbook 条目的服务状态(四态,技能库行说「未知」靠它);技能/命令条目形状不变。
       ...(e.kind === 'playbook' ? { status: e.status } : {}),
     }));
-    return send(res, json({ ok: true, skills }));
+    return send(res, json({ ok: true, skills, capabilitiesPending, ...pending }));
   }
   // v1 技能体系: 设置本会话启用的技能。body {sessionId, skills:[ids 或 {id}]}。校验 id 存在于注册表且 kind==='skill'、
   // 去重,每项落盘为 {id, source}(P2-2 来源锁定),写 session 后回 {ok, skills}。浏览器调用受 uiMutatingRoute
@@ -112305,9 +112337,10 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const config = await readConfig();
     let probe = false;
     try { probe = new URL(req.url, 'http://127.0.0.1').searchParams.get('probe') === '1'; } catch { /* ignore */ }
-    const connectors = await buildMcpConnectorInventory(config, { probe });
+    const listing = probe ? { config } : desktopListing(config);
+    const connectors = await buildMcpConnectorInventory(listing.config, { probe });
     logEvent({ kind: 'mcp_connectors_list', count: connectors.length, probe });
-    return send(res, json({ ok: true, connectors, compat: MCP_COMPAT_MATRIX }));
+    return send(res, json({ ok: true, connectors, compat: MCP_COMPAT_MATRIX, ...listing.pending }));
   }
   // POST /api/mcp/connectors/health { id, timeoutMs? } -> 单连接器显式重测(用户「为什么不可用」排查)。
   //   id 必须在 resolveExternalMcpServers 的启用清单内;disabled/未配置 -> 404 人话。返回 {ok, health}。

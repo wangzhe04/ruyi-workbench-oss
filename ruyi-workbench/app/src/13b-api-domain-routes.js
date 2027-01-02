@@ -181,9 +181,10 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const config = await readConfig();
     let probe = false;
     try { probe = new URL(req.url, 'http://127.0.0.1').searchParams.get('probe') === '1'; } catch { /* ignore */ }
-    const connectors = await buildMcpConnectorInventory(config, { probe });
+    const listing = probe ? { config } : desktopListing(config);
+    const connectors = await buildMcpConnectorInventory(listing.config, { probe });
     logEvent({ kind: 'mcp_connectors_list', count: connectors.length, probe });
-    return send(res, json({ ok: true, connectors, compat: MCP_COMPAT_MATRIX }));
+    return send(res, json({ ok: true, connectors, compat: MCP_COMPAT_MATRIX, ...listing.pending }));
   }
   // POST /api/mcp/connectors/health { id, timeoutMs? } -> 单连接器显式重测(用户「为什么不可用」排查)。
   //   id 必须在 resolveExternalMcpServers 的启用清单内;disabled/未配置 -> 404 人话。返回 {ok, health}。

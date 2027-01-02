@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 214,
-    "providedSymbols": 6692,
-    "requiredSymbols": 6925,
+    "providedSymbols": 6696,
+    "requiredSymbols": 6928,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -761,6 +761,7 @@
         "decodeClaudeCliStream",
         "decodeClaudeCliText",
         "defaultConfig",
+        "desktopListing",
         "desktopMcpAutodetectWanted",
         "desktopMcpCacheMissed",
         "desktopMcpCacheOnlyDepth",
@@ -843,6 +844,7 @@
         "probeAgentCliLauncherAsync",
         "probeAgentCliLauncherRemembered",
         "probeAgentCliLauncherVerdictAsync",
+        "probeDesktopCandidates",
         "probeDesktopPython",
         "probeDesktopPythonAsync",
         "providerVisionHistoryBudgetBytes",
@@ -4780,6 +4782,7 @@
         "turnOutcomePending",
         "turnSettlers",
         "validateBrowserTargetPatch",
+        "waitForTurnTools",
         "workbenchAuditJournal",
         "workbenchLogStream",
         "writeWorkbenchLogChunks"
@@ -27506,6 +27509,7 @@
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
+        "skillListing",
         "startErrorNextText",
         "startMcp",
         "startServer",
@@ -28065,13 +28069,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "awaitDesktopMcpKnown",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "beginBootCliPathProbes",
           "kinds": [
             "call"
@@ -28094,6 +28091,13 @@
         {
           "provider": "01-config.js",
           "symbol": "contentTypeFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "desktopListing",
           "kinds": [
             "call"
           ]
@@ -28871,6 +28875,20 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "buildOpsMetrics",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesForListing",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesUpgradable",
           "kinds": [
             "call"
           ]
@@ -30018,6 +30036,13 @@
         {
           "provider": "01-config.js",
           "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "desktopListing",
           "kinds": [
             "call"
           ]
@@ -65514,10 +65539,10 @@
         "atomicWriteJson",
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
-        "awaitDesktopMcpKnown",
         "beginBootCliPathProbes",
         "bootCliPathProbesPending",
         "contentTypeFor",
+        "desktopListing",
         "desktopMcpAutodetectWanted",
         "desktopMcpDetectionPending",
         "detectClaudePath",
@@ -65741,6 +65766,8 @@
         "ERROR_CLASSES",
         "buildMetricsPayload",
         "buildOpsMetrics",
+        "capabilitiesForListing",
+        "capabilitiesUpgradable",
         "collectAudit",
         "collectStorageStats",
         "deleteUserPlaybook",
@@ -67374,6 +67401,7 @@
         "claudeEnvelopeWithMemory",
         "claudeKeepsConnector",
         "connectorsToClis",
+        "desktopListing",
         "generateMcpConfig",
         "mutateConfig",
         "readConfig",

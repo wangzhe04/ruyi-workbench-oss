@@ -363,7 +363,7 @@ async function openTurn(res, open) {
 
 // What a person sees first does not need the paths of the command line programs: the list, a thread, the state of the program.
 // These readings do not wait for `claude --version` and `kimi --version` (0.8 to 4.7 s after a start); everything else does.
-const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions']);   // the column on the left is drawn from /api/missions
+const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions', '/api/agent-roles', '/api/skills', '/api/mcp/connectors']);
 function serveApi(req, res, pathname) {
   const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
   return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
@@ -388,6 +388,15 @@ async function sendFilePlayback(res, q, real) {
   } finally { await handle.close(); }
 }
 
+async function skillListing(req, cwd, config) {
+  const { pending } = desktopListing(config);
+  const caps = await capabilitiesForListing(config, pending ? 0 : undefined).catch(() => null);
+  const registry = await loadSkillRegistry(cwd, config, caps, false, null, secondFolderOf(await queryThread(req), config)).catch(error => {
+    if (String(error?.code || '').startsWith('work_data')) throw error;
+    return [];
+  });
+  return { registry, pending, capabilitiesPending: capabilitiesUpgradable(caps) };
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -692,14 +701,14 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
-    await awaitDesktopMcpKnown(config);
-    const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
+    const listing = desktopListing(config);
+    const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(listing.config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, ...listing.pending, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
@@ -768,7 +777,7 @@ async function handleApi(req, res, pathname) {
       const resolved = normalizeCwd(cwdQ, config.defaultWorkspace);
       if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved;
     }
-    const registry = await loadSkillRegistry(cwd, config, undefined, false, null, secondFolderOf(await queryThread(req), config)).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+    const { registry, pending, capabilitiesPending } = await skillListing(req, cwd, config);
     const skills = registry.map(e => ({
       id: e.id, name: e.name, description: e.description, detail: e.detail || '', kind: e.kind, type: e.kind,
       source: e.source, insert: e.insert, dir: e.dir, requires: e.requires,
@@ -781,7 +790,7 @@ async function handleApi(req, res, pathname) {
       // 127-⑧:Playbook 条目的服务状态(四态,技能库行说「未知」靠它);技能/命令条目形状不变。
       ...(e.kind === 'playbook' ? { status: e.status } : {}),
     }));
-    return send(res, json({ ok: true, skills }));
+    return send(res, json({ ok: true, skills, capabilitiesPending, ...pending }));
   }
   // v1 技能体系: 设置本会话启用的技能。body {sessionId, skills:[ids 或 {id}]}。校验 id 存在于注册表且 kind==='skill'、
   // 去重,每项落盘为 {id, source}(P2-2 来源锁定),写 session 后回 {ok, skills}。浏览器调用受 uiMutatingRoute

@@ -3,6 +3,7 @@
 // EC-D：技能、命令、Playbook 与记忆库领域。
 import { state } from './state.js'; import { choosing, draftId, threadForTask } from './new-task.js';
 import { api, apiErrorInfo } from './net.js';
+import { followPendingListing } from './boot-failure.js';
 import { apiErrorSentence } from './api-error-i18n.js';   // 起草时没有模型可用的那两句
 import { $, el, escapeHtml, autoGrow, toast } from './util.js';
 import { icon } from './icons.js';
@@ -69,6 +70,25 @@ function appendMemoryPolicy(list, memoryLimitValue) {
   list.appendChild(el('div', 'memory-hint muted', t(core ? 'memory.coreOn' : 'memory.coreOff')));
   const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
   list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
+}
+
+function createSkillRegistryReader(currentWorkspace, store, redraw) {
+  const skillUrl = () => '/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
+  let skillRead = 0;
+  return async function refreshSkillRegistry(onReady) {
+    const seq = ++skillRead, url = skillUrl(), current = () => seq === skillRead && url === skillUrl();
+    const result = await api(url), rows = result.skills || [];
+    if (current()) {
+      store(rows);
+      void followPendingListing(state, result, () => api(url), current, fresh => {
+        const next = fresh.skills || [];
+        store(next);
+        onReady?.(next, rows);
+        if ($('skillModal') && !$('skillModal').classList.contains('hidden')) redraw();
+      });
+    }
+    return rows;
+  };
 }
 
 export function createSkillsMemoryDomain({
@@ -300,10 +320,7 @@ function residentSkillIds() {
   return residentSkillEntries().map(x => (typeof x === 'string' ? x : (x && x.id))).filter(Boolean);
 }
 // 重拉 /api/skills 进注册表并返回它(失败照抛:技能库弹窗自己兜成空表,设置页「技能与模板」要把失败说出来)。
-async function refreshSkillRegistry() {
-  skillRegistry = (await api('/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || ''))).skills || [];
-  return skillRegistry;
-}
+const refreshSkillRegistry = createSkillRegistryReader(currentWorkspace, rows => { skillRegistry = rows; }, renderSkillList);
 async function openSkillPanel() {
   openModal('skillModal');
   const s = $('skillSearch'); s.value = ''; skillIndex = 0; s.focus();

@@ -454,7 +454,7 @@ function provisionalCapabilities(config, partial, local) {
 //     首页先拉清单,不会让随后的首个回合少等那一段。
 // 修前清单路由直接 await getCapabilities:冷探测要等最慢那一路(桌面组件起动竞速 3.5 s;Full 包里 ACC 冷起动更久),
 // 能力缓存又只在内存里,于是每次开机首页卡片都要空白几秒,Full 包至多 ~20 s。
-async function capabilitiesForListing(config) {
+async function capabilitiesForListing(config, waitMs = CAP_TURN_COLD_WAIT_MS) {
   if (_capCache) {
     const snapshot = capabilitiesWithConfigFacts(_capCache.value, config);
     if ((Date.now() - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return snapshot;
@@ -464,7 +464,7 @@ async function capabilitiesForListing(config) {
   }
   const probe = getCapabilities(config).catch(() => null);
   const partial = _capInflightPartial;
-  const done = await capTurnWait(probe, CAP_TURN_COLD_WAIT_MS);
+  const done = waitMs ? await capTurnWait(probe, waitMs) : CAP_TURN_TIMEOUT;
   if (done !== CAP_TURN_TIMEOUT) return capabilitiesWithConfigFacts(done, config);
   if (_capCache) return capabilitiesWithConfigFacts(_capCache.value, config);
   return provisionalCapabilities(config, partial, partial && partial.localValue);

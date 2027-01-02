@@ -3592,7 +3592,10 @@ const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody 
 // only: the connectors that the thread uses, when it does not use all. signal: Stop ends this longer wait.
 async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
-  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries), waits = [];
+  const needsDesktop = Array.isArray(only) && only.includes('ai-computer-control');
+  if (needsDesktop) await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
+  if (signal?.aborted) return { tools: [], route: {} };
+  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
   for (const entry of entries) {
     if (!entry._toolbox || !mcpClientPending.has(entry.id) || Array.isArray(only) && !only.includes(entry.id)) continue;
     const key = keptToolsKey(entry);
@@ -3601,14 +3604,17 @@ async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
     waits.push(Promise.race([mcpClientPending.get(entry.id), firstStartWaits.get(key)]));
   }
   if (!waits.length) return catalog;
+  await waitForTurnTools(waits, signal);
+  return bridgedToolsSince(catalog, entries, config);
+}
+async function waitForTurnTools(waits, signal) {
   let stop = null;
   const stopped = new Promise(resolve => { stop = resolve; });
   if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   await Promise.race([Promise.allSettled(waits), stopped]);
   signal?.removeEventListener('abort', stop);
-  return bridgedToolsSince(catalog, entries, config);
 }
-async function bridgedToolsForTurn(config, entries) {
+async function bridgedToolsForTurn(config, entries, needsDesktop) {
   const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
@@ -3630,7 +3636,7 @@ async function bridgedToolsForTurn(config, entries) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
     return cached.incomplete ? bridgedToolsSince(cached.value, entries, config) : cached.value;
   }
-  if (entries.some(e => e.id === 'ai-computer-control')) {
+  if (!needsDesktop && entries.some(e => e.id === 'ai-computer-control')) {
     const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
