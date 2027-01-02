@@ -100,8 +100,11 @@ def test_watching():
     SHARE.used.clear()
     SHARE.clock = sharing.USED_S + 1
     SHARE.refresh()
-    thread, SHARE._thread = SHARE._thread, True
+    thread = SHARE._thread
     check(thread is not None and SHARE.whose(desk.mail) == "unknown", "after a pause in which nobody looked, what was known is not believed any more")
+    choose(sharing=False, sharing_watch=False)      # it ends by itself then. Running on, it would glance in the middle of the tests that follow
+    thread.join(20)
+    check(not thread.is_alive(), "switched off: the thread that glances ends")
 
 
 def test_time_away():
@@ -364,6 +367,9 @@ def test_front_given_back():
         check(out["ok"] and pc.save.pressed == 1 and desk.at == desk.mail and out.get("front_given_back") is True, f"the person's window is in front again before the answer comes {out.get('front_given_back')}")
         out = single.ui_step(name="Save", window=pc.window)
         check(pc.save.pressed == 2 and desk.at == desk.mail, "at each step anew")
+        pc.save.press = lambda: (pc.saved(), setattr(desk, "at", pc.window), SHARE.glance())
+        out = single.ui_step(name="Save", window=pc.window)
+        check(desk.at == desk.mail and out.get("front_given_back") is True, "the answer says so too when the thread that glances was faster")
         check(SHARE.whose(pc.window) == "free", "the window itself does not become anybody's by that")
         check(HANDS.windows.log == [] and SHARE.before is None, "without a key or a click, and nothing is left to put back")
 

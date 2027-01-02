@@ -75,11 +75,13 @@ function appendMemoryPolicy(list, memoryLimitValue) {
 
 function createSkillRegistryReader(currentWorkspace, store, redraw) {
   const skillUrl = () => '/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
-  let skillRead = 0;
-  return async function refreshSkillRegistry(onReady) {
-    const seq = ++skillRead, url = skillUrl(), current = () => seq === skillRead && url === skillUrl();
-    const result = await api(url), rows = result.skills || [];
-    if (current()) {
+  let skillRead = 0, newest;
+  async function read(onReady) {
+    for (const seq = ++skillRead; ;) {
+      const url = skillUrl(), current = () => seq === skillRead && url === skillUrl();
+      const result = await api(url), rows = result.skills || [];
+      if (seq !== skillRead) return newest;   // somebody has asked again meanwhile: that answer is for both
+      if (!current()) continue;               // a thread has opened meanwhile (the page has just started): the list of that one, and not an empty library
       store(rows);
       void followPendingListing(state, result, () => api(url), current, fresh => {
         const next = fresh.skills || [];
@@ -87,9 +89,10 @@ function createSkillRegistryReader(currentWorkspace, store, redraw) {
         onReady?.(next, rows);
         if ($('skillModal') && !$('skillModal').classList.contains('hidden')) redraw();
       });
+      return rows;
     }
-    return rows;
-  };
+  }
+  return onReady => (newest = read(onReady));
 }
 
 // There is no memory at all (and the library did answer): the new look says what it is for and shows the way in, without counts of zero, a search and filters (css/looks/next.css, .is-none).
@@ -113,7 +116,7 @@ export function createSkillsMemoryDomain({
   saveConfigPartial = async () => false,
   iconTextBtn = () => {}, folderPanel = () => {},   // the second: whose notes these are, above the library (memory-folder-line.js)
 } = {}) {
-let skillRegistry = [];
+let skillRegistry = null;   // not read yet: neither "nothing found" nor "gone" can be said
 let skillFiltered = [];
 let skillIndex = 0;
 // Built-in registry metadata ships with the offline toolkit in Chinese. Keep the server payload
@@ -396,6 +399,7 @@ function renderSkillList() {
   skillFiltered = [...skills, ...commands, ...playbooks]; // 拍平的显示顺序(与 .skill-item DOM 顺序一致)
   if (skillIndex >= skillFiltered.length) skillIndex = Math.max(0, skillFiltered.length - 1);
   const list = $('skillList'); list.innerHTML = '';
+  if (!skillRegistry) { list.appendChild(el('div', 'muted', t('skills.loading'))); return; }
   // 127-A-S02:服务条永远排在列表最前(它不是一条技能,不进 skillFiltered,键盘导航自然够不到)。
   const svcStrip = serviceMatchStrip();
   if (svcStrip) list.appendChild(svcStrip);

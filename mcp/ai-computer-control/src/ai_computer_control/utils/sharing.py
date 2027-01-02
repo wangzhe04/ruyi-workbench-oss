@@ -273,6 +273,7 @@ class Sharing:
         self._there = set()                     # the windows that were there at the last act
         self._returned = set()                  # windows that were sent behind once since the last act. The second time it was the person
         self._locked = (float("-inf"), 0)
+        self._gave = 0                          # how often the front went back to the person's window
         self._keep = 0                          # the person's window, to which the front goes back meanwhile
         self._thread = None
 
@@ -797,7 +798,7 @@ class Sharing:
         token = _step.set({**own, "inside": outer is not _NO_STEP})
         if acts:
             self.glance()
-        own.update(tops=set(self.windows.tops()) if acts else None, person=self.person(), front=front.WINDOWS.front())
+        own.update(tops=set(self.windows.tops()) if acts else None, person=self.person(), front=front.WINDOWS.front(), gave=self._gave)
         try:
             yield lambda out: self._after(name, own, acts, looks, outer is not _NO_STEP, out)
         finally:
@@ -822,8 +823,10 @@ class Sharing:
             new = self._came_up(own)
             if new:
                 out.setdefault("yours", [front.names(handle) for handle in new[:3]])
-            if sent == own["sent"] and name not in _FRONTS and self._to_the_back(self.windows.pointer()):
-                out["front_given_back"] = True
+            if sent == own["sent"] and name not in _FRONTS:
+                self._to_the_back(self.windows.pointer())
+                if self._gave != own["gave"]:      # also when the thread that glances was faster
+                    out["front_given_back"] = True
         return out
 
     def _came_up(self, own):
@@ -889,7 +892,9 @@ class Sharing:
             self._touched(handle)
             return False
         self._returned.add(key)
-        return bool(self.windows.bring(keep))
+        back = bool(self.windows.bring(keep))
+        self._gave += back
+        return back
 
     def _remember(self, handle=0):
         """How it was before Ruyi took the mouse or the front."""

@@ -473,6 +473,32 @@ test('the connector list and skills follow desktop discovery without a second st
   assert.notEqual(hint.textContent, t('mcp.probing'));
 });
 
+test('a thread that opens while the library is being read: the library shows the list of that thread', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const { t } = await load('i18n.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession?.cwd || '' });
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList'), was = state.currentSession;
+  ctx.after(() => { search.remove(); list.remove(); state.currentSession = was; });
+  const gate = deferred(), later = deferred(), asked = [];
+  apiHandler = async url => {
+    asked.push(new URL(url, 'http://x').searchParams.get('sessionId'));
+    await (asked.length === 1 ? gate : later).promise;
+    return { ok: true, skills: [{ id: 'mine', name: 'mine', kind: 'skill', source: 'user' }] };
+  };
+  state.currentSession = null;
+  const opened = domain.openSkillPanel();
+  state.currentSession = { id: 'opened', cwd: 'project-a' };
+  gate.resolve(); await flush();
+  domain.renderSkillList();   // what the page does when a thread opens
+  assert.equal(list.textContent, t('skills.loading'), 'not "nothing found" while it is being read');
+  const again = domain.settingsSkillsApi.refreshSkillRegistry();   // and somebody else asks while the second answer is on its way
+  later.resolve(); await opened;
+  assert.equal(list.querySelectorAll('.skill-item').length, 1);
+  assert.equal((await again)[0].id, 'mine');
+  assert.deepEqual(asked, ['', 'opened', 'opened']);
+});
+
 test('新任务里选的技能：随首句创建，创建失败后仍保留', async ctx => {
   const { state } = await load('state.js');
   const { createSkillsMemoryDomain } = await load('skills-memory.js');
