@@ -38,7 +38,7 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
       prefix: 'ruyi-settings-wave1-',
       width: 1440,
       height: 900,
-      config: {
+      config: { newLook: false,
         uiMode: 'pro',
         usageBudget: { monthly: 50, currency: 'CNY' },
         stewardMaxCostPerDay: 3,

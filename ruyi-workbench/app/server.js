@@ -99,7 +99,8 @@ const ASR_MAX_BODY_BYTES = 25 * 1024 * 1024;
 // 产品当前默认;迁移按显式键判。本号本身不挂迁移(推断每次读都跑),只标记「这份文件是稀疏格式写的」。
 // 12(v2.8 / 107-T1): 126-111b/111d/111e 三个压缩开关翻成默认开,并对 schema<12 的存量配置做一次性
 // 迁移(盘上显式写着的 false → true)。11 = v2.8 selectable Agent CLI driver (Claude Code / Kimi Code)。
-const CONFIG_SCHEMA = 15;
+// 16(4.0): the new look is the look. Whoever had Ruyi before and never chose is told once (01-config CONFIG_MIGRATIONS to:16).
+const CONFIG_SCHEMA = 16;
 // v0.8-S0: session file schema. Bumped independently of CONFIG_SCHEMA; normalizeSession backfills.
 const SESSION_SCHEMA = 1;
 
@@ -5779,7 +5780,8 @@ function defaultConfig() {
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
-    uiMode: 'simple', newLook: false,   // newLook: the page of 3.5, on trial (public/js/look.js)
+    uiMode: 'simple', newLook: true,   // newLook: the page of 4.0 (public/js/look.js). false is only ever a choice of the person: 3.5 wrote this key for nobody else
+    newLookSince: '',              // the page has changed under somebody who had the old one and never chose, and a line says so for a day (public/js/look-note.js): 'due' until a page has shown it, then when that was. '': nothing to say
     // v0.9-S1 (C1): reply verbosity style, injected as a prompt style layer (buildProviderSystemPrompt).
     // 'detailed' = current behavior (no injection); 'concise' = ask the model for short, direct answers.
     outputStyle: 'detailed',
@@ -6235,6 +6237,17 @@ const CONFIG_MIGRATIONS = Object.freeze([
       return missing.length > 0;
     },
   }),
+  Object.freeze({
+    to: 16,
+    // 4.0: the new look is what everybody gets who never chose. Since schema 13 the file holds only what somebody has set, so "never chose" is a file without the key, and
+    // a false in it is the word of the person (on once, then off): it stays, and nobody is told anything. Who had Ruyi before (its file carries a version) finds another
+    // page one morning: that is noted, and the page says for a day how to go back. The day begins with the first page that is open, not with a start in the background. Reads: ctx.rawKeys, ctx.rawExplicit.
+    apply(config, ctx) {
+      if (!ctx.rawKeys.has('version') || ['newLook', 'newLookSince'].some(key => ctx.rawKeys.has(key) || ctx.rawExplicit.has(key))) return false;   // the second: told before, and 3.5 was there in between
+      config.newLookSince = 'due';
+      return true;
+    },
+  }),
 ]);
 // ctx = { fromSchema: 读进来的 configSchema(缺/坏为 0), rawExplicit: raw 里的显式键集合, rawKeys: raw 的顶层键集合
 // (无文件 / 空文件为空集) }。返回是否有迁移动过 config。
@@ -6460,7 +6473,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook === true;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook !== false && config.newLook !== 'false'; config.newLookSince = typeof config.newLookSince === 'string' && (config.newLookSince === 'due' || Number.isFinite(Date.parse(config.newLookSince))) ? config.newLookSince : '';
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {
@@ -9482,10 +9495,11 @@ function ensureDesktopMcpWarm(config) {
   return desktopMcpWarmInFlight;
 }
 // 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
-async function awaitDesktopMcpKnown(config) {
+// glance:只是翻看记录的人不等,「没有」也照用上一次的(第一次还没找完才等)。没装桌面组件的电脑上,修前记忆期一过,打开动作记录就要等完一趟。
+async function awaitDesktopMcpKnown(config, { glance = false } = {}) {
   if (!desktopMcpAutodetectWanted(config)) return;
   // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
-  if (bootCliPathProbes && detectDesktopMcp()) return;
+  if (bootCliPathProbes && (detectDesktopMcp() || glance && !desktopMcpCacheMissed)) return;
   await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()
@@ -9876,7 +9890,9 @@ async function serveStatic(urlPath, req) {
       const browserNav = Boolean(h['sec-fetch-dest']) || Boolean(h.origin) || /mozilla/i.test(String(h['user-agent'] || ''));
       // 安全走查 S13:非本机对端(--allow-remote 绑了非回环地址)任何情况下都不下发 token,哪怕它没带浏览器信号。
       const remotePeer = !requestIsLoopback(req);
-      const html = (await fsp.readFile(full, 'utf8')).replace('__WCW_TOKEN__', browserNav ? '' : (remotePeer ? '' : (RUNTIME.token || '')));
+      // The mark of the look comes with the page, so that the first thing painted is already the right one: in any window, on any port, before a single script has run.
+      const old = await readConfig({ cliPaths: 'provisional' }).then(config => config.newLook === false, () => false);
+      const html = (await fsp.readFile(full, 'utf8')).replace(' data-look="next"', old ? '' : ' data-look="next"').replace('__WCW_TOKEN__', browserNav ? '' : (remotePeer ? '' : (RUNTIME.token || '')));
       return { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, body: html };
     }
     const body = await fsp.readFile(full);
@@ -54017,9 +54033,11 @@ function desktopAuditEntriesFromResult(res) {
 async function readDesktopAudit(config, limit) {
   const result = { entries: [], available: false };
   try {
-    const bridged = await collectBridgedTools(config);
-    const accEntry = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control');
+    if (!config || config.bridgeExternalToolsToProvider === false) return result;
+    await awaitDesktopMcpKnown(config, { glance: true });
+    const entries = resolveExternalMcpServers(config), accEntry = entries.find(s => s.id === 'ai-computer-control');
     if (!accEntry) return result;                              // no desktop bridge configured
+    const bridged = await collectBridgedTools(config, false, entries);
     const prefix = sanitizeServerId(accEntry.id);
     if (!bridged.route[`${prefix}__audit_tail`]) return result; // bridge live but no audit_tail tool → skip
     const client = mcpClients.get(accEntry.id);
@@ -62188,7 +62206,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'stewardExemptDelegationV1',
   'stewardRightsV1', 'stewardRightsOffV1',                               // 4.0: how far he may go. Not even by a button that he offers: only the person, in the settings
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
-  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
+  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'newLookSince', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
 
 // 132b(53 号文 §2.4):每个 free／confirm 键一句人话 [zh, en] —— 单位、范围、改了会怎样。steward_config_get 随值回 help。
@@ -70132,6 +70150,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     }
     if (first) body.providers = [...existing, ...body.providers];
     const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
+    if (typeof body.newLook === 'boolean' && body.newLook !== current.newLook) merged.newLookSince = '';   // a look was chosen: nobody has to be told how any more (js/look-note.js)
     // One role at a time; a level nobody knows changes nothing. `main` is the level a new thread begins with; it is also written when a thread gets another one, so it has its own place.
     if (Object.hasOwn(body, 'modelEfforts')) {
       const given = Object(body.modelEfforts); merged.modelEfforts = { ...current.modelEfforts, ...cleanModelEfforts(given) };
@@ -113757,6 +113776,9 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   if (transcriptView) parts.push('transcript');
   return pretenderEtag('session', pretenderHash(parts));
 }
+// ?view=transcript&turnSeq=N: what one turn said and did (the steward shows the result of a thread). The head is the same, messages holds the rows of that turn only.
+function oneTurnAsked(query, view, deltaKey) { return view === 'transcript' && !deltaKey && Number(query?.get('turnSeq')) > 0 ? ['turn', Number(query.get('turnSeq'))] : null; }
+function messagesOfTurn(session, [, turnSeq]) { return { ...session, messages: (session.messages || []).filter(row => Number(row?.turnSeq) === turnSeq) }; }
 // 会话信封上【只来自内存】的那几样(活回合标志 / liveTail / liveTurn / 递话通道):GET /api/sessions/:id 的 200 体与
 // 条件 GET 的 ETag 共用这一份取样 —— 判据只写一处,响应里放了什么,ETag 就带什么(sessionEnvelopeEtag 直接哈希它)。
 // 纯同步只读:不碰盘、不改 reg。取样逻辑与注释原样搬自路由体(只是从内联挪成函数,一个字没动)。
@@ -114153,14 +114175,14 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
-      const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null, oneTurn = oneTurnAsked(deltaQuery, askedView, deltaKey);
       // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
       const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      const known = askedView === 'transcript' && !deltaKey && !oneTurn && !displayPrivate && deltaQuery?.get('transcriptStamp');
       if (sinceRaw == null && (askedView === 'live' || known)) {
         const writtenAt = sessionDiskWriteSeqOf(id), head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
         const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
@@ -114193,8 +114215,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
-      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
-      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
+      const transcriptStamp = transcriptView && !oneTurn && preLive.live && transcriptTag(envelopeStamp);
+      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey || oneTurn, transcriptView);
       if (preEtag && pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
@@ -114222,7 +114244,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
       // A choice can change while the transcript loads. Never label the old answer with the new choice.
       const envelopeHeaders = { 'cache-control': 'no-store' };
-      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView)) envelopeHeaders.etag = preEtag;
+      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey || oneTurn, transcriptView)) envelopeHeaders.etag = preEtag;
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -114235,7 +114257,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       let displaySession = session;
       if (transcriptView) {
         const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
+        displaySession = oneTurn ? messagesOfTurn(transcript, oneTurn) : transcript;
       }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
@@ -114272,7 +114294,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
       return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
         ...(live && transcriptStamp ? { transcriptStamp } : {}),
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
+        ...(transcriptView && !displayPrivate && !oneTurn ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
@@ -131356,7 +131378,7 @@ ThreadHooks.branch = async function branch(req, res) {
 };
 async function threadFolderBranch(cwd) {
   const from = normalizeCwd(cwd || ''), net = /^[\\/]{2}/;
-  if (!from || net.test(from)) return '';   // a share that sleeps would hold the answer for half a minute
+  if (!from || net.test(from) || typeof cwd === 'string' && cwd.startsWith('\\\\')) return '';   // a share that sleeps would hold the answer for half a minute; elsewhere than on Windows its name would be read as a file below the folder Ruyi was started in
   try {
     const top = await threadFolderGitTop(from); if (!top) return '';
     const mark = path.join(top, '.git'), text = async file => { const open = await fsp.open(file, 'r'); try { const some = Buffer.alloc(4096); return some.toString('utf8', 0, (await open.read(some, 0, 4096, 0)).bytesRead); } finally { await open.close(); } };
@@ -134013,7 +134035,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'newLookSince', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -370,6 +370,16 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
       const { messages: _m2, ...deltaHead } = deltaM.json.session;
       ok(same(deltaHead, fullHead), 'M5 增量里会话头的其余字段与全量逐项相同(title/todos/mission/turnSeq/…)');
     }
+    {
+      // T ?view=transcript&turnSeq=N:管家的交付卡只要那一回合。头与整份相同,messages 只有那一回合的行;标签与整份的不同、各自 304。
+      const route = `/api/sessions/${encodeURIComponent(sidM)}?view=transcript`, whole = await getPath(route), one = await getPath(route + '&turnSeq=2'), rows = whole.json.session.messages.filter(row => row.turnSeq === 2);
+      const { messages: _m3, ...wholeHead } = whole.json.session, { messages: _m4, ...oneHead } = one.json.session;
+      ok(rows.length >= 2 && rows.length < whole.json.session.messages.length && same(one.json.session.messages, rows) && same(oneHead, wholeHead) && one.json.messagesStamp === undefined, `T1 一个回合:只有它的 ${rows.length} 行,头与整份相同`);
+      const again = tag => request(WP, 'GET', route + '&turnSeq=2', { headers: { ...auth, 'if-none-match': tag } });
+      ok(one.headers.etag && one.headers.etag !== whole.headers.etag && (await again(one.headers.etag)).status === 304 && (await again(whole.headers.etag)).status === 200, 'T2 它有自己的标签,整份的标签换不来 304');
+      const none = await getPath(route + '&turnSeq=99'), junk = await getPath(route + '&turnSeq=x');
+      ok(none.status === 200 && none.json.session.messages.length === 0 && junk.text === whole.text, 'T3 没有这一回合:空;不是数:整份');
+    }
     ok(same(deltaM.json.resumable, fullM.json.resumable) && deltaM.json.displayTitle === fullM.json.displayTitle, 'M6 信封上的 resumable / displayTitle 与全量相同');
     ok(deltaM.text.length < fullM.text.length, `M7 增量体比全量小(${deltaM.text.length} / ${fullM.text.length} 字节)`);
     runtime.rememberMessagesStamp(start3.session.messages, start3.messagesStamp);

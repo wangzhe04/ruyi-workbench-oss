@@ -33,7 +33,7 @@ const TEMPLATES = [{ name: '周报开头', text: '请帮我写本周周报，重
       prefix: 'ruyi-settings-skills-',
       width: 1440,
       height: 900,
-      config: { uiMode: 'pro' },
+      config: { newLook: false, uiMode: 'pro' },
       prepare: async f => {
         const dir = path.join(f.home, 'skills', USER_SKILL);
         fs.mkdirSync(dir, { recursive: true });

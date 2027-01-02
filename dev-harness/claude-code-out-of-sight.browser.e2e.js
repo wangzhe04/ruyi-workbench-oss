@@ -42,7 +42,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
   try {
     const claudeAt = f => path.join(f.home, 'AppData', 'Roaming', 'npm', 'claude.cmd'), env = { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' };
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-sight-new-', width: 1500, height: 950, config: { providers: [], activeProvider: undefined, engineMode: undefined, stewardThreadBriefV1: false, semanticRetrievalV1: false, schedulerEnabledV1: false },
+      ok, prefix: 'ruyi-sight-new-', width: 1500, height: 950, config: { newLook: false, providers: [], activeProvider: undefined, engineMode: undefined, stewardThreadBriefV1: false, semanticRetrievalV1: false, schedulerEnabledV1: false },
       provider: async ctx => { if (hold) await hold; tidyAnswer(ctx); }, serverEnv: env,
       async beforeServe(f) { fs.mkdirSync(path.dirname(claudeAt(f)), { recursive: true }); fs.writeFileSync(claudeAt(f), '@exit /b 0\r\n'); Object.assign(env, { APPDATA: path.join(f.home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(f.home, 'AppData', 'Local') }); },
     });
@@ -135,7 +135,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     const id = 'sess_pick1';
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-sight-choice-', width: 1500, height: 950, provider: tidyAnswer,
-      config: { engineMode: undefined, newThreadEngine: 'global', semanticRetrievalV1: false, stewardThreadBriefV1: false },
+      config: { newLook: false, engineMode: undefined, newThreadEngine: 'global', semanticRetrievalV1: false, stewardThreadBriefV1: false },
       serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' },
       beforeServe(f) {
         fs.mkdirSync(path.join(f.home, 'sessions'), { recursive: true });
@@ -165,7 +165,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
   /* ── S: a first start on a slow computer ── */
   try {
     const env = { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' };
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-sight-slow-', width: 1300, height: 900, config: { providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, serverEnv: env,
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-sight-slow-', width: 1300, height: 900, config: { newLook: false, providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, serverEnv: env,
       async beforeServe(f) { const slow = path.join(f.root, 'slow.js'); fs.writeFileSync(slow, `const fs = require('fs'), was = fs.promises.readdir; fs.promises.readdir = async (...args) => { if (/inThreads/.test(new Error().stack)) while (!fs.existsSync(${q(path.join(f.root, 'go-on'))})) await new Promise(done => setTimeout(done, 20)); return was.apply(fs.promises, args); };`); env.NODE_OPTIONS = `--require "${slow.replace(/\\/g, '/')}"`; } });
     const { ev, until, shot, config } = hands(fx); await fx.setLens('classic'); await sleep(400);
     ok((await config()).useClaudeCode === null && await ev(`document.documentElement.dataset.claudeCode || ''`) === '' && !fs.existsSync(path.join(fx.home, '.claude')), 'S1 还不知道有没有人在用：页面先照旧，也还没有往 ~/.claude 写东西'); await shot('still-looking');
@@ -185,7 +185,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
 
   /* ── G: the guide of the first start ── */
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-sight-guide-', width: 1300, height: 900, config: { providers: [], activeProvider: undefined, engineMode: undefined, onboarding: undefined, stewardEnabledV1: false, semanticRetrievalV1: false }, serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-sight-guide-', width: 1300, height: 900, config: { newLook: false, providers: [], activeProvider: undefined, engineMode: undefined, onboarding: undefined, stewardEnabledV1: false, semanticRetrievalV1: false }, serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' } });
     const { ev, until, shot, click, config } = hands(fx), titles = `[...document.querySelectorAll('.onboard-wiz-engine .onboard-wiz-cards button')].map(node => [node.innerText.split('\\n')[0], node.getAttribute('aria-pressed') || node.getAttribute('aria-checked') || String(node.className.includes('selected'))])`;
     await click(`document.querySelector('.onboard-start-guide')`); await until(`document.querySelector('.onboard-wiz-language') ? 1 : null`); await click(`document.querySelector('.onboard-wiz-next')`); await until(`document.querySelector('.onboard-wiz-engine') ? 1 : null`); await shot('guide');
     const before = await ev(titles), summary = await ev(`document.querySelector('.onboard-wiz-details summary').textContent`);
@@ -199,7 +199,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
   /* ── F: who uses it ── */
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-sight-user-', width: 1500, height: 950, config: { providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, provider: tidyAnswer, serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '', RUYI_USAGE_CACHE: '0' },
+      ok, prefix: 'ruyi-sight-user-', width: 1500, height: 950, config: { newLook: false, providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, provider: tidyAnswer, serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '', RUYI_USAGE_CACHE: '0' },
       async beforeServe(f) { fs.mkdirSync(path.join(f.home, 'usage'), { recursive: true }); fs.writeFileSync(path.join(f.home, 'usage', '2026-10.jsonl'), JSON.stringify({ ts: '2026-10-02T08:00:00.000Z', sessionId: 'sess_deleted', engine: 'claude', provider: 'claude-cli', model: '', inTok: 12, outTok: 30, cost: 0.01, currency: 'USD', kind: 'turn' }) + '\n'); },
     });
     const { ev, until, shot, click, settings, menu, palette, config } = hands(fx);

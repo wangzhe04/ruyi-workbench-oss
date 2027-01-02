@@ -12,7 +12,7 @@ const t = createRunner('QUIET LOSSES'), { ok } = t;
 (async () => {
   let fx, slow = true;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-losses-', width: 1400, height: 900, config: { stewardEnabledV1: true, stewardThreadBriefV1: false, permissionMode: 'default' },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-losses-', width: 1400, height: 900, config: { newLook: false, stewardEnabledV1: true, stewardThreadBriefV1: false, permissionMode: 'default' },
       provider: async ctx => {
         const said = String(ctx.messages.filter(m => m.role === 'user').at(-1)?.content || ''), answered = ctx.messages.at(-1)?.role === 'tool';
         if (said.includes('ASK') && ctx.body.tools?.length && !answered) return ctx.toolCall('file_write', { path: 'asked.txt', content: 'x' });

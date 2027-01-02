@@ -6,7 +6,8 @@ require('./lib/self-isolate-home.js');
 // 判据(真服务子进程,预载 lib/sync-spawn-spy.js;测试口让那一趟查找确定性地要 DELAY 毫秒):
 //   N1 冷缓存时要用桌面组件的请求照常等到答案,等的时候 /health 秒回;
 //   N2 同时来问的几个请求共用一趟查找(每个候选只起一次);
-//   N3 记忆期过了以后,这些请求直接用上一次的答案,不再让人等;
+//   N3 记忆期过了以后,这些请求直接用上一次的答案,不再让人等:上一次是「没有」也一样(2027-01-02 在 GitHub 的机器上才看见:
+//      那里的 Python 都没有桌面组件要的东西),后台那一趟找到了就换上;
 //   N4 设置里改了 Claude Code 的路径,重新找的时候也不停服务;
 //   N5 全程没有一次同步起进程。
 const cp = require('child_process');
@@ -47,14 +48,19 @@ function npmShim(name) {
   return file;
 }
 const CLI = npmShim('saved');
+// 只留系统自己的文件夹:真装了桌面组件的电脑上,PATH 里有它的命令,找 Python 全落空以后会找到那一个。
+const WINDOWS = process.env.SystemRoot || 'C:\\Windows';
+const PLAIN_PATH = (process.platform === 'win32' ? [path.join(WINDOWS, 'System32'), WINDOWS] : ['/usr/bin', '/bin']).join(path.delimiter);
 const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
 
 (async () => {
   const port = await getFreePort();
   const child = cp.spawn(process.execPath, ['-r', path.join(__dirname, 'lib', 'sync-spawn-spy.js'), path.join(APP, 'server.js'), 'serve', '--port', String(port)], {
     cwd: APP, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME, TMP, TEMP: TMP,
-      AI_COMPUTER_CONTROL_HOME: ACC, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY), RUYI_SPAWN_SPY_LOG: LOG },
+    env: { ...process.env, PATH: PLAIN_PATH, TMPDIR: TMP, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME, TMP, TEMP: TMP,
+      AI_COMPUTER_CONTROL_HOME: ACC, WCW_TEST_DESKTOP_PROBE_DELAY_MS: String(DELAY), RUYI_SPAWN_SPY_LOG: LOG,
+      // 哪个 Python 行,由件说了算:先是谁都不行,后来 PYTHON 指的那一个行(它其实是 Node:真起组件时马上就退,不占时间)。
+      PYTHON: process.execPath, RUYI_SPAWN_SPY_PYTHON: 'none' },
   });
   let token = '';
   const call = (method, url, body) => new Promise(resolve => {
@@ -88,12 +94,29 @@ const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(
     // 一趟查找里,每一处桌面组件根的每个候选只起一次。
     ok(probes.length > 0 && Math.max(...perCandidate.values()) === 1, `N2 几个请求共用一趟查找(${JSON.stringify([...perCandidate.values()])})`);
 
-    await new Promise(resolve => { child.once('message', resolve); child.send({ advanceMs: 11 * 60000 }); });
-    for (const name of fs.readdirSync(TMP)) if (name.startsWith('ruyi-desktop-python')) fs.rmSync(path.join(TMP, name));
-    const later = [];
-    for (const url of ['/api/audit', '/api/agent-roles', '/api/mcp/connectors']) later.push(await call('GET', url));
+    const tell = message => new Promise(resolve => { child.once('message', resolve); child.send(message); });
+    const forgotten = async python => {
+      await tell({ advanceMs: 11 * 60000, python });
+      for (const name of fs.readdirSync(TMP)) if (name.startsWith('ruyi-desktop-python')) fs.rmSync(path.join(TMP, name));
+      const later = [];
+      for (const url of ['/api/audit', '/api/agent-roles', '/api/mcp/connectors']) later.push(await call('GET', url));
+      return later;
+    };
+    const listed = answer => JSON.parse(answer.text).connectors.some(c => c.id === 'ai-computer-control' && c.commandOrUrl);
+    const times = later => later.map(a => a.ms + 'ms').join(' ');
+    ok(!listed(await call('GET', '/api/mcp/connectors')), 'N3 第一趟谁都不行:清单里没有桌面组件');
+    // 从这里起有一个行了。后台那一趟要过 DELAY 才问到它;这三个请求不等它。
+    const expired = Date.now(), none = await forgotten(process.execPath);
+    ok(Date.now() - expired >= DELAY || !listed(none[2]), 'N3 还没问到它之前,清单里仍然没有');
     // 墙钟上界豁免:界取测试口延时的一半 —— 重新等一趟至少要 DELAY
-    ok(later.every(a => a.status === 200 && a.ms < DELAY / 2), `N3 记忆期过了以后用上一次的答案(${later.map(a => a.ms + 'ms').join(' ')})`);
+    ok(none.every(a => a.status === 200 && a.ms < DELAY / 2), `N3 上一次没找到:记忆期过了照样不等(${times(none)})`);
+    let found = false;
+    for (let i = 0; i < 300 && !found; i++) { found = listed(await call('GET', '/api/mcp/connectors')); if (!found) await sleep(100); }
+    ok(found, 'N3 后台那一趟找到了就换上');
+    const known = await forgotten();
+    ok(listed(known[2]), 'N3 记忆期过了,找到过的仍在清单里');
+    // 墙钟上界豁免:界取测试口延时的一半 —— 重新等一趟至少要 DELAY
+    ok(known.every(a => a.status === 200 && a.ms < DELAY / 2), `N3 上一次找到了:记忆期过了接着用它(${times(known)})`);
 
     const saved = await call('POST', '/api/config', { claudePath: CLI, agentCliType: 'claude' });
     await call('GET', '/api/status');

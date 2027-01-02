@@ -20,7 +20,7 @@ const { ok } = runner;
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-stop-receipts-', width: 1440, height: 960,
       // S3 needs an exclusive workspace while an unrelated provider turn stays live.
-      config: { stewardMaxParallelThreads: 4, stewardWorkspaceParallelV1: false, schedulerEnabledV1: false },
+      config: { newLook: false, stewardMaxParallelThreads: 4, stewardWorkspaceParallelV1: false, schedulerEnabledV1: false },
       prepare: async f => {
         fx = f;
         for (const name of ['idle', 'lost', 'other', 'queued', 'tool', 'bad']) {

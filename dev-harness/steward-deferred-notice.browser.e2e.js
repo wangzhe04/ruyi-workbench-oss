@@ -23,7 +23,7 @@ const ok = (condition, label) => {
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-deferred-notice-', width: 1280, height: 860 });
+    fx = await startBrowserFixture({ config: { newLook: false }, ok, prefix: 'ruyi-deferred-notice-', width: 1280, height: 860 });
     const setup = await fx.evaluate(`(async () => {
       const zh = await (await fetch('/locales/zh-CN.json')).json();
       const t = (key, vars) => String(zh[key] == null ? key : zh[key]).replace(/\\{\\{(\\w+)\\}\\}/g, (_, k) => (vars && vars[k] != null ? String(vars[k]) : ''));

@@ -17,7 +17,7 @@ const { ok } = runner;
 (async () => {
   let p = null;
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-', follow: false,
+    p = await startTwoViews({ config: { newLook: false }, ok, prefix: 'ruyi-thread-say-', follow: false,
       // 「两格的表」:一道五选一,一格写字。「连着问」:答完一道再问一道。
       provider(c) {
         const asked = [...c.messages].reverse().find(m => m.role === 'user'), answered = c.messages.slice(c.messages.lastIndexOf(asked)).filter(m => m.role === 'tool').length;

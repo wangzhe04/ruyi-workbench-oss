@@ -49,7 +49,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-voice-warmup-', width: 1280, height: 900,
       browserArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
-      config: {
+      config: { newLook: false,
         configSchema: 13, uiMode: 'pro', desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
         // 第二遍走「重听」(缺省 auto 会把夹具自带的对话桩当大模型拉进来合成);本件只验重听那条路上的预热闸
         asrFixMode: 'audio',

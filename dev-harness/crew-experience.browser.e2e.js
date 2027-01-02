@@ -12,7 +12,7 @@ const { ok } = runner;
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-crew-ux-', width: 1440, height: 960, config: { theme: 'light' }, prepare: async started => { fx = started; } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-crew-ux-', width: 1440, height: 960, config: { newLook: false, theme: 'light' }, prepare: async started => { fx = started; } });
     await fx.setLens('classic');
     await fx.evaluate(`(async () => {
       const { createWorkbenchDomain } = await import('/js/workbench.js');

@@ -23,7 +23,7 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-model-choice-', width: 1500, height: 950,
-      config: { activeProvider: '', agentCliType: 'kimi', model: '', stewardEnabledV1: true, stewardPollMs: 120000, stewardThreadBriefV1: false, uiMode: 'pro', schedulerEnabledV1: true, semanticRetrievalV1: false },
+      config: { newLook: false, activeProvider: '', agentCliType: 'kimi', model: '', stewardEnabledV1: true, stewardPollMs: 120000, stewardThreadBriefV1: false, uiMode: 'pro', schedulerEnabledV1: true, semanticRetrievalV1: false },
       provider: ({ messages, text }) => { asked.push(q(messages)); text('这次由服务来答。'); },
       async prepare(f) {
         const kimi = { engine: 'agent', agentCliType: 'kimi', model: '' };
@@ -124,7 +124,7 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
     second = await startBrowserFixture({
       ok, prefix: 'ruyi-model-unrouted-',
       // As 3.3 writes it for who never touched the settings: agentCliType is not in the file.
-      config: { activeProvider: '', lastUsedEngineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' }, schedulerEnabledV1: true, semanticRetrievalV1: false },
+      config: { newLook: false, activeProvider: '', lastUsedEngineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' }, schedulerEnabledV1: true, semanticRetrievalV1: false },
       provider: ({ messages, text }) => { words.push(q(messages)); text('服务答的。'); },
       serverEnv: env, async beforeServe(f) { env.WCW_FAKE_CLAUDE = process.env.RUYI_TEST_FAKE_CLAUDE || path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'); env.WCW_FAKE_ARGV_CAPTURE = path.join(f.root, 'claude-was-started.json'); },
     });

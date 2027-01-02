@@ -9,7 +9,7 @@ const exceptions = [];
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-settings-scope-ui-', ok, width: 1440,
-      config: { newThreadEngine: 'last', stewardPollMs: 120000, lastUsedEngineRoute: { engine: 'openai', providerId: 'fake', model: 'fake-model' } },
+      config: { newLook: false, newThreadEngine: 'last', stewardPollMs: 120000, lastUsedEngineRoute: { engine: 'openai', providerId: 'fake', model: 'fake-model' } },
       provider: async ctx => {
         const lastUser = ctx.messages.findLastIndex(m => m.role === 'user');
         const text = String(ctx.messages[lastUser]?.content || '');

@@ -353,7 +353,7 @@ const profile = path.join(root, 'profile');
 // 三条线程各自的工作文件夹：同 cwd 会撞上 116h 的写互斥，那不是本件要测的形状。
 for (const dir of [home, workA, workB, workC]) fs.mkdirSync(dir, { recursive: true });
 const shotDir = process.env.RUYI_SHOT_DIR && fs.existsSync(process.env.RUYI_SHOT_DIR) ? process.env.RUYI_SHOT_DIR : root;
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',

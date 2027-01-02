@@ -88,7 +88,7 @@ async function answer(ctx) {   // the made-up model: the first piece after 30 ms
 async function open(root, seed) {
   const node = path.join(root, 'runtime', 'node', 'node.exe');
   const fx = await startBrowserFixture({ prefix: 'ruyi-speed-', workbenchRoot: root, nodeExe: fs.existsSync(node) ? node : process.execPath, provider: answer,
-    config: { stewardEnabledV1: false, permissionMode: 'bypass', desktopMcp: { enabled: false, autodetect: false } }, beforeServe: ({ home, work }) => seed(home, work) });
+    config: { newLook: false, stewardEnabledV1: false, permissionMode: 'bypass', desktopMcp: { enabled: false, autodetect: false } }, beforeServe: ({ home, work }) => seed(home, work) });
   try { await fx.setLens('classic'); } catch (error) { await fx.close(); throw error; }
   return fx;
 }

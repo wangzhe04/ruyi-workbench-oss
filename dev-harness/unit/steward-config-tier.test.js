@@ -125,7 +125,7 @@ const EXPECTED = {
   keepComputerAwake: 'confirm', useClaudeCode: 'confirm',
   // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的四个键撞密钥正则 ─────────────────────────────
   // 3.5: which of the two looks the page wears is tried out by the person, in Settings; the steward does not change the page under his hands.
-  newLook: 'forbidden',
+  newLook: 'forbidden', newLookSince: 'forbidden',   // and the day on which the page changed is a record
   // W7:stewardManagedWorkspaces(如意自己为任务开的文件夹那张表)与 workspaces 同属围栏 —— 它进管家的
   // 已知工作区、cwd 校验与 steward_file_read 的可读根。管家能改它 = 能给自己登记一个可读可派的新目录。
   mediaProtocolProfiles: 'forbidden', stewardWorkspaceParallelV1: 'forbidden',

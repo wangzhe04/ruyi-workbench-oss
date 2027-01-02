@@ -233,7 +233,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
       clearInterval(timer);
       owner = talk?.id; language = getLocale(); shown = page;
       pane.dataset.sideView = page;
-      pane.scrollTop = 0;
+      if (page) pane.scrollTop = 0;   // shut: nothing to see, and asking would lay out the thread that is being drawn
       if (page === 'result') book.load();
       if (page === 'process') {
         signature = null;

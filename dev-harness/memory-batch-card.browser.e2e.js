@@ -26,7 +26,7 @@ const ITEMS = [
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-memory-batch-card-', width: 1280, height: 900,
-      config: { permissionMode: 'bypass', stewardEnabledV1: false },
+      config: { newLook: false, permissionMode: 'bypass', stewardEnabledV1: false },
       provider: async ctx => {
         const offered = (ctx.body.tools || []).some(x => x && x.function && x.function.name === 'workbench_memory_propose');
         const latest = ctx.messages.findLastIndex(row => row.role === 'user');

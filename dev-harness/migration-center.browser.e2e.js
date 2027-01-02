@@ -33,7 +33,7 @@ const CARD = `(() => { const c = document.querySelector('#migrationCardHost .mig
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-migration-', width: 1280, height: 860,
-      config: { uiMode: 'pro' },
+      config: { newLook: false, uiMode: 'pro' },
       prepare: async f => {
         fs.mkdirSync(path.join(f.home, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(f.home, '.claude', 'CLAUDE.md'), '# 我的规矩\n\nBROWSER_CLAUDE_MD_MARKER 回答一律用中文\n', 'utf8');

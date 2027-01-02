@@ -123,6 +123,6 @@ function drawProcess(byId, thread, transcript) {
   const host = byId('stewardProcessList'), scroller = byId('stewardDrawerPages')?.parentElement, session = thread.session();
   if (!host || !session) return;
   const first = !host.querySelector('[data-message-key]'), atEnd = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
-  transcript.paint(host, session, { running: thread.live() });
+  transcript.paint(host, session, { running: thread.live(), atEnd });
   if (scroller && (first || atEnd)) scroller.scrollTop = scroller.scrollHeight;
 }

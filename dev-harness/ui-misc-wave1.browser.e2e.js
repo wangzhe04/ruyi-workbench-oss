@@ -54,7 +54,7 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-ui-misc-', config: { uiMode: 'pro', useClaudeCode: true } });   // E3: the rows of Claude Code
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-ui-misc-', config: { newLook: false, uiMode: 'pro', useClaudeCode: true } });   // E3: the rows of Claude Code
     const W = fx.work;
     const mk = (rel, content = 'x') => { const p = path.join(W, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, content); };
     const q = expression => fx.evaluate(expression);

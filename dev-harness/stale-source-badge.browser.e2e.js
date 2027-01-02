@@ -198,7 +198,7 @@ fs.writeFileSync(
   'utf8',
 );
 
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.7.0',
   activeProvider: 'fake',

@@ -105,7 +105,7 @@ async function selectCardAction(fx,label,keyboard=false){
     try{
       fx=await startBrowserFixture({ok:t.ok,prefix:'ruyi-privacy-failure-',serverEnv:{RUYI_TOOLBOX_HOME:toolboxHome,
         RUYI_MEDIA_RESOURCE_PROFILE:'legacy-full-4987-v1',RUYI_MEDIA_RUNTIME_ROOT:path.join(extra,'missing-runtime'),
-        RUYI_MEDIA_SOURCES_ROOT:path.join(extra,'missing-sources')},browserArgs:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'],config:{locale,privacyModeV1:'enhanced',credentialEncryptionV1:true,privacyRulesV1:[],
+        RUYI_MEDIA_SOURCES_ROOT:path.join(extra,'missing-sources')},browserArgs:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'],config:{ newLook: false,locale,privacyModeV1:'enhanced',credentialEncryptionV1:true,privacyRulesV1:[],
         schedulerEnabledV1:false,stewardEnabledV1:true,stewardVisitIdleMinutes:1440,stewardThreadBriefV1:false,importAgentInstructions:false,permissionMode:'bypass',toolLoadingMode:'full',
         bridgeExternalToolsToProvider:false,runtimeOptimizationShadowV1:false,contextAutoCompactEnabled:false,memoryAutoProposeEnabled:false,missionAutoContinue:false,
         asrProviderId:'fake',asrModel:'fake-model',asrFixMode:'off',allowCommandTools:true,allowDesktopTools:false,desktopMcp:{enabled:false,autodetect:false}},

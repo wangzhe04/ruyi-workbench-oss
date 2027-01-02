@@ -8,9 +8,9 @@
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL } from './state.js';
 import { el } from './util.js';
 import { getLocale, t } from './i18n.js';
-import { messageDomKey, messageRenderSignature, sameWords, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
+import { earlierStep, messageDomKey, messageRenderSignature, openedLess, sameWords, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
 import { carryOver, holdMarked, putChildren } from './turn-row.js';
-import { releaseMessage } from './look-answers.js';
+import { nothingChosen, releaseMessage } from './look-answers.js';
 
 export const HARMLESS_BUTTONS = Object.freeze(['.copy-code', '.chat-file-link', '.hl-card-open', '.turn-record-jump', '.msg-attachment-thumb', '.diff-expand',
   '.tc-res-more', '.tool-image-toggle', '.load-earlier', '.privacy-copy-options > button', '.reference-start']);
@@ -72,22 +72,24 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
     for (const button of node.querySelectorAll('button')) if (!button.matches(HARMLESS_BUTTONS.join())) button.remove();
   }
   // A window over a long thread: the end of it, and more on request.
-  function windowStart(messages) {
+  function windowStart(messages, atEnd) {
     const tail = Math.max(0, messages.length - MSG_WINDOW_TAIL, weightedMessageTailStart(messages, { maxMessages: MSG_WINDOW_TAIL }));
+    if (from !== null && atEnd && nothingChosen() && !host.querySelector(':focus')) from = openedLess(from, tail, MSG_WINDOW_STEP);
     return from === null ? tail : Math.min(from, tail);
   }
   function earlier(start, again) {
-    const step = Math.min(MSG_WINDOW_STEP, start), more = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
+    const step = earlierStep(current.messages, start, MSG_WINDOW_STEP), more = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
     more.type = 'button';
     more.onclick = () => { from = start - step; again(); };
     return more;
   }
   // `running`: the turn that is being worked on is not among the messages yet. A line says so.
-  function paint(target, session, { running = false } = {}) {
+  // `atEnd`: the person stands at the end of it.
+  function paint(target, session, { running = false, atEnd = false } = {}) {
     if (host !== target || shownFor !== session.id) { host = target; shownFor = session.id; from = null; host.replaceChildren(); }
     host.dataset.reading = '';
     current = session;
-    const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages), nodes = [];
+    const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages, atEnd), nodes = [];
     const rows = createTranscriptRows(host, session, renderStaticMessage, { readonly: true, reading: true, running, prepare, idScope: 'reading', shown: () => current });
     if (start > 0) nodes.push(earlier(start, () => paint(target, session, { running })));
     for (const { message, index } of visibleSessionMessageEntries(messages, start)) {

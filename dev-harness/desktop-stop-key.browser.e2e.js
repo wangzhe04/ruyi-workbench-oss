@@ -16,7 +16,7 @@ const { ok } = t;
   let fx = null, told = '';
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-stop-key-', width: 1280, height: 800, waitForTool: 'ai_computer_control__mouse_drag', serverEnv: { WCW_DATA_DIR: ACC },
-      config: { theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
+      config: { newLook: false, theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
         desktopMcp: { enabled: true, command: process.execPath, args: [path.join(__dirname, 'lib/fake-desktop-component.js')], cwd: '', autodetect: false } },
       provider: ctx => { const result = (ctx.body.messages || []).filter(one => one.role === 'tool').at(-1); if (result) told = JSON.stringify(result).slice(0, 900); if (ctx.body.stream !== false && !ctx.answered) ctx.toolCall('ai_computer_control__mouse_drag', { duration: 30 }); else { ctx.text('finished'); ctx.stop(); } } });
     const ev = expr => fx.evaluate(expr), bar = `(() => { const b = document.getElementById('desktopHandsBar'); return b && !b.classList.contains('hidden') && b.offsetHeight > 0 ? b.textContent : null; })()`;

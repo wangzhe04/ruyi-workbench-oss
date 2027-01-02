@@ -21,7 +21,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
   work.voices[0].work = { name: '???' };
   let fx, sid;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-names-', width: 1440, height: 900, config: { permissionMode: 'default', uiMode: 'pro', stewardEnabledV1: false, locale: 'zh-CN' }, prepare: async f => {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-names-', width: 1440, height: 900, config: { newLook: false, permissionMode: 'default', uiMode: 'pro', stewardEnabledV1: false, locale: 'zh-CN' }, prepare: async f => {
       process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
       const s = loadServerInternals(['createSession', 'saveSession']), session = await s.createSession({ title: '小游戏的动作', cwd: f.work }); sid = session.id;
       session.turnSeq = 1;

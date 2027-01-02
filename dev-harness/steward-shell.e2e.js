@@ -190,7 +190,7 @@ const writeConfig = stewardEnabledV1 => fs.writeFileSync(configFile, JSON.string
   // 断连的夹具）。实测它不是这次超时的主因（关掉前后都在 4～7.5 秒之间摆动，主要看机器负载），
   // 但「临时 HOME 的 e2e 去读开发机的真实配置」本身就不该发生 —— v2.5 波已为此立过同一条纪律。
   autoImportClaudeCodeMcp: false,
-  configSchema: 9,
+  configSchema: 9, newLook: false,
   version: '2.4.0',
   permissionMode: 'default',
   theme: 'dark',

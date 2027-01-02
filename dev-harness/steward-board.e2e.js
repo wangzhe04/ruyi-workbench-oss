@@ -383,7 +383,7 @@ const workF2 = path.join(root, 'work-f2');
 const profile = path.join(root, 'profile');
 for (const dir of [home, workA, workB, workUnrec, workE, workF, workF2]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
-  configSchema: 9,
+  configSchema: 9, newLook: false,
   version: '2.4.0',
   activeProvider: 'fake',
   engineMode: 'interactive',

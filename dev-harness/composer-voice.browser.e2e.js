@@ -175,7 +175,7 @@ const PROVIDER = {
     { id: 'emptytext', label: 'emptytext', caps: ['asr'] },
   ],
 };
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 11, version: '2.7.0', activeProvider: 'fake', engineMode: 'interactive',
   permissionMode: 'default', theme: 'dark', uiMode: 'pro', locale: 'zh-CN',
   defaultWorkspace: work, includeWorkbenchMcp: false,

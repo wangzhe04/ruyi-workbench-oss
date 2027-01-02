@@ -260,7 +260,7 @@ function memoryEntry(id, agoMs) {
 }
 
 function writeConfig(home, extra) {
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
     configSchema: 9, version: '2.4.0', engineMode: 'interactive',
     permissionMode: 'default', theme: 'dark', locale: 'zh-CN',
     defaultWorkspace: home, includeWorkbenchMcp: false, killOnDisconnect: false,

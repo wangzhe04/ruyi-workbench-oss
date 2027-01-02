@@ -15,7 +15,7 @@ const update = process.argv.includes('--update');
   let fx;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-visual-v2-', width: 1440, height: 1000,
-      config: { theme: 'dark', permissionMode: 'default' },
+      config: { newLook: false, theme: 'dark', permissionMode: 'default' },
       prepare: async f => { fs.writeFileSync(path.join(f.work, 'visual-fixture.txt'), 'Fixed offline visual fixture.\n'); },
     });
     ok(Boolean(await fx.setLens('classic')), 'classic shell selected');

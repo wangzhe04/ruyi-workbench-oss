@@ -86,7 +86,7 @@ http.createServer((req, res) => {
         const b = inner.includes('\nB：') ? inner.split('\nB：')[1] : inner;
         ctx.text('LLM:' + b.trim()); ctx.stop();
       },
-      config: { credentialEncryptionV1: true,   // H 段要开保护,保护要求凭据先加密
+      config: { newLook: false, credentialEncryptionV1: true,   // H 段要开保护,保护要求凭据先加密
         configSchema: 13, uiMode: 'pro', desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
         providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${asrPort}`, apiKey: 'k', model: 'fake-model',
           models: [{ id: 'fake-model', label: 'Fake' }, { id: 'whisper-1', label: 'whisper-1', caps: ['asr'] }, { id: 'no-stream-here', label: 'no-stream-here', caps: ['asr-stream'] }] }],

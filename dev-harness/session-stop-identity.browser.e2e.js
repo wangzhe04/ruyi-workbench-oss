@@ -11,7 +11,7 @@ const { ok } = runner;
   const row = () => `#railList .steward-board-thread[data-session-id="${id}"]`;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-stop-identity-', width: 1440, height: 960,
-      config: { schedulerEnabledV1: false },
+      config: { newLook: false, schedulerEnabledV1: false },
       prepare: async f => { id = (await f.request('POST', '/api/sessions', { title: 'identity A then B', cwd: f.work })).json.session.id; },
       provider: async ctx => { ctx.text('identity fixture running'); await new Promise(resolve => releases.push(resolve)); ctx.stop(); },
     });

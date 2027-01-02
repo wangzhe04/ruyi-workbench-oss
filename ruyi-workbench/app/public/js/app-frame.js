@@ -152,8 +152,9 @@ export function createAppFrame({
       const c = composer && composer.getBoundingClientRect();
       if (s && c && s.height > 0 && c.height > 0) clear = `${Math.max(0, Math.round(s.bottom - c.top))}px`;
     } catch { clear = ''; }
-    if (clear) host.style.setProperty('--side-clear', clear);
-    else host.style.removeProperty('--side-clear');
+    // On the drawer itself, the only one who asks for it. On the frame it styled everything anew (up to 16,000 elements) for each line that the box grew and each change of the view.
+    const pane = document_.querySelector('.app-shell .tool-pane');
+    if (pane && pane.style.getPropertyValue('--side-clear') !== clear) { if (clear) pane.style.setProperty('--side-clear', clear); else pane.style.removeProperty('--side-clear'); }
     return clear;
   }
   function bindSideClearance() {

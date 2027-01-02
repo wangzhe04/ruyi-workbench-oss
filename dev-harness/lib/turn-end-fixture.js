@@ -129,6 +129,7 @@ async function startEngines(names = [], options = {}) {
     open(go);
     if (broken) throw broken;
     for (let i = 0; app.turnOutcomePending.has(session.id) && i < 400; i++) await sleep(10);
+    await app.__eval('usageLedgerChain');   // the book is written beside the turn: on a slow disk after its end
     return { id: session.id, result, events, steps: steps.slice(), times: new Map(times), session: await app.loadSession(session.id) };
   }
   async function close() {

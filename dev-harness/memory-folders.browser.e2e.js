@@ -22,7 +22,7 @@ const runner = createRunner('MEMORY FOLDERS BROWSER'), { ok } = runner, q = JSON
   const at = {}, threads = {};
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-memory-folders-', width: 1500, height: 950, config: { stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false },
+      ok, prefix: 'ruyi-memory-folders-', width: 1500, height: 950, config: { newLook: false, stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false },
       beforeServe(f) {
         for (const name of ['Kunde A', 'neu', 'Zweig', 'alt', 'leer']) fs.mkdirSync(at[name] = path.join(f.root, 'Projekte', name), { recursive: true });
         const file = path.join(f.home, 'config.json'), config = JSON.parse(fs.readFileSync(file, 'utf8'));

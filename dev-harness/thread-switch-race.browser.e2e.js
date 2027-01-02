@@ -36,7 +36,7 @@ const TITLES = { B: '后发先至那一条', C: '后来点的那一条' };
   let fx = null;
   const ids = {};
   try {
-    fx = await startBrowserFixture({
+    fx = await startBrowserFixture({ config: { newLook: false },
       ok, prefix: 'ruyi-thread-switch-', width: 1440, height: 900,
       prepare: async f => {
         for (const k of ['B', 'C']) {

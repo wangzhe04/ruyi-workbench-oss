@@ -177,7 +177,7 @@ async function scenes(fx, mode) {
         prefix: 'ruyi-a11y-lint-',
         width: 1440,
         height: 900,
-        config: { uiMode: mode === 'pro' ? 'pro' : undefined },
+        config: { newLook: false, uiMode: mode === 'pro' ? 'pro' : undefined },
         prepare: async f => {
           const created = await f.request('POST', '/api/sessions', { title: '审计那条线程', cwd: f.work });
           const sid = created && created.json && created.json.session && created.json.session.id;

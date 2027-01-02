@@ -225,7 +225,7 @@ const shotDir = process.env.RUYI_SHOT_DIR && fs.existsSync(process.env.RUYI_SHOT
 const setClock = ms => fs.writeFileSync(clockFile, String(Math.round(ms)), 'utf8');
 setClock(Date.now());
 
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ newLook: false,
   configSchema: 9,
   version: '2.4.0',
   activeProvider: 'fake',
