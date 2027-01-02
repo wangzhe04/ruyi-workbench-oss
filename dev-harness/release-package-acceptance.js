@@ -660,7 +660,9 @@ async function installedMcp(python, module, env) {
     await send('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'release-acceptance', version: '1' } });
     await send('notifications/initialized', {}, true);
     const list = await send('tools/list', {});
-    check(list.tools?.length === 110 && list.tools.some(tool => tool.name === 'file_info'), module + ': installed runtime exposes 110 tools over real stdio');
+    // 4.0: on a computer that has the Unreal Editor the component offers two more, and only then. 110 is what everybody has.
+    const names = (list.tools || []).map(tool => tool.name), unreal = names.filter(name => name.startsWith('unreal_')).sort().join();
+    check(names.length - (unreal ? 2 : 0) === 110 && ['', 'unreal_do,unreal_look'].includes(unreal) && names.includes('file_info'), module + ': installed runtime exposes 110 tools over real stdio' + (unreal ? ', and the two for the Unreal Editor of this computer' : ''));
     const file = path.join(scratch, 'mcp-file-info.txt'); fs.writeFileSync(file, 'synthetic MCP evidence');
     const result = await send('tools/call', { name: 'file_info', arguments: { path: file } });
     const info = JSON.parse(result.content.find(item => item.type === 'text').text);
