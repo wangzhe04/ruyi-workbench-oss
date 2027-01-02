@@ -9,9 +9,6 @@ permissions:
 jobs:
   diag:
     runs-on: windows-latest
-    env:
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -19,11 +16,17 @@ jobs:
           node-version: '24'
       - name: The test as it is, with more time
         continue-on-error: true
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           (Get-Content dev-harness/steward-provider-handoff.e2e.js -Raw).Replace('i < 180', 'i < 2400').Replace("await answered(launched, 'READ_BACK_OK', worker);", "{ const t0 = Date.now(); let n = -1; const iv = setInterval(() => { if (target.requests.length !== n) { n = target.requests.length; console.log('requests', n, Date.now() - t0); } }, 20); await answered(launched, 'READ_BACK_OK', worker); clearInterval(iv); console.log('answered', Date.now() - t0, JSON.stringify((await request('/api/sessions/' + launched)).session.messages.at(-1).toolCalls)); }") | Set-Content dev-harness/zz-diag.js
           node dev-harness/zz-diag.js
       - name: PowerShell alone
         continue-on-error: true
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         shell: node {0}
         run: |
           const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
