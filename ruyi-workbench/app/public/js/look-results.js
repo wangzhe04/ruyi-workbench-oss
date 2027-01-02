@@ -9,6 +9,16 @@ import { apiErrorInfo } from './net.js';
 import { buildModal } from './modal.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 
+// The files of one answer in the order in which its words name them: the report before the table it was made from. What is not named comes behind, in the order in which it was written.
+export function byMention(words, files, pathOf = file => file.path) {
+  const names = files.map(file => fileBasename(String(pathOf(file) || ''))), at = new Map(); let left = String(words || '');
+  for (const name of [...new Set(names)].sort((a, b) => b.length - a.length)) {   // the longer ones first: 「合并.csv」 is not meant by 「新合并.csv」
+    const place = name ? left.indexOf(name) : -1; at.set(name, place < 0 ? Infinity : place);
+    if (place >= 0) left = left.replaceAll(name, '\0'.repeat(name.length));
+  }
+  return files.map((file, i) => ({ file, i, place: at.get(names[i]) })).sort((a, b) => (a.place === b.place ? a.i - b.i : a.place - b.place)).map(one => one.file);
+}
+
 // A file mentioned in a reply supplies a name. Only a matching checkpoint can supply an undo.
 export function sideFiles(session, groups, journal = []) {
   const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Map(), summarized = new Set();
@@ -74,7 +84,10 @@ export function sideFiles(session, groups, journal = []) {
         !Number.isSafeInteger(file.entrySeq) || file.entrySeq < 0 || !['create', 'modify', 'delete'].includes(file.op)) row.blocked = true;
     if (!row.first || (row.summary?.entrySeq == null && !row.first.beforeNative && row.first.entrySeq > file.entrySeq)) row.first = file;
   }
-  return [...rows.values()].filter(row => !(removed.get(row.key) >= row.turn)).sort((a, b) => b.turn - a.turn);
+  const turns = new Map(), said = new Map();
+  for (const row of rows.values()) if (!(removed.get(row.key) >= row.turn)) { if (!turns.has(row.turn)) turns.set(row.turn, []); turns.get(row.turn).push(row); }
+  for (const msg of session?.messages || []) if (msg?.role === 'assistant' && typeof msg.content === 'string') said.set(Number(msg.turnSummary?.turnSeq ?? msg.turnSeq) || 0, msg.content);
+  return [...turns].sort(([a], [b]) => b - a).flatMap(([turn, files]) => byMention(said.get(turn), files));
 }
 
 const changed = row => row.op && row.op !== 'create';

@@ -274,8 +274,32 @@
 :root[data-look="next"] .messages :is(summary, .narrative-state-head)[data-look-plan]:not([data-look-plan=""]) { display: flex; min-height: 32px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--look-fs-note); font-weight: 400; color: var(--muted); }
 :root[data-look="next"] .messages :is(summary, .narrative-state-head)[data-look-plan]::before { content: attr(data-look-plan); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-look="next"] .messages [data-look-plan] > :is(summary, .narrative-state-head) > *, :root[data-look="next"] .messages [data-look-plan] > .tc-statusbar { display: none; }
+/* While a turn runs its steps are rows like those of the list that a finished answer has (.look-step): a mark, what was done, with what. */
+:root[data-look="next"] .messages .turn-narrative :is(.tool-card, .tool-group):not([data-look-plan]) { margin: 0; border: 0; overflow: visible; }
+:root[data-look="next"] .messages .turn-narrative :is(.tool-card, .tool-group):not([data-look-plan]) > summary { min-height: 32px; margin: 0 -8px; padding: 0 8px; gap: 8px; border-radius: var(--r-sm); font-size: var(--look-fs-note); color: var(--ink-2); }
+:root[data-look="next"] .messages .turn-narrative :is(.tool-card, .tool-group):not([data-look-plan]) > summary:hover { background: var(--look-hover); }
+:root[data-look="next"] .messages .turn-narrative .tool-card > .tc-statusbar, :root[data-look="next"] .messages .turn-narrative .tool-card > summary > :is(.tc-icon, .tc-status.ok), :root[data-look="next"] .messages .turn-narrative .tool-card:not(:has(> .tc-statusbar.running)) > summary > .tc-dur { display: none; }
+:root[data-look="next"] .messages .turn-narrative .tool-card > summary > .tc-verb { font-weight: 400; color: var(--ink); }
+:root[data-look="next"] .messages .turn-narrative .tool-card > summary > .tc-arg { font-family: inherit; }
+:root[data-look="next"] .messages .turn-narrative .tool-card:not([data-look-plan]) > summary::before { content: ""; flex: none; box-sizing: border-box; width: 12px; height: 12px; margin: 2px; background: var(--muted); clip-path: path("M.7 6.6C1.3 5.9 2.3 5.9 2.9 6.6L4.9 8.7C6.6 6 8.7 3.700 11.500 1.700C9.500 4.500 7.700 7.300 6.100 10.500C5.700 11.300 4.600 11.400 4 10.700L.8 8.200C.3 7.700.3 7.100.7 6.600Z"); }
+:root[data-look="next"] .messages .turn-narrative .tool-card:not([data-look-plan]):has(> .tc-statusbar.running) > summary::before { width: 8px; height: 8px; margin: 4px; clip-path: none; border: 1.5px solid var(--ink-2); border-radius: 50%; background: none; }   /* the line above it turns already */
+:root[data-look="next"] .messages .turn-narrative .tool-card:not([data-look-plan]):has(> .tc-statusbar.err) > summary::before { clip-path: circle(4px); background: var(--danger); }
+:root[data-look="next"] .messages .turn-narrative .tool-card:has(> .tc-statusbar.running) > summary > .tc-status { display: none; }
+:root[data-look="next"] .messages :is(.tool-group-sum, .narrative-process-summary)[data-look-done]::before { content: attr(data-look-done); }
+:root[data-look="next"] .messages [data-look-done] > :is(.tg-label, .narrative-process-icon, .narrative-process-label) { display: none; }
+:root[data-look="next"] .messages .turn-narrative > .narrative-process-group { margin: 0; border: 0; }
+:root[data-look="next"] .messages .turn-narrative .narrative-process-summary[data-look-done] { min-height: 32px; margin: 0 -8px; padding: 0 8px; gap: 8px; border-radius: var(--r-sm); font-size: var(--look-fs-note); font-weight: 400; color: var(--ink-2); }
+:root[data-look="next"] .messages .turn-narrative .narrative-process-group:not([open]) .narrative-process-caret { transform: none; rotate: -45deg; }
+:root[data-look="next"] .messages .tool-group-sum[data-look-done] > .tg-caret { order: 1; width: 5px; height: 5px; font-size: 0; border: solid var(--muted); border-width: 0 1px 1px 0; rotate: -45deg; }
+/* What is asked stands below as a question of its own: the step that waits for it says nothing more. */
+:root[data-look="next"] .messages.has-ask .turn-narrative > .tool-card:is(:last-child, :has(+ .narrative-state-card:last-child)):not(.subagent-card):has(> .tc-statusbar.running) { display: none; }
+/* A question that was answered is one quiet line: the question and what was said. Who reads it needs neither "waiting for your answer" nor a green badge beside it. */
+:root[data-look="next"] .messages .narrative-question:has(> .narrative-state-head > .state-answered):has(> .is-answer) { margin: 4px 0 12px; padding: 0; border: 0; background: none; }
+:root[data-look="next"] .messages .narrative-question:has(> .narrative-state-head > .state-answered) > .narrative-state-head:has(+ .is-answer) { display: none; }
+:root[data-look="next"] .messages .narrative-question > .narrative-state-head:has(> .state-answered) + .is-answer { margin: 0; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
 /* A message that was tried again and failed in the same way stands there once (look-answers.js stackFailures). */
 :root[data-look="next"] .messages > .message.look-again { display: none; }
+:root[data-look="next"] .message.look-past .turn-error-card :is(.error-card-next, .error-card-actions) { display: none; }
 :root[data-look="next"] .look-tries { margin-left: auto; color: var(--muted); font-size: var(--look-fs-note); font-weight: 400; white-space: nowrap; }
 /* Held at the top the line has a solid ground, as wide as the rows of the steps, and a fine lower edge (is-held: look-answers.js). */
 :root[data-look="next"] .messages :is(.look-progress, .turn-activity).is-held { box-shadow: -8px 0 var(--bg), 8px 0 var(--bg); }
@@ -307,7 +331,7 @@
 :root[data-look="next"] .messages .turn-summary-head { order: 2; padding: 2px 4px 2px 0; min-height: 44px; justify-content: flex-start; gap: 8px; border: 0; flex-wrap: wrap; color: var(--ink-2); font-size: var(--look-fs-note); }
 :root[data-look="next"] .messages .turn-summary-head:has(.look-more) > .ts-toggle[aria-expanded="true"] { display: none; }
 :root[data-look="next"] .messages .ts-toggle[aria-expanded="false"] { min-height: 32px; }
-:root[data-look="next"] .messages .turn-summary-head .msg-actions { margin-block: 0; }
+:root[data-look="next"] .messages .turn-summary-head .msg-actions { flex: 1 1 200px; min-width: 0; margin-block: 0; }   /* the grey line lies in it and gives way first */
 :root[data-look="next"] .messages .turn-summary-head .look-command { flex: 1 1 96px; }
 :root[data-look="next"] .messages .turn-summary-body:not([hidden]) { padding: 0; gap: 8px; }
 :root[data-look="next"] .messages .turn-summary-body:not(:has(.look-files)) { order: 1; }
@@ -1144,6 +1168,8 @@
 :root[data-look="next"] .look-step > b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--ink); }
 :root[data-look="next"] .is-quiet > .look-step > b { color: var(--muted); }
 :root[data-look="next"] .is-running > .look-step > b { color: var(--look-full); font-weight: 700; }
+:root[data-look="next"] .is-remark > .look-step { padding-block: 4px; align-items: flex-start; }
+:root[data-look="next"] .is-remark > .look-step > b { flex: 1; max-width: none; white-space: normal; text-align: left; overflow-wrap: anywhere; line-height: 20px; }
 :root[data-look="next"] .look-step > small { flex: none; margin-left: auto; color: var(--muted); }
 :root[data-look="next"] .look-step > small.is-lost { color: var(--danger-fg); }
 :root[data-look="next"] .look-step > svg { flex: none; margin-left: auto; color: var(--muted); transform: rotate(-90deg); }

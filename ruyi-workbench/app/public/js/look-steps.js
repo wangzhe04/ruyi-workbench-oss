@@ -12,7 +12,8 @@ import { privacyFailure, unnamedPrivacyFailure } from './privacy-failure.js';
 
 // What tells two steps of one kind apart, in one line: the file, else what it was told to do, else the folder.
 const inWords = input => String([input?.description, input?.command, input?.query, input?.pattern, input?.url].find(one => typeof one === 'string' && one.trim()) || '').trim().split('\n')[0].slice(0, 200);
-export const aboutStep = input => fileBasename(input?.path || input?.file_path || '') || inWords(input) || fileBasename(input?.root || input?.cwd || '');
+const nameOf = path => fileBasename(path || '').replace(/^\.$/, '');   // 「.」 is the folder of the thread: nobody needs to be told
+export const aboutStep = input => nameOf(input?.path || input?.file_path) || inWords(input) || nameOf(input?.root || input?.cwd);
 
 const LONG = 20000, MAX_WHY = 240;
 const REASONS = ['error', 'message', 'reason', 'stderr', 'text', 'content', 'output', 'stdout'];
@@ -118,6 +119,7 @@ let serial = 0;
 //   cards()    the `details` that show all of it; null: there is no more to say. When `signature` differs, they are asked for again
 //   open       it is open from the beginning
 //   settled(cards)  its cards stand there, and how it went is known
+//   remark     words that were said on the way: they are shown whole
 function createRow({ later, move }) {
   const node = el('li'), head = el('button', 'look-step');
   let step, drawn = '', cards = null, made;
@@ -162,7 +164,7 @@ function createRow({ later, move }) {
       if (said) part('small', mark === 'fail' ? 'is-lost' : '', said);
       if (step.cards) head.append(icon('caret', 12));
       if (why) part('em', '', why, why);
-      node.classList.toggle('is-running', state === 'running'); node.classList.toggle('is-quiet', state === 'quiet');
+      node.classList.toggle('is-running', state === 'running'); node.classList.toggle('is-quiet', state === 'quiet'); node.classList.toggle('is-remark', step.remark === true);
       head.disabled = !step.cards;
       if (step.cards) { head.setAttribute('aria-controls', node.id); head.setAttribute('aria-expanded', String(isOpen())); }
     }

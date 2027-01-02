@@ -175,7 +175,7 @@ test('The transcript keeps the journal actions and restores the original nodes w
     assert.equal(host.firstElementChild, activity);
     assert.equal(view.head, 'Step 3 Writing');
     assert.equal(dot.dataset.mark, 'run');
-    assert.equal(clock.dataset.elapsed, '47s');
+    assert.equal(clock.dataset.elapsed, '47 s', 'as the right side says it');
     activity.querySelector('.look-running').click();
     assert.equal(opens, 1);
     placeActivity(activity, host, { turnActive: true }, { folder: { name: 'work' } });
@@ -441,7 +441,45 @@ test('An expired question counts as a tool failure when the turn continues', asy
   show();
   assert.ok(main.querySelector('.narrative-question .state-cancelled'));
   assert.equal(main.querySelector('.look-progress button').textContent, '2 steps · 1 did not work');
-  assert.equal(Boolean(main.querySelector('[data-mark="done"], .look-lead')), false);
+  assert.equal(Boolean(main.querySelector('[data-mark="done"]')), false);
+  assert.ok(main.querySelector('.look-lead'), 'what was written after it is the answer');
+});
+
+for (const after of ['', 'The report is ready.']) test(`A step that failed ${after ? 'does not break an answer off that was written after it' : 'at the end breaks the answer off'}`, async context => {
+  const { add, main, show } = await answerFixture(context);
+  const say = words => add('p', '', '', add('div', '', 'bubble md', main)).append(words);
+  say('Here is the plan.'); add('span', '', 'tc-status err', add('details', '', 'tool-card', main)); if (after) say(after);
+  show();
+  assert.equal(main.querySelector('.look-lead')?.textContent || '', after);
+});
+
+test('What was said between the steps of a finished turn is a line among the steps, and the answer stands alone', async context => {
+  const { add, main, show } = await answerFixture(context);
+  const say = (words, tag = 'p') => { const box = add('div', '', 'bubble md', main); add(tag, '', '', box).append(words); return box; };
+  const step = () => add('span', '', 'tc-status ok', add('details', '', 'tool-card', main));
+  const first = say('Let me look at the folder.'); step();
+  const table = say('name | size', 'table'); step();
+  const long = say('word '.repeat(40)); step();
+  const answer = say('The three tables hold 120 orders, none of them twice, and sales went up by 0.4 percent.'); show();
+  const hidden = node => node.hasAttribute('data-look-step');
+  assert.deepEqual([first, table, long, answer].map(hidden), [true, false, false, false], 'only short, plain words go among the steps');
+  assert.match(main.querySelector('.look-progress button').textContent, /3 steps/, 'they are no steps');
+});
+
+test('Without steps nothing that was said is put away', async context => {
+  const { add, main, show } = await answerFixture(context);
+  const say = words => { const box = add('div', '', 'bubble md', main); add('p', '', '', box).append(words); return box; };
+  const first = say('First a short remark.'); say('Then the answer, which is a good deal longer than the remark.'); show();
+  assert.equal(first.hasAttribute('data-look-step'), false); assert.equal(Boolean(main.querySelector('.look-progress')), false);
+});
+
+test('An answered question is read without the colon after its question mark, and nothing else in it is touched', async context => {
+  const { load, main, t, show } = await answerFixture(context), { el } = await load('util.js'), { createStateCards } = await load('turn-pieces.js');
+  const card = createStateCards({ el, t }).narrativeQuestionCard({ type: 'question', status: 'answered', questionId: 'q', questions: [{ prompt: 'Which day?' }], answerSummary: 'Which day?: as in a?: (?:b)' });
+  main.append(card); const note = card.querySelector('.narrative-state-note'); assert.equal(note.textContent, 'Which day?: as in a?: (?:b)', 'the old look has it as it was');
+  show(); assert.equal(note.textContent, 'Which day? as in a?: (?:b)');
+  const given = createStateCards({ el, t }).narrativeQuestionCard({ type: 'question', status: 'answered', questionId: 'q', questions: [{ prompt: 'Which day?' }], answeredTo: 'Mail' });
+  assert.equal(given.querySelector('.is-answer'), null, 'where only the service has the answer, the question stays in sight');
 });
 
 test('A cancelled helper with only reasoning to expand is stopped, without a tool count', async context => {
@@ -465,7 +503,7 @@ test('Refused command calls keep a neutral count and the undo limit', async cont
   main.append(card);
   show();
   assert.match(main.querySelector('.look-progress').textContent, /1 did not work/);
-  assert.equal(Boolean(main.querySelector('.look-lead')), false);
+  assert.ok(main.querySelector('.look-lead'));
   assert.equal(card.querySelector('.look-command').textContent, tCount('changes.commandCount', 2) + ' · ' + t('changes.commandNotRevertible'));
 });
 

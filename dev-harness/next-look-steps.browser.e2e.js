@@ -86,13 +86,15 @@ async function provider(ctx) {
     card = await opened(); ok(card.open === 'true' && card.text.includes('华南客户30') && await on(`return all('${SIDE}')[2] === window.rowSeen`), 'B5 and the open step is still open, in its place');
 
     /* ═════ A in the answer ═════ */
-    const LINE = '#messages .look-progress button', STEPS = '#messages .look-steps > li';
+    const LINE = '#messages .look-progress button', STEPS = '#messages .look-steps > li:not(.is-remark)';
     ok(await on(`return document.querySelector('${LINE}').innerText.trim()`) === zh['chat.processDone.other'].replace('{{count}}', 17) + ' · ' + zh['chat.processDone.failed.one'], 'A1 one line says how many steps there were');
     await shots('shut', [1440]);
     await press('#lookShutBtn'); await press(LINE);
     const list = await on(`const rows = all('${STEPS}'), lines = rows.map(row => row.querySelector('.look-step').getBoundingClientRect()); return { rows: rows.filter(seen).length, folds: all('#messages .tool-group, #messages .narrative-process-group, #messages .turn-record').filter(seen).length, left: new Set(lines.map(r => Math.round(r.left))).size,
       words: rows.map(row => row.querySelector('b').textContent + ' ' + (row.querySelector('span')?.textContent || '')), why: rows.map(row => row.querySelector('em')?.textContent || '').filter(Boolean), low: lines.some((r, i) => i && r.top < lines[i - 1].bottom - 1), over: lines.some(r => r.right > innerWidth) }`);
     ok(list.rows === 17 && list.folds === 0 && list.left === 1 && !list.low && !list.over, `A2 one press: seventeen rows below one another, and no folds in between (${q({ ...list, words: 0 })})`);
+    const said = await on(`const answer = document.querySelector('#messages .assistant .look-lead'), line = document.querySelector('#messages .look-progress'); return { remarks: all('#messages .look-steps > .is-remark').map(row => row.textContent.trim()), still: all('#messages .look-steps > .is-remark > button').every(node => node.disabled), loose: all('#messages .assistant .turn-narrative > .bubble').filter(seen).length }`);
+    ok(said.remarks.length === 4 && said.remarks[0].startsWith('先看看') && said.still && said.loose === 1, `A2 what was said on the way stands among the steps, and below them only the answer (${q(said)})`);
     ok(list.words[5].endsWith('去年三季度.csv') && list.why.length === 1, `A3 each says what it did and to which file, and the failed one why (${q(list.words.slice(4, 7))} ${list.why})`);
     const side = await on(`return all('${SIDE}').map(row => row.querySelector('b').textContent + ' ' + (row.querySelector('span')?.textContent || ''))`); ok(q(list.words) === q(side), `A4 the same rows as at the right (${q(side.filter((one, i) => one !== list.words[i]))} ${q(list.words.filter((one, i) => one !== side[i]))})`);
     await shots('open');
@@ -142,7 +144,7 @@ async function provider(ctx) {
     lines = await live(); quiet = lines.filter(one => one.startsWith('「'));
     ok(quiet.length === 1 && quiet[0] === `「进度 2/4 · ${JOBS[2]}」`, `P3 it moves on, and is still one (${q(lines)})`);
     doors.second(); await until(`return !window.state.streaming && Boolean(document.querySelector('${LINE}'))`); await sleep(1500);
-    ok(await on(`return document.querySelector('${LINE}').innerText.trim()`) === zh['look.answer.done.other'].replace('{{count}}', 3) && (await live()).join() === '先对华东的。,前两步对完了，还差对不上的那几笔。', `P4 the answer: three steps of work, and nothing else between its words (${q(await live())})`);
+    ok(await on(`return document.querySelector('${LINE}').innerText.trim()`) === zh['look.answer.done.other'].replace('{{count}}', 3) && (await live()).join() === '前两步对完了，还差对不上的那几笔。', `P4 the answer: three steps of work, and nothing else above its words (${q(await live())})`);
     await press(LINE); const told = kind => on(`return all('${kind}').filter(seen).map(row => row.innerText.replace(/\\s+/g, ' ').trim())`), rows = await told(STEPS);
     ok(q(rows) === q([`进度 ${JOBS[0]}`, '读取文件 华东.csv', '读取文件 华南.csv', `进度 ${JOBS[1]}`, '读取文件 华北.csv', `进度 2/4 ${JOBS[2]}`]), `P5 in the list each change of it is one quiet row (${q(rows)})`);
     if (!await on(`return seen(document.querySelector('${SIDE}'))`)) await press('#lookProcessBtn'); await until(`return seen(document.querySelector('${SIDE}'))`); await sleep(300);
@@ -170,7 +172,7 @@ async function provider(ctx) {
     const sign = () => on(`const nodes = all('#messages .look-sign').filter(seen), r = nodes[0]?.getBoundingClientRect(), more = all('#messages .message.assistant .look-more').at(-1).getBoundingClientRect(); return { words: nodes.map(node => node.textContent), high: r?.height, beside: r && Math.abs(r.top - more.top) < 2, ink: r && getComputedStyle(nodes[0]).color, bare: nodes[0]?.closest('.msg-actions') && getComputedStyle(nodes[0].closest('.msg-actions')).opacity }`);
     line = await sign();
     ok(line.words.length === 1 && /^\d{1,2}:\d\d · \d+ (秒|分) · Fake$/.test(line.words[0]) && line.high === 32 && line.beside && line.bare === '1' && contrast(line.ink, '#fff', {}, '#fff') >= 4.5, `S1 when it was there, how long it took, which model; the service is not named, there is only one (${q(line)})`);
-    await open(LONG); line = await sign(); ok(line.words.length === 1 && !line.beside && line.high === 32, `S2 an answer with files has it below them (${q(line)})`); await shots('files-and-line');
+    await open(LONG); line = await sign(); ok(line.words.length === 1 && line.beside && line.high === 32, `S2 an answer with files has it below them, beside the two buttons (${q(line)})`); await shots('files-and-line');
     const was = line.words[0]; await fx.cdp.send('Page.reload'); await sleep(1500); await until(`return Boolean(document.querySelector('#railList li[data-session-id="${ids[LONG]}"]'))`); await open(LONG); await until(`return all('#messages .look-sign').some(seen)`); ok((await sign()).words.join() === was, `S3 the same when it is read again from what is stored (${q(await sign())})`);
 
     /* ═════ English ═════ */
