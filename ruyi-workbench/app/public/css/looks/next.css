@@ -2235,7 +2235,10 @@
 @container frame (min-width: 1181px) {
   :root[data-look="next"][data-shell-mode="steward"] .app-frame .app-body { --side-w: min(392px, calc(var(--beside) - 24px)); }
   :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-frame .app-body { --side-w: max(360px, min(560px, calc(var(--beside) - 24px))); --side-now: var(--side-w); }
-  :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-views > .app-shell { z-index: 2; width: var(--side-w); margin-top: var(--look-head); border-left: 1px solid var(--line); --look-lane: calc(var(--side-w) - 33px); --lane-x: 16px; }   /* his own words stand above it, where they always are */
+  /* Both lie in their cell instead of flowing in it. A frame within the frame is laid out anew, with the whole thread in it, each time the cell around it is: one letter, one word of an answer
+     and one figure in the line above then cost 15 to 30 ms each, instead of a few tenths (beside-cost.browser). */
+  :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-views > .steward-shell { position: absolute; inset: 0; }
+  :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-views > .app-shell { z-index: 2; position: absolute; inset: 0 0 0 auto; width: var(--side-w); margin-top: var(--look-head); border-left: 1px solid var(--line); --look-lane: calc(var(--side-w) - 33px); --lane-x: 16px; }   /* his own words stand above it, where they always are */
 }
 @container frame (max-width: 1180px) {   /* no room for both: the thread lies over his talk, and the keyboard does not go below it */
   :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-views > .steward-shell { visibility: hidden; }

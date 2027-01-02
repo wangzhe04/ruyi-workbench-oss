@@ -223,17 +223,22 @@ export function furnishTalk(moves) {
   listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', () => { if (open()) close(); else $('stewardSideToggleBtn').click(); });   // beside the steward the same word then shuts the thread itself
   // Measured, for the name and the top line of a narrow window have to end before them, in every language.
   const measured = measures(later, ['--look-sides', '--look-stop'], [doc.querySelector('.topbar.thread-head'), doc.querySelector('.app-topbar')]);
+  const sizes = globalThis.ResizeObserver ? new ResizeObserver(() => { paintSides(); measure(); }) : null;
   const paintSides = () => {
     const on = open(), now = half(); shut.hidden = !on && !threadBeside(); sides.classList.toggle('is-open', on);
     if (shell.dataset.half !== now) shell.dataset.half = now;
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
     const n = side.paint(on, now), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
-    const end = shut.hidden ? result : shut, wide = `${end.offsetLeft + end.offsetWidth}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
+    if (!sizes) measure();
+  };
+  // How much of the line they take. Asked when one of the words has another size and not each time something is painted: in the middle of a change of threads it lays out the whole new thread once more.
+  const measure = () => {
+    const end = shut.hidden ? result : shut, wide = `${end.offsetLeft + end.offsetWidth}px`; if (!open()) measured('--look-sides', wide);
     const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);
   };
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
-  const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
+  for (const node of [process, result, shut, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
   later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; });
   const settle = () => { if (!sideLiesOver()) shell.classList.remove('tools-open'); paintSides(); };
   if (narrow) listen(narrow, 'change', settle);

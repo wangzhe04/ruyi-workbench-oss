@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js');
+// 4.0: the page of a long day stays as quick as that of the morning. A thread with long answers, in the workbench and beside the steward. (The results in his talk: steward-delivery-history.browser.)
+//   A a thread beside the steward: one more letter in it, in its box or in his talk lays out a few lines. It used to lay out the whole thread, 15 to 30 ms for each letter and each
+//     word of an answer. Measured against what the whole thread costs on the same computer in the same moment, so a busy computer changes nothing
+//   B a thread that cannot be read leaves the one before it where the person had it
+const fs = require('fs'), path = require('path');
+const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
+const { createRunner } = require('./lib/harness');
+
+const t = createRunner('LONG DAY BROWSER');
+const { ok } = t;
+const TURNS = 60, LONG = 'sess_longday', GONE = 'sess_goneday', said = value => JSON.stringify(value).slice(0, 500);
+const answer = n => [`## Result ${n}`, `First words of ${n}.`, ...Array.from({ length: 14 }, (_, i) => `### Part ${i}\n\nA line with \`code ${i}\` and **weight**, and [a link][one].\n\n| a | b | c |\n|---|---|---|\n${'| 1 | two | three |\n'.repeat(6)}\n- one\n- two\n- three`),
+  `Last words of ${n}.`, '[one]: https://example.invalid/one'].join('\n\n');
+
+function seed(home, work) {
+  const folder = path.join(home, 'sessions'); fs.mkdirSync(folder, { recursive: true });
+  const put = (id, title, turns, minutes, text) => {
+    const end = Date.now() - minutes * 60000, at = n => new Date(end - (turns - n) * 60000).toISOString(), route = { engine: 'openai', providerId: 'fake', model: 'fake-model' };
+    const rows = Array.from({ length: turns }, (_, i) => i + 1).flatMap(n => text(n, at(n))), history = rows.map(({ role, content }) => ({ role, content: role === 'user' ? content : 'done' }));
+    fs.writeFileSync(path.join(folder, id + '.json'), JSON.stringify({ id, title, titleSource: 'user', cwd: work, engineRoute: route, storageVersion: 2, createdAt: at(1), updatedAt: at(turns), turnSeq: turns, seenTurnSeq: turns,
+      messageCount: rows.length, providerHistoryCount: history.length, messages: [], providerHistory: [] }));
+    for (const [kind, all] of [['messages', rows], ['provider', history]]) fs.writeFileSync(path.join(folder, `${id}.${kind}.ndjson`), all.map(row => JSON.stringify(row) + '\n').join(''));
+  };
+  const talk = (n, createdAt) => [{ role: 'user', content: `Question ${n}`, turnSeq: n, createdAt }, { role: 'assistant', content: answer(n), turnSeq: n, createdAt, engine: 'openai', providerId: 'fake', model: 'fake-model' }];
+  put(LONG, 'Long day', TURNS, 5, talk); put(GONE, 'Gone day', 2, 12, talk);
+}
+// What one letter more costs in each of these places, and what the thread costs as a whole.
+const COST = `(() => {
+  const middle = run => { const all = []; for (let i = 0; i < 9; i++) { const from = performance.now(); run(i); all.push(performance.now() - from); } return all.sort((a, b) => a - b)[4]; };
+  const talk = document.getElementById('messages'), flush = () => void document.body.offsetHeight, out = { whole: middle(() => { talk.style.display = 'none'; flush(); talk.style.display = ''; flush(); }) };
+  for (const where of ['#threadNameBtn', '.composer-box', '#messages > .message:last-child .msg-main', '#stewardFeed', '.steward-composer']) {
+    const node = document.createElement('span'); node.textContent = 'x'; document.querySelector(where).append(node); flush();
+    out[where] = middle(i => { node.textContent = 'x'.repeat(1 + i % 3); void node.offsetWidth; flush(); }); node.remove(); flush();
+  }
+  return out;
+})()`;
+
+(async () => {
+  let fx = null;
+  try {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-long-day-', width: 1600, height: 1000, config: { theme: 'light', uiMode: undefined, newLook: true }, beforeServe: ({ home, work }) => seed(home, work) });
+    const row = id => `document.querySelector('#railList li[data-session-id="${id}"] .steward-board-thread-title')`;
+    const open = async id => { if (!await fx.waitForEval(`${row(id)} ? 1 : null`, 300)) throw new Error('no line in the list for ' + id); await fx.evaluate(`${row(id)}.click(), true`); return fx.waitForEval(`window.state.currentSession?.id === '${id}' && !window.state.openingThread ? 1 : null`, 500); };
+
+    /* ═════ A ═════ */
+    await fx.setLens('steward');
+    if (!await open(LONG) || !await fx.waitForEval(`document.documentElement.hasAttribute('data-beside') && document.querySelectorAll('#messages > .message').length > 8 && document.getElementById('messages').style.opacity !== '0' || null`, 400)) throw new Error('the thread did not come to stand beside him');
+    await sleep(1500); const cost = await fx.evaluate(COST), { whole: all, ...small } = cost;
+    ok(all > 1 && Object.values(small).every(ms => ms < all / 5), `A1 beside him one letter more costs a small part of the whole thread, wherever it stands (ms) ${said(Object.fromEntries(Object.entries(cost).map(([k, v]) => [k, Math.round(v * 10) / 10])))}`);
+    const boxes = await fx.evaluate(`(() => { const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }; return { views: box('#appViews'), thread: box('.app-views > .app-shell'), his: box('#stewardShell'), stage: box('#stewardStage') }; })()`);
+    ok(boxes.thread[2] === boxes.views[2] && boxes.thread[3] === boxes.views[3] && boxes.his.join() === boxes.views.join() && boxes.stage[2] <= boxes.thread[0] + 1, `A2 it stands at the right of his talk, down to the bottom, and covers none of it ${said(boxes)}`);
+
+    /* ═════ B ═════ */
+    await fx.evaluate(`document.querySelector('#lensSeg [data-lens="classic"]').click(), true`); await sleep(600); await open(LONG); await sleep(900);
+    await fx.evaluate(`(() => { const talk = document.getElementById('messages'); talk.scrollTop = Math.round(talk.scrollHeight / 3); return true; })()`); await sleep(500);
+    const seen = `(() => { const talk = document.getElementById('messages'), top = talk.getBoundingClientRect().top, row = [...talk.querySelectorAll('[data-message-key]')].find(one => one.getBoundingClientRect().bottom > top + 4); return row ? row.dataset.messageKey : ''; })()`, was = await fx.evaluate(seen);
+    await fx.setLens('steward'); await sleep(500); await fx.evaluate(`document.getElementById('stewardShell').focus(), true`); await fx.escape(); await sleep(300);
+    await fx.evaluate(`(() => { const real = window.fetch; window.fetch = (url, ...more) => String(url?.url || url).includes('/api/sessions/${GONE}') ? Promise.resolve(Response.json({ ok: false, error: 'gone' }, { status: 500 })) : real(url, ...more); return true; })()`);
+    await fx.waitForEval(`${row(GONE)} ? 1 : null`, 200); await fx.evaluate(`${row(GONE)}.click(), true`); await sleep(1500);
+    const left = await fx.evaluate(`({ beside: document.documentElement.hasAttribute('data-beside'), hidden: [...document.getElementById('messages').children].filter(one => one.style.contentVisibility).length, opacity: document.getElementById('messages').style.opacity })`);
+    await fx.setLens('classic'); await sleep(900); const now = await fx.evaluate(seen);
+    ok(was && now === was && !left.hidden && !left.opacity, `B1 one that cannot be read leaves the earlier thread as it was, at the same message ${said({ was, now, ...left })}`);
+
+    ok(fx.exceptions.length === 0, 'no uncaught exception ' + said(fx.exceptions.slice(0, 3)));
+  } catch (error) { t.fail(error.stack || String(error)); }
+  finally { if (fx) await fx.close(); }
+  t.done({ exit: true });
+})();
