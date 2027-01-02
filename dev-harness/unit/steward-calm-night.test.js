@@ -90,6 +90,15 @@ test('[3] asked for while the look of half past waits or is at work: that one is
   assert.equal(ended(task).length, 2, 'one run each time'); assert.equal(await due(task), 'succeeded'); assert.equal((await last()).quiet, 1);
 });
 
+test('[3b] the button is pressed while the end of a look is being written down: "already running", and the next look at its time may be silent all the same', async () => {
+  const task = await made('刚看完的巡检'), { askedFor, inFlightTaskIds } = app.schedulerRuntime, over = askedFor.delete, write = fs.promises.rename; let pressed; obeys();
+  // The look has its answer; the disk is slow just then, when the table of the tasks is written.
+  askedFor.delete = id => { askedFor.delete = over; fs.promises.rename = async (...files) => { fs.promises.rename = write; pressed = await app.schedulerRunNow(task); return write.apply(fs.promises, files); }; return over.call(askedFor, id); };
+  try { app.schedulerDispatchFire(task, 'ontime', Date.parse(task.state.nextFireAt)); assert.ok(await until(() => pressed && !inFlightTaskIds.has(task.id))); } finally { askedFor.delete = over; fs.promises.rename = write; }
+  assert.equal(pressed.busy, true); assert.equal((await last()).quiet, 1);
+  assert.equal(await due(task), 'succeeded'); assert.match(spoken(), /空字串/); assert.equal((await last()).quiet, 1, 'nobody waits for this one');
+});
+
 test('[4] in a look of its own it does not touch a thread that is to be left alone, nor what the person has said about it; a refusal is no act', async () => {
   const id = await world.thread(app, '供应商名单'), agreement = await hold(id, '供应商名单'), task = await made('会动手的巡检'), before = (await app.loadSession(id)).messages.length, results = [];
   const calls = [['steward_thread_continue', { sessionId: id, message: '接着做' }], ['steward_thread_stop', { sessionId: id }], ['steward_agreement', { action: 'end', id: agreement }]], tries = steps(calls);

@@ -1397,6 +1397,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
     if (receipt) Object.assign(receipt, { ran }, error ? { error } : {});
+    schedulerRuntime.askedFor.delete(task.id);   // 收尾还在写盘时按下的:已经答过「正在跑」,没有人在等下一次
     return outcome;
   });
   return schedulerSaveCompletion(close, fireBase, receipt?.savePending && (async () => {
