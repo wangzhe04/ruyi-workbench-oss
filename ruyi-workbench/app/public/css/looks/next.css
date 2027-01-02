@@ -1323,6 +1323,11 @@
 :root[data-look="next"] .tool-pane .usage-bar-row { padding: 4px 0; }
 :root[data-look="next"] .tool-pane .usage-bar-name { font-weight: 400; }
 :root[data-look="next"] .tool-pane .usage-bar-svg { height: 3px; }
+/* Usage is no alarm: one quiet colour for every bar. The same number is not told twice (one engine: the services below say it), and one row has no bar. */
+:root[data-look="next"] .usage-panel .usage-bar-fill, :root[data-look="next"] .usage-panel .usage-trend-bar { fill: color-mix(in srgb, var(--muted) 45%, transparent); }
+:root[data-look="next"] .usage-panel .usage-trend-bar.peak { fill: color-mix(in srgb, var(--muted) 75%, transparent); }
+:root[data-look="next"] .usage-panel .usage-stat-sub { color: var(--muted); }
+:root[data-look="next"] .usage-panel .usage-group.is-one .usage-bar-svg, :root[data-look="next"] .usage-panel .usage-group.is-one[data-kind="engine"] { display: none; }
 :root[data-look="next"] .tool-pane .memory-project-info { padding-right: 96px; }
 /* What this thread is given comes first; the buttons of the library stand beside the name of its project, below that list. */
 :root[data-look="next"] #tab-memory > .memory-toolbox-head { position: relative; top: 0; z-index: 1; display: flex; justify-content: flex-end; height: 0; margin: 0 -8px 0 0; overflow: visible; }

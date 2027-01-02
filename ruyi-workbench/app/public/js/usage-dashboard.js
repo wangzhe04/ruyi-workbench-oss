@@ -5,6 +5,7 @@ import { api } from './net.js';
 import { $, el, fmtTokens, toast } from './util.js';
 import { threadShownTitle } from './thread-facts.js';
 import { getLocale, t } from './i18n.js';
+import { isNextLook } from './look.js';
 
 export function createUsageDashboardDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -123,7 +124,7 @@ function usageStat(label, value, sub) {
 }
 // 分组条：按 tokens 归一。sr-only 概述 + 逐条手绘 SVG 水平条。
 function usageGroup(title, list, kind) {
-  const wrap = el('div', 'usage-group');
+  const wrap = el('div', 'usage-group' + (list.length === 1 ? ' is-one' : '')); wrap.dataset.kind = kind;   // one row has nothing to be compared with: the new look shows no bar
   wrap.appendChild(el('div', 'usage-group-title', title));
   const rows = list.map(e => ({ e, tok: (Number(e.inTok) || 0) + (Number(e.outTok) || 0) }));
   const max = Math.max(1, ...rows.map(r => r.tok));
@@ -182,8 +183,10 @@ function usageTrend(byDay) {
   const max = Math.max(1, ...days.map(d => d.tok));
   const peak = days.reduce((a, b) => (b.tok > a.tok ? b : a), days[0] || { tok: 0, date: '' });
   wrap.appendChild(el('p', 'sr-only', t('usage.dailyTrend.summary', { count: days.length, tokens: t('usage.tokenCount', { count: fmtTokens(peak.tok) }), date: peak.date })));
-  wrap.appendChild(usageTrendSvg(days, max));
-  if (days.length) { const cap = el('div', 'usage-trend-cap'); cap.appendChild(el('span', '', days[0].date)); cap.appendChild(el('span', '', days[days.length - 1].date)); wrap.appendChild(cap); }
+  const one = days.length === 1 && isNextLook();   // a single day is a number, not a block
+  if (!one) wrap.appendChild(usageTrendSvg(days, max));
+  if (one) { const cap = el('div', 'usage-trend-cap'); cap.append(el('span', '', peak.date), el('span', '', t('usage.tokenCount', { count: fmtTokens(peak.tok) }))); wrap.appendChild(cap); }
+  else if (days.length) { const cap = el('div', 'usage-trend-cap'); cap.appendChild(el('span', '', days[0].date)); cap.appendChild(el('span', '', days[days.length - 1].date)); wrap.appendChild(cap); }
   return wrap;
 }
 function usageTrendSvg(days, max) {
