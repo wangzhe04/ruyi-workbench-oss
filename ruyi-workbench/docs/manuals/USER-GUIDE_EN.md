@@ -759,11 +759,11 @@ model with the file. A failed transcription never blocks the upload, and the ori
 
 Only in the new look, and off as shipped. Switch it on in Settings → All options → Speech recognition → "Talk to Ruyi".
 
-- **Hold the microphone and speak.** Letting go sends your words. The edge of the box says who gets them; click that name to change it.
+- **Hold the microphone and speak.** Letting go sends your words. The edge of the box says who gets them; click that name to change it. Speech recognition on this computer is used if there is one, otherwise the service you chose in Settings.
 - **Go on listening**: click the microphone and choose "Go on listening". Just speak. After half a second of silence the words turn pale, after a full second they are sent. Click the microphone again to stop listening.
-- **When to say its name**: with another program in front, or after two minutes without mouse or keyboard, say "如意" (Ruyi) first. If it is often misheard, choose a longer one under "Its name".
-- **What is said without the name** goes to your model, which looks whether it was meant for Ruyi. If you do not want that, choose "Is not taken".
-- **While it reads a result aloud**, it stops as soon as you speak. Say "stop" and it is silent and lets go of mouse and keyboard. The work goes on; to end the work, press Stop. "Read on" goes back to what was interrupted.
+- **When to say its name**: with another program in front, or after two minutes without mouse or keyboard, say "如意" (Ruyi) first; right after that you can go on without it. If it is often misheard, choose a longer one under "Its name".
+- **What is said without the name** goes to your model, with the names of your threads and what was last said there, to find out whom it was meant for. If it sounds meant for another thread, Ruyi names it and waits three seconds. If you do not want that, choose "Is not taken".
+- **While it reads a result aloud**, it stops as soon as you speak. Say "stop" and it is silent and lets go of mouse and keyboard until you click "Let it go on". Other work goes on; to end the work, press Stop. "Read on" goes back to what was interrupted.
 - **Saying "yes" or "delete it" allows nothing.** It takes you to the card, and you click. Saying "no" counts.
 - **Work you asked for aloud** asks once before it touches a window of yours.
 
