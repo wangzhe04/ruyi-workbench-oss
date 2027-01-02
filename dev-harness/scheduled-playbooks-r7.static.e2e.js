@@ -10,7 +10,7 @@ const flag = process.argv.find(value => value.startsWith('--baseline-root=')), b
 const repo = path.resolve(__dirname, '..'), root = flag ? path.resolve(flag.slice('--baseline-root='.length)) : repo;
 const read = name => fs.readFileSync(path.join(root, 'ruyi-workbench/app/src', name), 'utf8');
 const turn = functionBlock(read('10-context-governance.js'), 'runSessionTurn');
-const register = sliceBlock(turn, "  const driverRunId = makeId('drun');", "  let turnError = '';");
+const register = sliceBlock(turn, "  const driverRunId = makeId('drun');", "  let turnError = ''");
 // The record of the outcome is written by the shared end of a turn (10b).
 const finish = sliceBlock(turn, baseline ? '    const outcomeId = session.id;' : '    const turnStillOwned =', '    // 116-5a(§11.8.4)'), turnEnd = baseline ? '' : read('10b-turn-end.js');
 const guard = bracedBlock(turn, "    if (pinnedRoute?.engine === 'openai' && !provider)");
