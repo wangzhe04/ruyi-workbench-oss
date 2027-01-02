@@ -438,6 +438,16 @@ test('what does not go through the component, what is off, and a new start', asy
   assert.ok(await until(() => given().desktop === null && !given().windows.length && given().screen?.id === 'S' && given().asked[0] === 7), 'a new start takes back what nobody remembers');
 });
 
+for (const [locale, advice] of [
+  ['zh-CN', /告诉用户.*更新.*组件.*自行.*设置.*关闭/],
+  ['en-US', /tell the user.*update.*component.*themselves.*settings/i],
+]) test('old component explains the choices to the person via the model in ' + locale, async () => {
+  settings({ locale }); turn(); component(false);
+  const reply = await call(() => assert.fail('must not act'));
+  assert.equal(reply.held_back, 'old_component');
+  assert.match(reply.error, advice);
+});
+
 test('an older component does not know the rules: it does not act, instead of acting without asking', async () => {
   settings(); turn(); component(false);
   assert.equal((await call(() => assert.fail('never reaches the component'))).held_back, 'old_component');

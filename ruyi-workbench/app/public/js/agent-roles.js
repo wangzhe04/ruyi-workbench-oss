@@ -3,6 +3,7 @@ import { bindModelSelect, readServiceModel, agentModels, fillProviderSelect } fr
 
 // EC-D 第61波：Agent 角色设置领域（库加载、草稿编辑、保存与子代理偏好选择）。
 import { state } from './state.js';
+import { followPendingListing, settingsListOpen } from './boot-failure.js';
 import { api, apiErrorInfo } from './net.js';
 import { $, el, toast, chatProviders } from './util.js';
 import { t } from './i18n.js';
@@ -209,7 +210,7 @@ async function loadAgentRoles(opts) {
   }
   const cwd = currentWorkspace();
   try {
-    const data = await api(`/api/agent-roles?edit=1&cwd=${encodeURIComponent(cwd)}`); agentRoleLibraryData = data; agentRoleLoadedFor = data.projectRolesError ? null : cwd;
+    const data = await readRoleLibrary(cwd); agentRoleLoadedFor = data.projectRolesError ? null : cwd;
     const d = data.drivers || {}, omitted = d.claude?.omitted || [];
     $('agentRoleDriverStatus').textContent = `${t('role.driverStatus', {openai: 'OpenAI', claudeSynced: (d.claude?.synced || []).length, omitted: omitted.length || 0})}`;
     resetAgentRoleDraft();
@@ -218,6 +219,14 @@ async function loadAgentRoles(opts) {
     agentRoleLibraryData = null; agentRoleLoadedFor = null; agentRoleDraft = []; markRoleDirty(false); renderAgentRoleEditors();
     toast(t("toast.rolesLoadFail", { p1: apiErrText(e) }), 'err');
   }
+}
+async function readRoleLibrary(cwd) {
+  const read = () => api(`/api/agent-roles?edit=1&cwd=${encodeURIComponent(cwd)}`), data = await read();
+  agentRoleLibraryData = data;
+  const current = () => data === agentRoleLibraryData && cwd === currentWorkspace() && settingsListOpen(state, 'agents');
+  // Only the connector list is provisional. Never reload the role draft over an edit.
+  void followPendingListing(state, data, read, current, fresh => { data.mcpServers = fresh.mcpServers; delete data.desktopMcp; });
+  return data;
 }
 const sameFolder = (a, b) => [a, b].map(value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()).every((value, n, both) => value === both[0]);
 async function saveAgentRoles() {

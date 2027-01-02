@@ -561,7 +561,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
   if (!snapshot) return { severity: 'idle', label: '', action: '', parts: [], text: '', notices: [] };
 
   const phase = String(snapshot.phase || 'idle');
-  const label = translate(snapshot.writing ? 'turnActivity.phase.writing' : `turnActivity.phase.${phase}`);
+  let label = translate(snapshot.writing ? 'turnActivity.phase.writing' : `turnActivity.phase.${phase}`);
   const parts = [];
   let action = '';
   let severity = 'info';
@@ -586,7 +586,8 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
     const why = wait.why || {}, resource = String((wait.resources || [])[0] || '');
     if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate, tokens) };
     if (wait.holder) return { ...describeStepWait(wait.holder, translate), parts, notices: describeNotices(snapshot, translate, tokens) };
-    if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
+    if (resource === 'desktop:start') { severity = 'info'; label = ''; action = translate('turnActivity.waiting.desktopStart'); }
+    else if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
     else if (resource === 'steward:budget') action = why.axis !== 'turns_per_hour' || why.spent == null ? translate('turnActivity.waiting.budget')
       : translate('turnActivity.waiting.budgetTurns', { p1: why.spent, p2: why.limit });
     else if (programs.length) action = translate('turnActivity.waiting.turn', { p1: programs.join(listSeparator), p2: resourceHolderWords(wait.blockers, translate).join(listSeparator) || translate('turnActivity.holder.other') });

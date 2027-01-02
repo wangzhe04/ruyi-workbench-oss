@@ -2494,6 +2494,13 @@ function componentRuleTexts(offered, config) {
   }
   return out;
 }
+// Count what this turn can actually use after filtering. Never change the shared snapshot or another turn's prompt.
+function turnDesktopCaps(caps, bridged) {
+  if (bridged.desktopStarting) return { ...caps, desktopMcp: { ...caps?.desktopMcp, pending: true, present: false, toolCount: 0, starting: true } };
+  if (!caps?.desktopMcp?.pending) return caps;
+  const toolCount = bridged.tools.filter(t => bridged.route[t?.function?.name]?.serverId === 'ai-computer-control').length;
+  return { ...caps, desktopMcp: { ...caps.desktopMcp, present: toolCount > 0, toolCount } };
+}
 // 易变层:能力/桌面规程/搜索/风格/项目/技能/记忆/账本(每回合可能变化,自破 prefix cache)。
 // C1b 时移 user 侧;C1a 仍由 buildProviderSystemPrompt 包装进 system(行为零漂移)。
 // 108b: 末尾新增可选参数 playbookEntries(不动任何既有位置参数,旧调用点与快照夹具原样可用)。
@@ -2508,7 +2515,6 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // Reference material remains user data; authorization/state/memory never becomes a host rule.
   const cacheLayers = { rules: [], references: [], turn: [] };
   const add = (kind, ...values) => { lines.push(...values); cacheLayers[kind].push(...values); };
-  // [能力层]
   const netStr = caps && caps.network
     ? (caps.network.online === true ? '在线' : (caps.network.online === false ? '离线' : '联网状态未知'))
     : '联网状态未知';
@@ -2522,6 +2528,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const state = [getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr })];
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
+  if (caps?.desktopMcp?.starting) addState(getPromptPack(config?.locale).capability.desktopStarting);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
   for (const text of componentRuleTexts(offeredNames, config)) add('rules', text);
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {

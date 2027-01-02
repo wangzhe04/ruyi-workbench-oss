@@ -5684,6 +5684,7 @@
   "turnActivity.waiting.question": "有问题等你回答",
   "turnActivity.waiting.budget": "这一小时的回合数到了上限。在「设置 → 用量与限额」调高，马上继续",
   "turnActivity.waiting.budgetTurns": "这一小时全部线程已自动运行 {{p1}} 个回合，到了上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续",
+  "turnActivity.waiting.desktopStart": "正在启动桌面控制组件…",
   "turnActivity.waiting.slot": "同时在跑的线程到了上限，有一条跑完就轮到它。上限在「设置 → 用量与限额」",
   "turnActivity.waiting.resource": "等待资源：{{p1}}",
   "turnActivity.waiting.resourceBlocked": "等待资源：{{p1}}；被 {{p2}} 占着",

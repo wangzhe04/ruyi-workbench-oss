@@ -5684,6 +5684,7 @@
   "turnActivity.waiting.question": "a question needs your answer",
   "turnActivity.waiting.budget": "This hour's limit on turns is reached. Raise it in Settings → Usage & limits and it goes on at once",
   "turnActivity.waiting.budgetTurns": "Threads ran {{p1}} automatic turns this hour and reached the limit of {{p2}}. Raise it in Settings → Usage & limits to resume.",
+  "turnActivity.waiting.desktopStart": "Starting Ruyi Computer Control…",
   "turnActivity.waiting.slot": "As many threads as allowed are running, it goes on when one of them ends. The limit is in Settings → Usage & limits",
   "turnActivity.waiting.resource": "waiting for {{p1}}",
   "turnActivity.waiting.resourceBlocked": "waiting for {{p1}}; held by {{p2}}",

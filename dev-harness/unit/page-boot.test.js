@@ -49,6 +49,71 @@ test('the page asks again until the programs are found, one question at a time',
   await follow(); assert.equal(asked, 3, 'nothing is looked for: nothing is asked');
 });
 
+test('provisional lists survive a long desktop search and slow capabilities, then stop reading', async t => {
+  const { followPendingListing } = await load('boot-failure.js');
+  const delays = [], probing = { desktopMcp: { probing: true } }, ready = { skills: ['ready'] };
+  t.mock.method(globalThis, 'setTimeout', (go, ms) => { delays.push(ms); queueMicrotask(go); });
+  let asked = 0, taken = null;
+  const read = async () => {
+    asked++;
+    if (asked === 42) throw Error('busy');
+    return asked < 45 ? probing : asked < 50 ? { capabilitiesPending: true } : ready;
+  };
+  const follow = first => followPendingListing({}, first, read, () => true, fresh => { taken = fresh; });
+  await follow(ready);
+  assert.equal(delays.length, 0);
+  await follow(probing);
+  assert.equal(taken, ready);
+  assert.equal(asked, 50);
+  assert.equal(delays[0], 1500);
+  assert.ok(delays.at(-1) >= 5000);
+});
+
+test('a hidden page asks less and superseded lists never read or apply late answers', async t => {
+  const { followPendingListing } = await load('boot-failure.js');
+  const delays = [], first = { capabilitiesPending: true };
+  const previous = globalThis.document;
+  globalThis.document = { hidden: true };
+  t.after(() => { globalThis.document = previous; });
+  t.mock.method(globalThis, 'setTimeout', (go, ms) => { delays.push(ms); queueMicrotask(go); });
+  let asked = 0, current = true;
+  const follow = () => followPendingListing({}, first, async () => { asked++; current = false; return {}; }, () => current, () => assert.fail('stale'));
+  await follow(); await follow();
+  assert.equal(asked, 1);
+  assert.ok(delays[0] > 1500);
+  assert.equal(delays.length, 1);
+});
+
+test('one status search serves late lists and leaves settings alone', async t => {
+  const { followDesktopMcpProbe, followPendingListing } = await load('boot-failure.js');
+  const first = { desktopMcp: { probing: true } }, state = { status: { ...first, config: 'draft' } };
+  const delays = [], calls = [];
+  t.mock.method(globalThis, 'setTimeout', (go, ms) => { delays.push(ms); queueMicrotask(go); });
+  let asked = 0;
+  const follow = () => followDesktopMcpProbe(state, async () => ++asked < 47 ? first : { desktopMcp: { enabled: true }, config: 'old' }, () => calls.push('draw'));
+  const search = follow();
+  assert.equal(follow(), search);
+  await followPendingListing(state, first, async () => { calls.push('read'); return {}; }, () => true, () => calls.push('list'));
+  assert.deepEqual(calls, ['draw', 'read', 'list']);
+  assert.equal(state.status.config, 'draft');
+  assert.ok(delays.at(-1) > delays[0]);
+  assert.equal(state.desktopProbeFollow, null);
+  await follow();
+  assert.equal(asked, 47);
+});
+
+test('closing the page cancels the next desktop status check', async t => {
+  const { followDesktopMcpProbe } = await load('boot-failure.js');
+  const state = { status: { desktopMcp: { probing: true } } }, page = new EventTarget();
+  globalThis.addEventListener = page.addEventListener.bind(page);
+  globalThis.removeEventListener = page.removeEventListener.bind(page);
+  t.after(() => { delete globalThis.addEventListener; delete globalThis.removeEventListener; });
+  const search = followDesktopMcpProbe(state, () => assert.fail('closed'), () => assert.fail('closed'));
+  page.dispatchEvent(new Event('pagehide'));
+  await search;
+  assert.equal(state.desktopProbeFollow, null);
+});
+
 test('three states, not two', async () => {
   const { agentCliState } = await load('agent-cli-registry.js'), { describeHealthItem, summarizeHealth } = await load('health-i18n.js');
   assert.equal(agentCliState({}, { agentCliSearching: true }, 'claude'), 'searching');

@@ -415,6 +415,40 @@ test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；
   hint.remove(); button.remove(); list.remove();
 });
 
+test('the role editor refreshes the provisional server list without resetting a draft', async ctx => {
+  const { state } = await load('state.js'), { createAgentRolesDomain } = await load('agent-roles.js');
+  const nodes = ['agentRoleDriverStatus', 'agentRoleEditorList', 'agentRoleScopeHint', 'nativeClaudeRoleList'].map(id => document.mount('div', id));
+  const gate = deferred();
+  state.desktopProbeFollow = gate.promise;
+  ctx.after(() => { gate.resolve(); delete state.desktopProbeFollow; nodes.forEach(node => node.remove()); });
+  let asked = 0;
+  apiHandler = () => ++asked === 1 ? { ok: true, desktopMcp: { probing: true } } : { ok: true, mcpServers: [{ id: 'ai-computer-control' }] };
+  await createAgentRolesDomain().loadAgentRoles();
+  assert.equal(asked, 1);
+  nodes[1].textContent = 'draft';
+  gate.resolve(); await flush();
+  assert.equal(asked, 2);
+  assert.equal(nodes[1].textContent, 'draft');
+});
+
+test('a closed settings view leaves no role or connector reads behind', async ctx => {
+  const { state } = await load('state.js'), { createAgentRolesDomain } = await load('agent-roles.js');
+  const { createSettingsOperationsDomain } = await load('settings-operations.js');
+  const nodes = ['settingsModal', 'agentRoleDriverStatus', 'agentRoleEditorList', 'agentRoleScopeHint', 'nativeClaudeRoleList'].map(id => document.mount('div', id));
+  const gate = deferred(), tab = state._settingsTab;
+  state.desktopProbeFollow = gate.promise;
+  ctx.after(() => { gate.resolve(); delete state.desktopProbeFollow; state._settingsTab = tab; nodes.forEach(node => node.remove()); });
+  let asked = 0;
+  apiHandler = () => { asked++; return { ok: true, desktopMcp: { probing: asked <= 2 } }; };
+  state._settingsTab = 'agents';
+  await createAgentRolesDomain().loadAgentRoles();
+  state._settingsTab = 'integrations';
+  await createSettingsOperationsDomain().refreshMcpOps(false);
+  nodes[0].classList.add('hidden');
+  gate.resolve(); await flush();
+  assert.equal(asked, 2);
+});
+
 test('the connector list and skills follow desktop discovery without a second status loop', async ctx => {
   const { state } = await load('state.js'), { t } = await load('i18n.js');
   const { createSettingsOperationsDomain } = await load('settings-operations.js');

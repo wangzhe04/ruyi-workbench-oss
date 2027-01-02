@@ -28,7 +28,7 @@ import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONB
 import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
 import { claudeCodeHidden, paintClaudeCodeStatus, showClaudeLeftBehind } from './claude-code-use.js';
 import { answererOf, modelStateOf, settingsChoose, unroutedRoute } from './model-choice.js'; import { fillNewThreadEngine } from './model-new-task.js';
-import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
+import { createAgentCliFollow, followDesktopMcpProbe } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { effortField } from './effort-field.js'; import { createServiceLines, forgetService, openService, showService } from './service-lines.js'; import { nameNewService } from './service-names.js';
@@ -320,34 +320,8 @@ export function createProviderSettingsDomain({
 } = {}) {
   // app.js 装载时就到这里，语言文件要到 boot() 才读：还没有的文字先空着（i18n 的 setLocale 按 data-i18n 补上），不向 t() 要。
   if (typeof document !== 'undefined' && typeof document.querySelector === 'function') mountSettingsForms({ t: key => (hasTranslation(key) ? t(key) : '') });
-// 128f-③(48 号文 §2-c):服务端在桌面组件的 Python 探测还在飞时不再让 /api/status 等它,而是回 desktopMcp.probing。
-// 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
-// desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
 const { settingsUnread, settingsRead, builtOnNothing, ...gate } = createSettingsGate({ state, saved: () => configWriteSeq > 0, read: () => readStatus(), fill: () => fillSettings() });
 const followAgentCliSearch = createAgentCliFollow({ api, state, take: fresh => { if (keepCliSearch(state, fresh, configWritesInFlight)) { updateEngineDependentUI(); announceConfigChanged('status'); renderStatusLine(); renderDoctor(); } } });   // updateEngineDependentUI: also the empty state and the head of the thread
-const DESKTOP_PROBE_FOLLOW_MS = 1500;
-const DESKTOP_PROBE_FOLLOW_TRIES = 40;
-function followDesktopMcpProbe() {
-  if (state.desktopProbeFollow || !state.status?.desktopMcp?.probing) return;
-  state.desktopProbeFollow = (async () => {
-    try {
-      for (let i = 0; i < DESKTOP_PROBE_FOLLOW_TRIES; i++) {
-        await new Promise(resolve => setTimeout(resolve, DESKTOP_PROBE_FOLLOW_MS));
-        if (!(state.status && state.status.desktopMcp && state.status.desktopMcp.probing)) return; // 别处已刷到结果
-        let fresh = null;
-        try { fresh = await api('/api/status'); } catch { continue; }
-        if (!fresh || !fresh.desktopMcp || fresh.desktopMcp.probing) continue;
-        if (!state.status) return;
-        state.status.desktopMcp = fresh.desktopMcp;
-        state.status.health = fresh.health;
-        state.status.mcpConfigPath = fresh.mcpConfigPath;
-        renderDesktopMcpStatus();
-        renderDoctor();
-        return;
-      }
-    } finally { state.desktopProbeFollow = null; }
-  })();
-}
 // W6：设置页改成「改了就存」之后，一发慢的 GET /api/status（体检页、导入 MCP 之后都会拉）若在几次即存【之后】才回来，
 // 会把 state.config 换回发请求那一刻的旧快照 —— 下一次即存的补丁（主模型写 providers[].model、管家两档合并
 // stewardThreadModels、工作区清单）就从这份旧值上构造，等于把刚存的改动又写回去（真浏览器件 settings-ia 抓到过）。
@@ -395,13 +369,13 @@ async function readStatus(settingsOnly = false) {
   if (settingsOnly) return; // A settings write does not require another provider probe.
   refreshModels(); // background: enrich the model list from the proxy without blocking status
   fetchCapabilities(false); // v0.8-S6: refresh the capability badge (cached; one-shot on status refresh)
-  followDesktopMcpProbe(); followAgentCliSearch(); // 128f-③: 桌面组件还在探测时有界跟进,拿到结果只重画那两处;命令行程序同理
+  followDesktopMcpProbe(state, api, () => { renderDesktopMcpStatus(); renderDoctor(); }); followAgentCliSearch();
   try { announceNewToolboxComponents(); } catch (error) { console.warn('[toolbox] announce failed', error); }
   followToolboxStartup(); // toolbox 组件还在起时有界跟进:起好之后语音识别会被自动配上,页面得知道
 }
 // 开箱即用的最后一步在页面这头:桌面壳一见服务就绪就加载页面,而 toolbox 组件(本地语音识别之类)这时多半还在起 ——
 // 服务端要等它健康了才把它配成语音识别端点。不跟进的话,用户看到的是一枚「待开启」的灰麦克风,要刷新页面才变亮。
-// 与 followDesktopMcpProbe 同模具:有界(每 1.5 s 一发、至多 30 s、同一时刻只一条),等到没有组件处在 starting／idle 就
+// 有界(每 1.5 s 一发、至多 30 s、同一时刻只一条),等到没有组件处在 starting／idle 就
 // 整份 refreshStatus 一次(config 变了,麦克风、设置页、提示都靠那一趟);自己不改任何状态。
 let toolboxFollow = null;
 const toolboxSettling = status => ((status && status.toolbox && status.toolbox.components) || []).some(c => c.enabled !== false && (c.state === 'starting' || c.state === 'idle'));

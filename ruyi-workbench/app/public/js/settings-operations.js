@@ -7,7 +7,7 @@
 // 由组合根注入，避免反向依赖 app.js。
 import { $, el, toast } from './util.js';
 import { state } from './state.js';
-import { followPendingListing } from './boot-failure.js';
+import { followPendingListing, settingsListOpen } from './boot-failure.js';
 import { api, apiErrorInfo, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
@@ -78,7 +78,7 @@ async function readConnectors(probe, current, show) {
   const result = await api(url + (probe ? '?probe=1' : ''));
   if (!current()) return;
   show(result);
-  void followPendingListing(state, result, () => api(url), current, show);
+  void followPendingListing(state, result, () => api(url), () => current() && settingsListOpen(state, 'integrations'), show);
 }
 
 export function createSettingsOperationsDomain({

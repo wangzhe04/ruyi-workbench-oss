@@ -143,7 +143,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
   return { allowRound, allowRequest, markToolProgress, budgetNotice };
 }
 
-function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, signal, onEvent }) {
+function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, signal, onEvent, onToolWait = onEvent }) {
   // 116f(27 号文 §3.5/§11.3):管家会话的三处分叉 —— 工具面只给 steward pack、不采集桥接工具、
   // 不走按需装载。判定读【原始】 session.kind(sessionKind() 会把 steward 归一成 quick_ask,不能用)。
   const isStewardTurn = session.kind === 'steward';
@@ -175,7 +175,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
     const resourceUsage = startThreadResourceUsage(session, message);
     const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
-    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal }));
+    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal, onEvent: onToolWait }));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
     const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
@@ -185,13 +185,10 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
   function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {
     // 与原生工具共用会话级桌面覆盖。缓存目录不能原地改，保留完整路由才能对强行调用已禁用工具的请求回 tool-disabled。
     const sessionDesktopOverride = sessionDesktopToolsOf(session);
-    bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride), route: bridged.route };
-    // 能力快照确认缺少桌面组件时，等 60 秒快照更新再补工具，以免和提示里的数量冲突。pending 仅表示仍在启动，
-    // 此时按本回合已就绪的 ACC 工具重算，避免把组件冻结成不可用。两种情况都保留路由。
-    if (caps && caps.desktopMcp && caps.desktopMcp.pending === true) {
-      const accTools = bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId === 'ai-computer-control').length;
-      caps = { ...caps, desktopMcp: { ...caps.desktopMcp, present: accTools > 0, toolCount: accTools } };
-    } else if (caps && caps.desktopMcp && caps.desktopMcp.present === false) {
+    bridged = { ...bridged, tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride) };
+    caps = turnDesktopCaps(caps, bridged);
+    // A settled absence still holds until the session snapshot refreshes.
+    if (caps?.desktopMcp?.present === false && !caps.desktopMcp.pending) {
       bridged = { tools: bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId !== 'ai-computer-control'), route: bridged.route };
     }
     const allTools = ownTools.concat(bridged.tools);   // catalog is collected once, schemas are injected lazily

@@ -3589,13 +3589,44 @@ function bridgedToolsSince(before, entries, config) {
 // this long for each program, whatever comes of it. Later starts need no waiting: the kept list is there, and the first call waits for the component.
 const BRIDGED_FIRST_START_WAIT_MS = Number(process.env.WCW_BRIDGED_FIRST_START_WAIT_MS) || 5000;   // env 仅为测试缝
 const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody waits for this program any more
-// only: the connectors that the thread uses, when it does not use all. signal: Stop ends this longer wait.
-async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
-  if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
-  const needsDesktop = Array.isArray(only) && only.includes('ai-computer-control');
-  if (needsDesktop) await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
-  if (signal?.aborted) return { tools: [], route: {} };
-  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
+// A cold desktop start can take 15 s. Search has its own budget. Stop detaches only this turn from the shared start.
+const DESKTOP_TURN_START_MS = Number(process.env.WCW_DESKTOP_TURN_START_MS) || 15000;
+async function collectBridgedToolsForTurn(config, options = {}) {
+  const { only, signal } = options;
+  if (!config || config.bridgeExternalToolsToProvider === false || signal?.aborted) return { tools: [], route: {} };
+  if (Array.isArray(only) && only.includes('ai-computer-control')) return desktopTurnCatalog(config, options);
+  return turnToolScan(config, resolveExternalMcpServersForTurn(config), false, only, signal);
+}
+async function desktopTurnCatalog(config, { only, namedRole, signal, onEvent, subagentId }) {
+  let cancel, shown = false;
+  const show = state => {
+    shown = true;
+    try { onEvent?.({ type: 'agent_resource', state, waitId: 'desktop:start:' + (subagentId || 'turn'), subagentId, resources: ['desktop:start'] }); } catch { /* page closed */ }
+  };
+  try {
+    if (desktopMcpDetectionPending(config)) show('waiting');
+    await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
+    if (signal?.aborted) return { tools: [], route: {} };
+    const entries = resolveExternalMcpServersForTurn(config);
+    const scan = namedRole ? collectBridgedTools(config, false, entries) : turnToolScan(config, entries, true, only, signal);
+    const entry = entries.find(e => e.id === 'ai-computer-control');
+    const pending = entry && mcpClientPending.get(entry.id);
+    const waits = [scan];
+    if (pending) {
+      if (!shown) show('waiting');
+      const limit = new Promise(resolve => { cancel = AwakeTime.after(DESKTOP_TURN_START_MS, resolve); });
+      waits.push(Promise.race([pending, limit]));
+    }
+    await waitForTurnTools(waits, signal);
+    if (signal?.aborted) return { tools: [], route: {} };
+    const catalog = await scan;
+    if (!entry || Object.values(catalog.route).some(r => r.serverId === entry.id)) return catalog;
+    if (pending && pending === mcpClientPending.get(entry.id)) return { ...catalog, desktopStarting: true };
+    return bridgedToolsSince(catalog, entries, config);
+  } finally { cancel?.(); if (shown) show('released'); }
+}
+async function turnToolScan(config, entries, needsDesktop, only, signal) {
+  const catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
   for (const entry of entries) {
     if (!entry._toolbox || !mcpClientPending.has(entry.id) || Array.isArray(only) && !only.includes(entry.id)) continue;
     const key = keptToolsKey(entry);
@@ -3700,7 +3731,7 @@ function sessionBridgedCatalog(bridged, session) {
   if (!Array.isArray(session?.mcpServers)) return bridged;
   const allowed = new Set(session.mcpServers);
   const route = Object.fromEntries(Object.entries(bridged.route).filter(([, target]) => allowed.has(target.serverId)));
-  return { route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
+  return { ...bridged, route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
 }
 
 // 只读同一配置下已连接的工具，不为盘点发 tools/list。外部描述只许拿来排序，不进给模型的结果。

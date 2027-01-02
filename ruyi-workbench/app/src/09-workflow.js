@@ -2273,7 +2273,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
 
-  const { prep, native, initialCaps, enabledSkillEntries, agentRoles } = await TurnParts.prepareAttemptTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, signal: ctrl?.signal, onEvent: projectDir ? onEvent : () => {} });
+  const { prep, native, initialCaps, enabledSkillEntries, agentRoles } = await TurnParts.prepareAttemptTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, signal: ctrl?.signal, onEvent: projectDir ? onEvent : () => {}, onToolWait: onEvent });
   const { isStewardTurn, planMode, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, caps, skillSelectionKey, skillSelectionAtLoad } = prep.complete(native);
   const { toolLoading, initialTools, freezeRoute, routeScope, replayFields, routeCalls, settleTools, syncSessionToolSchemaNames, routeChange } = schemas;
   const bridgedRoute = bridged.route;

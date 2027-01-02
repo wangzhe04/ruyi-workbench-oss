@@ -32376,13 +32376,44 @@ function bridgedToolsSince(before, entries, config) {
 // this long for each program, whatever comes of it. Later starts need no waiting: the kept list is there, and the first call waits for the component.
 const BRIDGED_FIRST_START_WAIT_MS = Number(process.env.WCW_BRIDGED_FIRST_START_WAIT_MS) || 5000;   // env 仅为测试缝
 const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody waits for this program any more
-// only: the connectors that the thread uses, when it does not use all. signal: Stop ends this longer wait.
-async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
-  if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
-  const needsDesktop = Array.isArray(only) && only.includes('ai-computer-control');
-  if (needsDesktop) await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
-  if (signal?.aborted) return { tools: [], route: {} };
-  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
+// A cold desktop start can take 15 s. Search has its own budget. Stop detaches only this turn from the shared start.
+const DESKTOP_TURN_START_MS = Number(process.env.WCW_DESKTOP_TURN_START_MS) || 15000;
+async function collectBridgedToolsForTurn(config, options = {}) {
+  const { only, signal } = options;
+  if (!config || config.bridgeExternalToolsToProvider === false || signal?.aborted) return { tools: [], route: {} };
+  if (Array.isArray(only) && only.includes('ai-computer-control')) return desktopTurnCatalog(config, options);
+  return turnToolScan(config, resolveExternalMcpServersForTurn(config), false, only, signal);
+}
+async function desktopTurnCatalog(config, { only, namedRole, signal, onEvent, subagentId }) {
+  let cancel, shown = false;
+  const show = state => {
+    shown = true;
+    try { onEvent?.({ type: 'agent_resource', state, waitId: 'desktop:start:' + (subagentId || 'turn'), subagentId, resources: ['desktop:start'] }); } catch { /* page closed */ }
+  };
+  try {
+    if (desktopMcpDetectionPending(config)) show('waiting');
+    await waitForTurnTools([awaitDesktopMcpKnown(config)], signal);
+    if (signal?.aborted) return { tools: [], route: {} };
+    const entries = resolveExternalMcpServersForTurn(config);
+    const scan = namedRole ? collectBridgedTools(config, false, entries) : turnToolScan(config, entries, true, only, signal);
+    const entry = entries.find(e => e.id === 'ai-computer-control');
+    const pending = entry && mcpClientPending.get(entry.id);
+    const waits = [scan];
+    if (pending) {
+      if (!shown) show('waiting');
+      const limit = new Promise(resolve => { cancel = AwakeTime.after(DESKTOP_TURN_START_MS, resolve); });
+      waits.push(Promise.race([pending, limit]));
+    }
+    await waitForTurnTools(waits, signal);
+    if (signal?.aborted) return { tools: [], route: {} };
+    const catalog = await scan;
+    if (!entry || Object.values(catalog.route).some(r => r.serverId === entry.id)) return catalog;
+    if (pending && pending === mcpClientPending.get(entry.id)) return { ...catalog, desktopStarting: true };
+    return bridgedToolsSince(catalog, entries, config);
+  } finally { cancel?.(); if (shown) show('released'); }
+}
+async function turnToolScan(config, entries, needsDesktop, only, signal) {
+  const catalog = await bridgedToolsForTurn(config, entries, needsDesktop), waits = [];
   for (const entry of entries) {
     if (!entry._toolbox || !mcpClientPending.has(entry.id) || Array.isArray(only) && !only.includes(entry.id)) continue;
     const key = keptToolsKey(entry);
@@ -32487,7 +32518,7 @@ function sessionBridgedCatalog(bridged, session) {
   if (!Array.isArray(session?.mcpServers)) return bridged;
   const allowed = new Set(session.mcpServers);
   const route = Object.fromEntries(Object.entries(bridged.route).filter(([, target]) => allowed.has(target.serverId)));
-  return { route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
+  return { ...bridged, route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
 }
 
 // 只读同一配置下已连接的工具，不为盘点发 tools/list。外部描述只许拿来排序，不进给模型的结果。
@@ -55394,6 +55425,13 @@ function componentRuleTexts(offered, config) {
   }
   return out;
 }
+// Count what this turn can actually use after filtering. Never change the shared snapshot or another turn's prompt.
+function turnDesktopCaps(caps, bridged) {
+  if (bridged.desktopStarting) return { ...caps, desktopMcp: { ...caps?.desktopMcp, pending: true, present: false, toolCount: 0, starting: true } };
+  if (!caps?.desktopMcp?.pending) return caps;
+  const toolCount = bridged.tools.filter(t => bridged.route[t?.function?.name]?.serverId === 'ai-computer-control').length;
+  return { ...caps, desktopMcp: { ...caps.desktopMcp, present: toolCount > 0, toolCount } };
+}
 // 易变层:能力/桌面规程/搜索/风格/项目/技能/记忆/账本(每回合可能变化,自破 prefix cache)。
 // C1b 时移 user 侧;C1a 仍由 buildProviderSystemPrompt 包装进 system(行为零漂移)。
 // 108b: 末尾新增可选参数 playbookEntries(不动任何既有位置参数,旧调用点与快照夹具原样可用)。
@@ -55408,7 +55446,6 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // Reference material remains user data; authorization/state/memory never becomes a host rule.
   const cacheLayers = { rules: [], references: [], turn: [] };
   const add = (kind, ...values) => { lines.push(...values); cacheLayers[kind].push(...values); };
-  // [能力层]
   const netStr = caps && caps.network
     ? (caps.network.online === true ? '在线' : (caps.network.online === false ? '离线' : '联网状态未知'))
     : '联网状态未知';
@@ -55422,6 +55459,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const state = [getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr })];
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
+  if (caps?.desktopMcp?.starting) addState(getPromptPack(config?.locale).capability.desktopStarting);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
   for (const text of componentRuleTexts(offeredNames, config)) add('rules', text);
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
@@ -55847,6 +55885,7 @@ const PROMPT_ZH = {
 
   // [能力层] - !identityOnly
   capability: {
+    desktopStarting: '桌面控制组件还在启动，稍后可以再试。',
     motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。独立动作集加 query=actions，连续镜头和对白用 query=sequence 及 brief.phases。动作说不清的阶段写英文 prompt。返回的说明已完整，不要读程序源码。只把用户说过的数值、步数、接触和障碍设为硬条件，其余看报告，不自造阈值。要 N 版就用一个 brief 加 samples:N，想逐版看再加 showAll:true，不拆成多个 brief。shortlist 只供审片。单动作使用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs 和约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。首轮后展示预览，如实说明未达标项和带 targets_unmet 等标记的漏项，由用户选，不自行反复重做。硬约束失败或证据缺失不能放行，预算耗尽就停。ready 仍需看预览和目标角色回读，导入另需授权。验收时，数值通过不等于认可，表演好看不能掩盖功能错误，不磨平真实的发力和急停，修一处不伤好处，不因出了新版就替换已认可的版本。',
     motionPlan: '带道具、家具、车辆、对手，要换支撑，或有强重音的动作，生成前先列出全部关键姿态，尤其是中间的，只有首尾做不出能用的动画。先调用 motion_guide {"actions":["动作简述"]}，它返回可改的配方和全部配方的索引，挑合适的按场景改好。配方带 example 时，用 motion_guide {"example":"该名称"} 取整份 motion_keyframe 请求来改。再调用 motion_plan，按 gaps 补到 ready，用 motion_guide 读 read 点名的主题，用一张短表给用户看姿态（帧、姿态、支撑、手）。然后按 method 做：text 走 brief。keys 或 hybrid 先用 motion_keyframe 摆姿态并逐个看预览。看不到预览时，把 result.keys.body 逐行对照想要的动作，并给出 obstacles。warnings 提示横着走（walks sideways）或节奏太均匀（rhythm may be too even，见 result.keys.rhythm）时，即使 passed 为 true 也要修改。动作要碰物件时，把工程的 characterScale（见 motion_editor_inspect 或导入结果）传给 motion_keyframe。然后把返回的 fewerPins（没有就用 pins）和 segments 交给 kimodo_generate。没有 motion_keyframe 时，用 brief.phases 给每段写 prompt。场景里有物件时，把角色放到导入结果的 placement 处，没有这一项就留在原点。一句话说得清的简单动作不用这一步。',
     motionAssets: '现成的动画文件或 UE 动画序列先读，不要重新生成：hyperlink action=capabilities 加 query=assets，再读 motion_guide topics=["assets"]。用 motion_asset_inspect 看清有哪些动作、帧率和骨架，多个动作时让用户选，再用 motion_asset_import 导入。已授权的 UE 序列先用 motion_asset_ue 采样。不在工具表里的用 tool_open 按名打开。写回工程另需授权。',
@@ -56278,6 +56317,7 @@ const PROMPT_EN = {
   noTools: 'Currently in a no-tool, pure-conversation mode; if asked to read/write files, reason from content the user pasted, or give exact steps.',
 
   capability: {
+    desktopStarting: 'Desktop control is still starting, so try again in a moment.',
     motionBrief: 'For motion work use hyperlink action=capabilities. Add query=actions for independent sets or query=sequence for timed takes and dialogue with brief.phases. Give a phase an English prompt when no activity fits. The returned docs are complete, do not read source code. Only numbers, counts, contacts and clearance the user stated become hard checks, report the rest. N versions means one brief with samples:N, plus showAll:true to see each one. A shortlist needs review. Single clips use action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs and constraints as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. After the first round show the previews, state what was missed, including marks like targets_unmet, and let the user choose. Do not keep regenerating. Never waive failed or unknown hard checks, and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately. Passing numbers are not approval, a good performance must not hide a functional error, keep real force and abrupt stops, do not damage healthy parts while fixing one, and do not replace an approved version just because something newer exists.',
     motionPlan: 'For an action with objects, furniture, vehicles, partners, changing supports or a strong accent, list every key pose before generating, above all the ones in between. A first and a last pose alone give no usable animation. First call motion_guide {"actions":["the action in a few words"]}. It returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method. text: use the brief. keys or hybrid: pose it with motion_keyframe, look at the preview of each pose, then give the returned fewerPins (pins if there is none) and segments to kimodo_generate. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Without motion_keyframe give each stretch its own prompt in brief.phases. When the scene has objects, put the actor at the placement of the import result, or leave it at the origin if there is none. A plain action that fits one sentence skips this.',
     motionAssets: 'Read an existing animation file or UE sequence instead of generating it again: hyperlink action=capabilities with query=assets, then motion_guide topics=["assets"]. See the actions, frame rate and skeleton with motion_asset_inspect, let the user choose when there are several, then use motion_asset_import. Sample a granted UE sequence with motion_asset_ue first. Open tools that are not in your list by name with tool_open. Writing back to a project needs separate authorization.',
@@ -75598,6 +75638,15 @@ function accumulateSubAgentUsage(subUsage, u, partialOutput) {
   subUsage.estimated ||= cut;
 }
 
+function roleToolCatalog(config, session, role, signal, onEvent, subagentId) {
+  const servers = role?.mcpServers, tools = role?.openaiTools || [];
+  const desktop = servers?.length ? servers.includes(DESKTOP_MCP_SERVER_ID)
+    : tools.some(name => name === DESKTOP_MCP_SERVER_ID + ':*' || isDesktopComponentTool(name) || ACC_DESKTOP_TOOL_NAMES.has(name));
+  if (desktop && (!Array.isArray(session.mcpServers) || session.mcpServers.includes(DESKTOP_MCP_SERVER_ID))) {
+    return collectBridgedToolsForTurn(config, { only: [DESKTOP_MCP_SERVER_ID], namedRole: true, signal, onEvent, subagentId });
+  }
+  return servers?.length || tools.some(name => name !== '*') ? collectBridgedTools(config) : collectBridgedToolsForTurn(config);
+}
 async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace, stepMemory }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
@@ -75643,8 +75692,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const iterations = createToolIterationTracker(budgetPolicy);
 
   // Tool set: same capability gating as the parent, filtered to the requested tier, WITHOUT the agent tools (禁嵌套).
-  // A helper begins as a turn does (06, 04): it does not stand still while the desktop component of the computer is looked for or starts.
-  const caps = await capabilitiesForTurn(config).catch(() => null);
+  // A helper waits for desktop control only when its role names it.
+  let caps = await capabilitiesForTurn(config).catch(() => null);
   // 团队模式 v2 (A1/B1): propose_task/send_to_agent 仅在工作流子回合(闭包已注入)时注册。propose_task 还要池策略
   // 非 off(runAgentWorkflow 在策略 off 时不传 proposeTask 闭包)。
   const proposeTaskEnabled = typeof proposeTask === 'function';
@@ -75659,11 +75708,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 一刀切不挂桥接面,read 级研究/审查类子代理连 ACC 的只读族(截图/OCR/查找/检查)都拿不到。现按 bridgedToolTier
   // (含 config.bridgedToolTiers 用户覆盖)过滤:read 只带桥接 read 级,edit 加 edit 级,exec 全量(行为不变)。
   let bridged = { tools: [], route: {} };
-  // A role that names servers or single tools waits until they are there: without them it could not do its work.
-  try { bridged = sessionBridgedCatalog(await (role?.mcpServers?.length || role?.openaiTools?.some(name => name !== '*') ? collectBridgedTools(config) : collectBridgedToolsForTurn(config)), parentSession); } catch { bridged = { tools: [], route: {} }; }
+  try { bridged = sessionBridgedCatalog(await roleToolCatalog(config, parentSession, role, ctrl?.signal, onEvent, subagentId), parentSession); } catch { /* native tools only */ }
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
-  bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
+  bridged = { ...bridged, tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null) };
   const refusedTools = [];
   if (tier !== 'exec') {
     const rank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
@@ -75690,6 +75738,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     bridged.tools = bridged.tools.filter(t => { const r = bridged.route[t.function && t.function.name]; return r && allowedServers.has(r.serverId); });
   }
   bridged.tools = bridged.tools.filter(t => allows(t.function && t.function.name, bridged.route[t.function && t.function.name]));
+  caps = turnDesktopCaps(caps, bridged);
   const bridgedRoute = bridged.route;
   // A component whose status tool this helper may not use cannot be waited for on its behalf.
   const asksAbout = new Set(bridged.tools.map(t => bridgedRoute[t.function?.name]).filter(route => route && RuyiHyperLink.statusToolOf(route.serverId) === route.toolName).map(route => route.serverId));
@@ -81262,7 +81311,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
 
-  const { prep, native, initialCaps, enabledSkillEntries, agentRoles } = await TurnParts.prepareAttemptTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, signal: ctrl?.signal, onEvent: projectDir ? onEvent : () => {} });
+  const { prep, native, initialCaps, enabledSkillEntries, agentRoles } = await TurnParts.prepareAttemptTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, signal: ctrl?.signal, onEvent: projectDir ? onEvent : () => {}, onToolWait: onEvent });
   const { isStewardTurn, planMode, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, caps, skillSelectionKey, skillSelectionAtLoad } = prep.complete(native);
   const { toolLoading, initialTools, freezeRoute, routeScope, replayFields, routeCalls, settleTools, syncSessionToolSchemaNames, routeChange } = schemas;
   const bridgedRoute = bridged.route;
@@ -107544,7 +107593,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
   return { allowRound, allowRequest, markToolProgress, budgetNotice };
 }
 
-function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, signal, onEvent }) {
+function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, signal, onEvent, onToolWait = onEvent }) {
   // 116f(27 号文 §3.5/§11.3):管家会话的三处分叉 —— 工具面只给 steward pack、不采集桥接工具、
   // 不走按需装载。判定读【原始】 session.kind(sessionKind() 会把 steward 归一成 quick_ask,不能用)。
   const isStewardTurn = session.kind === 'steward';
@@ -107576,7 +107625,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
     const resourceUsage = startThreadResourceUsage(session, message);
     const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
-    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal }));
+    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal, onEvent: onToolWait }));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
     const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
@@ -107586,13 +107635,10 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
   function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {
     // 与原生工具共用会话级桌面覆盖。缓存目录不能原地改，保留完整路由才能对强行调用已禁用工具的请求回 tool-disabled。
     const sessionDesktopOverride = sessionDesktopToolsOf(session);
-    bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride), route: bridged.route };
-    // 能力快照确认缺少桌面组件时，等 60 秒快照更新再补工具，以免和提示里的数量冲突。pending 仅表示仍在启动，
-    // 此时按本回合已就绪的 ACC 工具重算，避免把组件冻结成不可用。两种情况都保留路由。
-    if (caps && caps.desktopMcp && caps.desktopMcp.pending === true) {
-      const accTools = bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId === 'ai-computer-control').length;
-      caps = { ...caps, desktopMcp: { ...caps.desktopMcp, present: accTools > 0, toolCount: accTools } };
-    } else if (caps && caps.desktopMcp && caps.desktopMcp.present === false) {
+    bridged = { ...bridged, tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride) };
+    caps = turnDesktopCaps(caps, bridged);
+    // A settled absence still holds until the session snapshot refreshes.
+    if (caps?.desktopMcp?.present === false && !caps.desktopMcp.pending) {
       bridged = { tools: bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId !== 'ai-computer-control'), route: bridged.route };
     }
     const allTools = ownTools.concat(bridged.tools);   // catalog is collected once, schemas are injected lazily
@@ -138959,8 +139005,8 @@ const DesktopHands = (() => {
     if (!strict()) return null;
     const entry = desktopEntry(config, id);
     if (!confirmed(entry, client)) return { ok: false, held_back: 'old_component', error: lastGoodConfig?.locale === 'en-US'
-      ? 'Desktop control has not confirmed it can follow your settings. No action was taken.'
-      : '还不能确认桌面控制能按你的设置操作，这一步没有执行。' };
+      ? 'No action was taken because desktop control could not confirm the sharing rule. Tell the user they can update the component or turn off the rule themselves in Settings.'
+      : '还不能确认桌面控制能遵守共享规则，这一步没有执行。请告诉用户，可以更新组件，或自行在设置里关闭这条规则。' };
     const row = read(choiceFile()), want = chosen(lastGoodConfig);
     return !row || !want.by || ['sharing', 'presenting', 'by', 'by_since'].some(key => row[key] !== want[key]) ? missingRules() : null;
   }

@@ -57,6 +57,7 @@ const ok = (condition, label) => {
     })()`);   // 默认 800 拍 ≈ 35 s:测试口 5 s ＋ 本机真探 Python 候选约 10 s
     if (!done) console.log('D4-DIAG ' + JSON.stringify(await fx.evaluate('(window.state && window.state.status && window.state.status.desktopMcp) || null')));
     ok(Boolean(done), `D4 探测完之后那一行自己更新(实「${done && done.line}」),state.status.desktopMcp 不再 probing`);
+    ok(await fx.evaluate('!window.state.desktopProbeFollow'), 'D4b 桌面探测结束后停止跟进');
     const kept = await fx.evaluate(`document.getElementById('cfgSearchBaseUrl').value`);
     ok(kept === TYPED, `D5 用户改到一半的输入框原封不动 —— 跟进只补那两处、没有整页回填(实「${kept}」)`);
   } catch (error) {

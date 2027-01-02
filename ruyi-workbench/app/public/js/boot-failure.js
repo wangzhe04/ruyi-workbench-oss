@@ -20,7 +20,7 @@
 //   ⑤ 点「重试」后状态行原样写着「已尝试 {n} 次」（单花括号不插值、也没传参）。
 // boot-failure-kind.browser 在管家视角里用 CDP Fetch 造几种失败逐条钉住。
 import { beginClipboardWrite } from './disclosure-source.js';
-import { el, setStatus, toast } from './util.js';
+import { $, el, setStatus, toast } from './util.js';
 import { apiErrorInfo } from './net.js';
 import { t } from './i18n.js';
 
@@ -79,20 +79,54 @@ export function createAgentCliFollow({ api, state, take, pause = 1500, tries = 4
   };
 }
 
-// Reuse the status follow-up when it is running. The component can be found before
-// its tools are ready, so a skill list may still need another reading afterwards.
+// After the first minute, check less often. A hidden page always takes the slowest pace.
+function desktopFollowDelay(attempt) {
+  const page = globalThis.document;
+  return page?.hidden || page?.visibilityState === 'hidden' ? 30000 : attempt < 40 ? 1500 : 10000;
+}
+
+// Only replace the fields owned by the search. A settings draft may have changed since it began.
+export function followDesktopMcpProbe(state, api, redraw) {
+  const searching = () => !!state.status?.desktopMcp?.probing;
+  if (state.desktopProbeFollow || !searching()) return state.desktopProbeFollow;
+  const read = async () => {
+    const fresh = await api('/api/status');
+    return fresh?.desktopMcp ? fresh : null;
+  };
+  state.desktopProbeFollow = followPendingListing(state, state.status, read, searching, fresh => {
+    const { desktopMcp, health, mcpConfigPath } = fresh;
+    Object.assign(state.status, { desktopMcp, health, mcpConfigPath });
+    redraw();
+  }).finally(() => { state.desktopProbeFollow = null; });
+  return state.desktopProbeFollow;
+}
+
+export function settingsListOpen(state, tab) {
+  const modal = $('settingsModal');
+  return !modal || !modal.classList.contains('hidden') && state._settingsTab === tab;
+}
+
+// Reuse the status follow-up when it is running. Skills may still need another reading after discovery.
 export async function followPendingListing(state, first, read, current, take) {
   if (!first.desktopMcp?.probing && !first.capabilitiesPending) return;
   const search = first.desktopMcp?.probing && state.desktopProbeFollow;
-  for (let i = 0; i < 40; i++) {
-    if (!i && search) await search;
-    else await new Promise(done => setTimeout(done, 1500));
-    if (!current()) return;
-    const fresh = await read().catch(() => null);
-    if (!fresh || fresh.desktopMcp?.probing || fresh.capabilitiesPending) continue;
-    if (current()) take(fresh);
-    return;
-  }
+  let closed = false, timer, wake;
+  const close = event => {
+    if (event.persisted) return;
+    closed = true; clearTimeout(timer); wake?.();
+  };
+  globalThis.addEventListener?.('pagehide', close);
+  try {
+    for (let i = 0; !closed && current(); i++) {
+      if (!i && search) await search;
+      else await new Promise(done => { wake = done; timer = setTimeout(done, desktopFollowDelay(i)); });
+      if (closed || !current()) return;
+      const fresh = await read().catch(() => null);
+      if (!fresh || fresh.desktopMcp?.probing || fresh.capabilitiesPending) continue;
+      if (!closed && current()) take(fresh);
+      return;
+    }
+  } finally { globalThis.removeEventListener?.('pagehide', close); }
 }
 
 export function createBootFailure({

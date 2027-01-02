@@ -519,8 +519,8 @@ const DesktopHands = (() => {
     if (!strict()) return null;
     const entry = desktopEntry(config, id);
     if (!confirmed(entry, client)) return { ok: false, held_back: 'old_component', error: lastGoodConfig?.locale === 'en-US'
-      ? 'Desktop control has not confirmed it can follow your settings. No action was taken.'
-      : '还不能确认桌面控制能按你的设置操作，这一步没有执行。' };
+      ? 'No action was taken because desktop control could not confirm the sharing rule. Tell the user they can update the component or turn off the rule themselves in Settings.'
+      : '还不能确认桌面控制能遵守共享规则，这一步没有执行。请告诉用户，可以更新组件，或自行在设置里关闭这条规则。' };
     const row = read(choiceFile()), want = chosen(lastGoodConfig);
     return !row || !want.by || ['sharing', 'presenting', 'by', 'by_since'].some(key => row[key] !== want[key]) ? missingRules() : null;
   }

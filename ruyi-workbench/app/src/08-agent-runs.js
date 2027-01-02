@@ -877,6 +877,15 @@ function accumulateSubAgentUsage(subUsage, u, partialOutput) {
   subUsage.estimated ||= cut;
 }
 
+function roleToolCatalog(config, session, role, signal, onEvent, subagentId) {
+  const servers = role?.mcpServers, tools = role?.openaiTools || [];
+  const desktop = servers?.length ? servers.includes(DESKTOP_MCP_SERVER_ID)
+    : tools.some(name => name === DESKTOP_MCP_SERVER_ID + ':*' || isDesktopComponentTool(name) || ACC_DESKTOP_TOOL_NAMES.has(name));
+  if (desktop && (!Array.isArray(session.mcpServers) || session.mcpServers.includes(DESKTOP_MCP_SERVER_ID))) {
+    return collectBridgedToolsForTurn(config, { only: [DESKTOP_MCP_SERVER_ID], namedRole: true, signal, onEvent, subagentId });
+  }
+  return servers?.length || tools.some(name => name !== '*') ? collectBridgedTools(config) : collectBridgedToolsForTurn(config);
+}
 async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace, stepMemory }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
@@ -922,8 +931,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const iterations = createToolIterationTracker(budgetPolicy);
 
   // Tool set: same capability gating as the parent, filtered to the requested tier, WITHOUT the agent tools (禁嵌套).
-  // A helper begins as a turn does (06, 04): it does not stand still while the desktop component of the computer is looked for or starts.
-  const caps = await capabilitiesForTurn(config).catch(() => null);
+  // A helper waits for desktop control only when its role names it.
+  let caps = await capabilitiesForTurn(config).catch(() => null);
   // 团队模式 v2 (A1/B1): propose_task/send_to_agent 仅在工作流子回合(闭包已注入)时注册。propose_task 还要池策略
   // 非 off(runAgentWorkflow 在策略 off 时不传 proposeTask 闭包)。
   const proposeTaskEnabled = typeof proposeTask === 'function';
@@ -938,11 +947,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 一刀切不挂桥接面,read 级研究/审查类子代理连 ACC 的只读族(截图/OCR/查找/检查)都拿不到。现按 bridgedToolTier
   // (含 config.bridgedToolTiers 用户覆盖)过滤:read 只带桥接 read 级,edit 加 edit 级,exec 全量(行为不变)。
   let bridged = { tools: [], route: {} };
-  // A role that names servers or single tools waits until they are there: without them it could not do its work.
-  try { bridged = sessionBridgedCatalog(await (role?.mcpServers?.length || role?.openaiTools?.some(name => name !== '*') ? collectBridgedTools(config) : collectBridgedToolsForTurn(config)), parentSession); } catch { bridged = { tools: [], route: {} }; }
+  try { bridged = sessionBridgedCatalog(await roleToolCatalog(config, parentSession, role, ctrl?.signal, onEvent, subagentId), parentSession); } catch { /* native tools only */ }
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
-  bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
+  bridged = { ...bridged, tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null) };
   const refusedTools = [];
   if (tier !== 'exec') {
     const rank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
@@ -969,6 +977,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     bridged.tools = bridged.tools.filter(t => { const r = bridged.route[t.function && t.function.name]; return r && allowedServers.has(r.serverId); });
   }
   bridged.tools = bridged.tools.filter(t => allows(t.function && t.function.name, bridged.route[t.function && t.function.name]));
+  caps = turnDesktopCaps(caps, bridged);
   const bridgedRoute = bridged.route;
   // A component whose status tool this helper may not use cannot be waited for on its behalf.
   const asksAbout = new Set(bridged.tools.map(t => bridgedRoute[t.function?.name]).filter(route => route && RuyiHyperLink.statusToolOf(route.serverId) === route.toolName).map(route => route.serverId));

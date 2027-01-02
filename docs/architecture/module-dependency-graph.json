@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 215,
-    "providedSymbols": 6708,
-    "requiredSymbols": 6955,
+    "providedSymbols": 6713,
+    "requiredSymbols": 6960,
     "edges": 1564,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -4533,6 +4533,7 @@
         "CLAUDE_RECOVERY_HISTORY_CHARS",
         "CLAUDE_RECOVERY_MESSAGE_CHARS",
         "CLAUDE_TASK_NOTIFICATION_MAX_CHARS",
+        "DESKTOP_TURN_START_MS",
         "KeptToolLists",
         "LIVE_FULL_CHARS",
         "LIVE_TAIL_CHARS",
@@ -4644,6 +4645,7 @@
         "decodeClaudeTaskXmlText",
         "deltaOf",
         "desktopEntrySignature",
+        "desktopTurnCatalog",
         "driverAutoSessions",
         "dropStrayToolboxClients",
         "eitherSchema",
@@ -4784,6 +4786,7 @@
         "toolsMeanwhile",
         "turnOutcomePending",
         "turnSettlers",
+        "turnToolScan",
         "validateBrowserTargetPatch",
         "waitForTurnTools",
         "workbenchAuditJournal",
@@ -9699,6 +9702,7 @@
         "threadBriefRateLimited",
         "threadBriefYieldToTurn",
         "toolRequirementsMet",
+        "turnDesktopCaps",
         "unaskedIsOver",
         "updateAutomaticThreadTitle",
         "userPlaybookStore"
@@ -15255,6 +15259,7 @@
         "resolveOrchestrateFollowup",
         "resolveOrchestrateNodes",
         "resolveSubAgentIterationBudget",
+        "roleToolCatalog",
         "runSubAgent",
         "runSubAgentCore",
         "runSubAgentCoreBody",
@@ -15753,6 +15758,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
           "kinds": [
             "call"
@@ -16109,6 +16121,13 @@
           ]
         },
         {
+          "provider": "06-provider-engine.js",
+          "symbol": "turnDesktopCaps",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireResourceLease",
           "kinds": [
@@ -16355,6 +16374,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "ACC_DESKTOP_TOOL_NAMES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
             "read"
@@ -16421,6 +16447,13 @@
           "symbol": "callQuestion",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -27297,6 +27330,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "turnDesktopCaps",
           "kinds": [
             "call"
           ]
@@ -62181,6 +62221,7 @@
         "bridgedOfficeScriptGate",
         "bridgedReadPathGate",
         "guardWorkspacePath",
+        "isDesktopComponentTool",
         "journalBridgedWrite",
         "normalizeCwd",
         "pathWithinRoot",
@@ -62293,7 +62334,8 @@
         "ownFileLast",
         "readProjectMemory",
         "resolveToolIterationBudget",
-        "secondFolderOf"
+        "secondFolderOf",
+        "turnDesktopCaps"
       ],
       "direction": "backward"
     },
@@ -62371,7 +62413,9 @@
       "from": "08-agent-runs.js",
       "to": "07-autonomy.js",
       "symbols": [
+        "ACC_DESKTOP_TOOL_NAMES",
         "AGENT_RUN_TERMINAL",
+        "DESKTOP_MCP_SERVER_ID",
         "MAIL_QUEUE_MAX",
         "MEMORY_WRITE_TOOL_NAMES",
         "activeAgentRuns",
@@ -65563,7 +65607,8 @@
         "loadAllPlaybooks",
         "readProjectMemory",
         "resolveToolIterationBudget",
-        "secondFolderOf"
+        "secondFolderOf",
+        "turnDesktopCaps"
       ],
       "direction": "backward"
     },
