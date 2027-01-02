@@ -40,7 +40,7 @@ before(async () => {
   await world.open({ schedulerEnabledV1: true, permissionMode: 'auto', stewardWorkspaceRoot: path.join(world.HOME, 'Ruyi') });
   world.config.providers[0].contextWindow = 1000000; fs.writeFileSync(path.join(world.HOME, 'config.json'), JSON.stringify(world.config));   // so large that no summary comes in between
   world.answer = req => { heard.push(req.messages); return play ? play(req) : null; };
-  app = await world.start();
+  world.still = true; app = await world.start();
 });
 beforeEach(async () => {
   heard = []; play = null; delete process.env.WCW_SCHEDULER_TIMEOUT_MS;
