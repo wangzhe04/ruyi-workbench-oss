@@ -275,6 +275,50 @@ test('the first step waits for a failed rule change to be retried, even when sha
   assert.equal((await call({ ok: true })).ok, true); assert.equal(rule()[0], false);
 });
 
+test('settings that cannot be written do not take the desktop from a person who has none of the rules on', async () => {
+  settings({ desktopSharing: false }); await hands.apply(); turn();
+  const undo = api.__eval('((write) => { atomicWriteJson = async () => { throw Object.assign(new Error("read only"), { code: "EPERM" }); }; return () => { atomicWriteJson = write; }; })(atomicWriteJson)');
+  try {
+    settings({ desktopSharing: false, desktopStopKey: 'pause' }); await hands.apply();
+    assert.equal((await call({ ok: true }, 'press_key')).ok, true, 'the other stop key is not known to the component, and that is all');
+    assert.deepEqual([hands.denied(), hands.begin('s')], [[], null]);
+    settings({ desktopPresenting: true, desktopSharing: false });
+    assert.equal((await call(() => assert.fail('the component has not heard that the person presents'), 'press_key')).ok, false);
+  } finally { undo(); }
+});
+
+test('the time at which this program was started is one number, however the clock moves', async () => {
+  settings(); turn(); await hands.ready(); const clock = Date.now; let at = 0;
+  try {
+    for (const ms of [0, 400, 800, 1200, 1600, 2000]) {      // between the writing of the rule and the look at it: the clock was set, or only a rounding the other way
+      await hands.ready(); at = ms; Date.now = () => clock() + at;
+      assert.deepEqual(hands.denied(), [], `${ms} ms later`);
+    }
+  } finally { Date.now = clock; }
+});
+
+test('what was asked for during a spoken turn can still be given when the component has ended meanwhile', async () => {
+  settings(TALK); const one = turn(); await hands.spoken('s'); await call(HELD); assert.equal(hands.status().share.ask?.what, 'window');
+  one.spoken = false; turnSettlers.clear(); api.__eval('mcpClients.get(DESKTOP_MCP_SERVER_ID).dead = true');
+  try {
+    assert.equal(hands.status().share.ask?.what, 'window', 'the line stays'); assert.equal((await click({ what: 'window' })).status, 200);
+    settings(TALK); await sleep(30); assert.equal(given().windows.length, 1, 'and another setting that is saved takes nothing back');
+  } finally { component(); }
+});
+
+test('a Claude Code thread that runs keeps its desktop tools when the component of the workbench has ended and its rights are looked at again', async () => {
+  settings(); await hands.ready(); api.__eval('LiveRightsHooks.readConfig = async () => lastGoodConfig');
+  const rights = api.__eval('claudeHelperRights')({ config: api.__eval('lastGoodConfig'), parentSession: { id: 's' }, role: null, tier: 'exec', roleMode: '', given: 'bypass', off: [] });
+  api.__eval(`(() => { const old = mcpClients.get(DESKTOP_MCP_SERVER_ID); old.dead = true; getMcpClient = async entry => { const next = { callTool: old.callTool }; mcpClients.set(entry.id, next); return next; }; })()`);
+  assert.deepEqual((await rights.wanted()).off.filter(name => /__press_key$/.test(name)), []);
+});
+
+test('an older component was refused in a spoken turn: the line says so until it was read, also after the turn', async () => {
+  settings(TALK); turn(); component(false); await hands.spoken('s'); assert.equal((await call({ ok: true })).held_back, 'old_component'); turnSettlers.clear();
+  assert.equal(hands.status().share.ask?.what, 'old'); assert.equal((await click({ what: 'no' })).status, 200); assert.equal(hands.status().share.ask ?? null, null);
+  settings(); turn(); await call({ ok: true }); assert.equal(hands.status().share.ask?.what, 'old'); component(); await call({ ok: true }); assert.equal(hands.status().share.ask ?? null, null, 'a newer one has come: nothing says so any more');
+});
+
 test('a permission refusal marks the owning turn before delivery and a spoken yes never approves', async () => {
   const log = [], undo = api.__eval(`log => {
     const was = [decideIntervention, DesktopHandsHooks.spoken, send];

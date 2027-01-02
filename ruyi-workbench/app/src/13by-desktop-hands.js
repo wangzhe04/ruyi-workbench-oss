@@ -101,8 +101,7 @@ const DesktopHands = (() => {
     await atomicWriteJson(part, row);
     try {
       if (note?.at !== row.at || !stopped?.stopping) return;
-      try { await fsp.link(part, file); return; }
-      catch (error) { if (!['EEXIST', 'EPERM', 'ENOTSUP', 'ENOSYS'].includes(error.code)) throw error; }
+      try { await fsp.link(part, file); return; } catch { /* another stop is there, or this disk has no links (exFAT says EISDIR) */ }
       const there = await readAside(file);
       if (note?.at !== row.at || !stopped?.stopping) return;
       if (there === undefined) throw new Error('Cannot read the desktop stop');
@@ -365,6 +364,7 @@ const DesktopHands = (() => {
     await ready(lastGoodConfig || ctx?.config, bridge.serverId);
     const hold = acts(bridge.toolName, input, true) && restriction(lastGoodConfig, bridge.serverId, client);
     if (hold) { wants(hold, sessionId); return hold; }
+    if (ask?.what === 'old' && knownSharing() === true) { ask = null; tell(); }      // it has come meanwhile, or is a newer one
     if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); wants(looked, sessionId); return looked; }
     saidBefore(sessionId, runId);
     const no = refusal(), since = lifts;
@@ -425,14 +425,17 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
+  const since = Math.round(Date.now() / 1000 - process.uptime());      // once: counted anew for each look it is another number when the clock is set, and now and then by rounding alone
   const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: holds(config), sharing_watch: talks(config) || undefined, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
     // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
-    ...(holds(config) || talks(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+    ...(holds(config) || talks(config) || config.desktopPresenting === true ? { by: process.pid, by_since: since } : { by: undefined, by_since: undefined }) };
   let stands, unwritten = false;           // the rule as the file has it, as far as it is known; whether the last writing failed
+  let left = false;                        // whether the file had one of the rules on, or could not be read, when it was last to be written
   const choose = change => (choosing = choosing.then(async () => {
     if (!fs.existsSync(folder())) { if (!strict()) { stands = false; unwritten = false; return; } await fsp.mkdir(folder(), { recursive: true }); }
     let row = read(choiceFile());
     for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
+    left = row === undefined || row?.sharing === true || row?.presenting === true;
     const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
     unwritten = false; if (want && 'sharing' in want) stands = want.sharing;
@@ -459,7 +462,7 @@ const DesktopHands = (() => {
   const speaks = () => working().some(one => one?.spoken === true);      // also a helper in the background that outlives the turn: 09 gives it the mark of its turn
   const holds = config => config?.desktopSharing === true || talks(config) && speaks();
   const sharing = () => holds(lastGoodConfig);
-  const mayGive = () => lastGoodConfig?.desktopSharing === true || talks(lastGoodConfig) && knownSharing() === true;
+  const mayGive = () => lastGoodConfig?.desktopSharing === true || talks(lastGoodConfig) && knownSharing() !== false;      // also while the component is not there: it has asked before
   // 10, a turn begins with a sentence that was said, and 13b, one is said into a turn that runs. The end of the last such turn is looked for: whatever ends it, the file is put back.
   // And as long as the file says something else than what holds, it is written again. The words do not wait longer than three seconds for it.
   let ending = null, heeding = false;
@@ -474,7 +477,7 @@ const DesktopHands = (() => {
     one.spoken = true; stewardSpokenTurns.set(sessionId, (one.turnSeqAtStart || 0) + 1);
     for (const live of activeAgentRuns.values()) if (live?.run?.sessionId === sessionId && live.run.turnSeq > one.turnSeqAtStart) live.spoken = true;      // those of this turn, and none of an earlier one
     if (!ending) { ending = setInterval(mind, 300); ending.unref?.(); }
-    await Promise.race([ready(lastGoodConfig), pause(3000)]);
+    await readySoon();
     if (told !== JSON.stringify(shared())) tell();
     if (turnSettlers.get(sessionId) !== one) await spoken(sessionId);      // another turn has begun meanwhile, and the words go to that one
   }
@@ -508,7 +511,8 @@ const DesktopHands = (() => {
   function confirmed(entry, client) {
     return knownSharing() === true && entry?.id === proof.id && (!client || client === proof.client) && mcpEntryFingerprint(entry) === proof.fingerprint;
   }
-  const rulesMissing = () => unwritten || stands === true && !sharing();
+  // Without the rules, and with none of them in the file, one that cannot be written keeps nobody from the desktop: the component only does not hear of another stop key.
+  const rulesMissing = () => unwritten && (strict() || left) || stands === true && !sharing();
   const missingRules = () => ({ ok: false, held_back: 'rules', error: lastGoodConfig?.locale === 'en-US' ? 'The desktop settings were not saved. No action was taken.' : '桌面设置还没保存好，这一步没有执行。' });
   function restriction(config, id, client) {
     if (rulesMissing()) return missingRules();
@@ -537,11 +541,14 @@ const DesktopHands = (() => {
     if (!strict() || unwritten) return;
     await discover(config, id).catch(() => { /* unknown: the step is held back */ });
   }
+  // Before the rights of a Claude Code thread are looked at once more (05, 07), and before spoken words go on: a component that has ended since it was asked is asked again.
+  // Nothing else has to wait longer than this for it.
+  const readySoon = () => Promise.race([ready(lastGoodConfig), pause(3000)]);
   // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
   const denied = (config = lastGoodConfig) => restriction(config, DESKTOP_MCP_SERVER_ID) ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
   function shared() {
     const presenting = lastGoodConfig?.desktopPresenting === true;
-    const asked = ask || offer, on = sharing() || mayGive() && Boolean(asked || given.desktop || given.windows.length || given.screen);
+    const asked = ask || offer, on = sharing() || (mayGive() || ask?.what === 'old') && Boolean(asked || given.desktop || given.windows.length || given.screen);
     const row = !strict() && !on ? { on: false, presenting } : { on, presenting, ...(!on ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
       ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
     if (talks(lastGoodConfig) && knownSharing() === false) row.old = true;
@@ -656,5 +663,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, learnSharing, turnEvent, serve, apply, status, resume, quiet, follows, joins, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, readySoon, denied, learnSharing, turnEvent, serve, apply, status, resume, quiet, follows, joins, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();

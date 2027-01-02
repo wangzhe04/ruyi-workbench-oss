@@ -208,6 +208,12 @@ test('a spoken stop holds locally before any wait, without a synchronous write o
   assert.deepEqual(fs.readdirSync(DIR).filter(name => name.endsWith('.said')), []);
 });
 
+test('a disk without links takes a spoken stop all the same', async () => {
+  turn(); await call({ ok: true }); const fsp = require('node:fs/promises'), link = fsp.link;      // exFAT, some network folders
+  fsp.link = async () => { throw Object.assign(new Error('EISDIR: illegal operation on a directory, link'), { code: 'EISDIR' }); };
+  try { assert.equal((await hands.quiet()).letGo, true); assert.deepEqual([file()?.why, file()?.said], ['person', true]); } finally { fsp.link = link; }
+});
+
 test('a stop key pressed while the spoken stop is being written wins', async () => {
   turn().usedDesktop = true;
   const gate = Promise.withResolvers(), undo = api.__eval('gate => { const write = atomicWriteJson; atomicWriteJson = async (...all) => { await gate; return write(...all); }; return () => { atomicWriteJson = write; }; }')(gate.promise);

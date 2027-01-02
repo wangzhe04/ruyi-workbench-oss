@@ -45,7 +45,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
   const live = followClaudeRights(CLAUDE_RIGHTS_HOST, {
     began: rights(began, config, second),
-    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs, second.named)); },
+    wanted: async () => { const now = await configAtCall(config, session); await DesktopHandsHooks.readySoon?.(); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs, second.named)); },
     write: message => interactive && (!asksRuyi || mine()) && writeToChild(session.id, message),   // no answer to the one that took its place
     check: cliWriteCheck(config, config.extraClaudeArgs, async () => ({ session, sessionId: session.id, config: await configAtCall(config, session), given: second.dirs })),
     onCheck: claudeCheckSaid(session.id, onEvent, () => bare), helpers,
