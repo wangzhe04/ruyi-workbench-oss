@@ -3,7 +3,7 @@ name: e2e
 on:
   # Release branches get the same checks before anybody opens the pull request.
   push:
-    branches: [master, 'release/**', claude/w40-trial]
+    branches: [master, 'release/**']
   pull_request:
     branches: [master]
 

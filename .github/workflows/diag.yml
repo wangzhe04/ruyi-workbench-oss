@@ -1,0 +1,21 @@
+name: diag
+on:
+  push:
+    branches: [claude/w40-trial]
+jobs:
+  awake:
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2] }
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - name: Look
+        shell: cmd
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node dev-harness/diag/awake.cjs
